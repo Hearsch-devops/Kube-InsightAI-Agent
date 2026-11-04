@@ -33,10 +33,6 @@ def get_cluster_metrics() -> dict:
         metrics_error = None
 
         try:
-                    metrics_by_node = {}
-        metrics_error = None
-
-        try:
             custom_api = client.CustomObjectsApi(
                 api_client=v1.api_client
             )
@@ -51,6 +47,10 @@ def get_cluster_metrics() -> dict:
                 item["metadata"]["name"]: item
                 for item in metrics.get("items", [])
             }
+
+        except Exception as exc:
+            metrics_error = str(exc)
+
 
         except Exception as metrics_exc:
             metrics_error = (
