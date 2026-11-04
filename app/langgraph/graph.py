@@ -536,6 +536,21 @@ def route_question(state: AgentState) -> dict:
             )
         )
 
+        or (
+            "pod" in question
+            and any(
+                phrase in question
+                for phrase in (
+                    "how many",
+                    "count",
+                    "total",
+                    "number of",
+                    "across the cluster",
+                    "in the cluster",
+                )
+            )
+        )
+
         or "show me the logs" in question
         or "get the logs" in question
     )
@@ -2199,6 +2214,28 @@ async def mcp_response(state: AgentState) -> dict:
 
             structured_content = result.structured_content or {}
             mcp_context = structured_content.get("result", [])
+
+        # ---------------------------------------------------------
+        # Cluster-wide pod count
+        # ---------------------------------------------------------
+        elif any(
+            phrase in question_lower
+            for phrase in (
+                "how many pods",
+                "pod count",
+                "total pods",
+                "number of pods",
+                "pods across the cluster",
+                "pods in the cluster",
+            )
+        ):
+            logger.info("MCP tool selected: list_pods for cluster-wide pod count")
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "list_pods",
+                {},
+            )
 
         # =========================================================
         # Generate final natural-language response
