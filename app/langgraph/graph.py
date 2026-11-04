@@ -454,11 +454,11 @@ def route_question(state: AgentState) -> dict:
 
     node_health_intent = (
         any(
-            term in question
+            term in question_lower
             for term in ("node", "nodes")
         )
         and any(
-            term in question
+            term in question_lower
             for term in (
                 "available",
                 "availability",
@@ -469,6 +469,18 @@ def route_question(state: AgentState) -> dict:
                 "health",
                 "count",
                 "total",
+                "cpu",
+                "memory",
+                "resource",
+                "utilization",
+                "utilisation",
+                "usage",
+                "pressure",
+                "highest",
+                "maximum",
+                "max",
+                "most",
+                "top",
             )
         )
     )
