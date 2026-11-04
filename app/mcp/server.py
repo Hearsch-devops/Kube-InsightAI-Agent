@@ -189,6 +189,20 @@ def get_cluster_metrics() -> dict:
 
             node_info = node.status.node_info if node.status else None
 
+            conditions = {
+                condition.type: condition.status
+                for condition in (node.status.conditions or [])
+            }
+
+            memory_pressure = conditions.get("MemoryPressure", "Unknown")
+            disk_pressure = conditions.get("DiskPressure", "Unknown")
+            pid_pressure = conditions.get("PIDPressure", "Unknown")
+
+            under_pressure = any(
+                value == "True"
+                for value in [memory_pressure, disk_pressure, pid_pressure]
+            )
+
             node_details.append({
                 "name": node_name,
                 "roles": roles or ["<none>"],
@@ -204,6 +218,10 @@ def get_cluster_metrics() -> dict:
                 "memory_usage": memory_usage,
                 "cpu_usage_percent": cpu_usage_percent,
                 "memory_usage_percent": memory_usage_percent,
+                "memory_pressure": memory_pressure,
+                "disk_pressure": disk_pressure,
+                "pid_pressure": pid_pressure,
+                "under_pressure": under_pressure,
             })
 
         total_cpu_allocatable_millicores = total_cpu_allocatable
