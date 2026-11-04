@@ -1,3 +1,5 @@
+from venv import logger
+
 from mcp.server.mcpserver import MCPServer
 from kubernetes import client, config
 
@@ -27,20 +29,50 @@ def get_cluster_metrics() -> dict:
         nodes = v1.list_node()
 
         # Read live node metrics from Metrics Server.
-        custom_api = client.CustomObjectsApi(
-            api_client=v1.api_client
-        )
+        metrics_by_node = {}
+        metrics_error = None
 
-        metrics = custom_api.list_cluster_custom_object(
-            group="metrics.k8s.io",
-            version="v1beta1",
-            plural="nodes",
-        )
+        try:
+                    metrics_by_node = {}
+        metrics_error = None
 
-        metrics_by_node = {
-            item["metadata"]["name"]: item
-            for item in metrics.get("items", [])
-        }
+        try:
+            custom_api = client.CustomObjectsApi(
+                api_client=v1.api_client
+            )
+
+            metrics = custom_api.list_cluster_custom_object(
+                group="metrics.k8s.io",
+                version="v1beta1",
+                plural="nodes",
+            )
+
+            metrics_by_node = {
+                item["metadata"]["name"]: item
+                for item in metrics.get("items", [])
+            }
+
+        except Exception as metrics_exc:
+            metrics_error = (
+                f"{type(metrics_exc).__name__}: {metrics_exc}"
+            )
+
+            logger.warning(
+                "Node metrics unavailable; continuing with "
+                "Kubernetes node health information: %s",
+                metrics_error,
+            )
+
+        except Exception as metrics_exc:
+            metrics_error = (
+                f"{type(metrics_exc).__name__}: {metrics_exc}"
+            )
+
+            logger.warning(
+                "Node metrics unavailable; continuing with "
+                "Kubernetes node health information: %s",
+                metrics_error,
+            )
 
         total_nodes = len(nodes.items)
         ready_nodes = 0
@@ -95,15 +127,11 @@ def get_cluster_metrics() -> dict:
             memory_allocatable = allocatable.get("memory", "0")
 
             # Kubernetes CPU capacity is expressed in cores.
-            total_cpu_capacity += int(cpu_capacity)
-            total_cpu_allocatable += int(cpu_allocatable)
+            total_cpu_capacity += cpu_to_millicores(cpu_capacity)
+            total_cpu_allocatable += cpu_to_millicores(cpu_allocatable)
 
-            total_memory_capacity += int(
-                memory_capacity.replace("Ki", "")
-            )
-            total_memory_allocatable += int(
-                memory_allocatable.replace("Ki", "")
-            )
+            total_memory_capacity += memory_to_bytes(memory_capacity)
+            total_memory_allocatable += memory_to_bytes(memory_allocatable)
 
             ready = any(
                 condition.type == "Ready"
@@ -164,8 +192,8 @@ def get_cluster_metrics() -> dict:
                 "memory_usage_percent": memory_usage_percent,
             })
 
-        total_cpu_allocatable_millicores = total_cpu_allocatable * 1000
-        total_memory_allocatable_bytes = total_memory_allocatable * 1024
+        total_cpu_allocatable_millicores = total_cpu_allocatable
+        total_memory_allocatable_bytes = total_memory_allocatable
 
         return {
             "nodes": {
@@ -175,8 +203,8 @@ def get_cluster_metrics() -> dict:
             },
             "resources": {
                 "cpu": {
-                    "capacity": str(total_cpu_capacity),
-                    "allocatable": str(total_cpu_allocatable),
+                    "capacity": f"{total_cpu_capacity / 1000:g}",
+                    "allocatable": f"{total_cpu_allocatable / 1000:g}",
                     "usage": f"{total_cpu_usage_millicores}m",
                     "usage_percent": (
                         round(
@@ -189,8 +217,8 @@ def get_cluster_metrics() -> dict:
                     ),
                 },
                 "memory": {
-                    "capacity": f"{total_memory_capacity}Ki",
-                    "allocatable": f"{total_memory_allocatable}Ki",
+                    "capacity": f"{total_memory_capacity // 1024}Ki",
+                    "allocatable": f"{total_memory_allocatable // 1024}Ki",
                     "usage": f"{total_memory_usage_bytes}B",
                     "usage_percent": (
                         round(

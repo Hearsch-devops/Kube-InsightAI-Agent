@@ -140,6 +140,24 @@ LIVE_CLUSTER_KEYWORDS = (
     "list the services",
     "services in",
     "service in",
+
+    # Node health and availability — live cluster intent
+    "node availability",
+    "node status",
+    "node health",
+    "node readiness",
+    "list nodes",
+    "list all nodes",
+    "show nodes",
+    "show all nodes",
+    "how many nodes",
+    "total nodes",
+    "ready nodes",
+    "notready nodes",
+    "not ready nodes",
+    "available nodes",
+    "node count",
+    "nodes available",
 )
 
 INVESTIGATION_KEYWORDS = (
@@ -434,8 +452,31 @@ def route_question(state: AgentState) -> dict:
         )
     )
 
-    live_cluster_intent = (
+    node_health_intent = (
         any(
+            term in question
+            for term in ("node", "nodes")
+        )
+        and any(
+            term in question
+            for term in (
+                "available",
+                "availability",
+                "ready",
+                "notready",
+                "not ready",
+                "status",
+                "health",
+                "count",
+                "total",
+            )
+        )
+    )
+
+    live_cluster_intent = (
+        node_health_intent
+
+        or any(
             keyword in question
             for keyword in LIVE_CLUSTER_KEYWORDS
         )
@@ -602,25 +643,46 @@ async def mcp_response(state: AgentState) -> dict:
     ownership_intent = state.get("ownership_intent", False)
 
     health_check_intent = (
-    any(
-        term in question_lower
-        for term in (
-            "health of",
-            "health check",
-            "healthy pod",
-            "pod health",
-            "check pod health",
-            "check the pod",
-            "check pod status",
-            "are my pods healthy",
-            "are the pods healthy",
-            "is the pod healthy",
-            "is this pod healthy",
-            "pod health status",
+        any(
+            term in question_lower
+            for term in (
+                "health of",
+                "health check",
+                "healthy pod",
+                "pod health",
+                "check pod health",
+                "check the pod",
+                "check pod status",
+                "are my pods healthy",
+                "are the pods healthy",
+                "is the pod healthy",
+                "is this pod healthy",
+                "pod health status",
+            )
+        )
+        and not investigation_intent
+    )
+
+    node_health_intent = (
+        any(
+            term in question_lower
+            for term in ("node", "nodes")
+        )
+        and any(
+            term in question_lower
+            for term in (
+                "available",
+                "availability",
+                "ready",
+                "notready",
+                "not ready",
+                "status",
+                "health",
+                "count",
+                "total",
+            )
         )
     )
-    and not investigation_intent
-)
 
     requested_pod = None
     namespace_wide_investigation = False
@@ -682,14 +744,65 @@ async def mcp_response(state: AgentState) -> dict:
         # ---------------------------------------------------------
         # Pod logs
         # ---------------------------------------------------------
-        if health_check_intent or investigation_intent or ownership_intent or any(
-            keyword in question_lower
-            for keyword in (
-                "log",
-                "logs",
-                "logging",
+        if node_health_intent:
+            logger.info(
+                "MCP node-health request detected; "
+                "selecting get_cluster_metrics"
             )
-        ):
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "get_cluster_metrics",
+                {},
+            )
+
+            if result.is_error:
+                raise RuntimeError(
+                    f"Unable to retrieve node metrics: {result}"
+                )
+
+            mcp_context = parse_mcp_result(result)
+
+            if not isinstance(mcp_context, dict):
+                raise RuntimeError(
+                    "Node metrics MCP response was not a valid dictionary."
+                )
+
+            if mcp_context.get("error"):
+                raise RuntimeError(mcp_context["error"])
+
+            nodes = mcp_context.get("nodes")
+
+            if not isinstance(nodes, dict):
+                raise RuntimeError(
+                    "Node metrics response is missing the nodes summary."
+                )
+
+            required_fields = ("total", "ready", "not_ready")
+
+            if any(
+                not isinstance(nodes.get(field), int)
+                for field in required_fields
+            ):
+                raise RuntimeError(
+                    "Node metrics response contains missing or invalid counts."
+                )
+
+            logger.info(
+                "Node health retrieved: total=%s ready=%s not_ready=%s",
+                nodes["total"],
+                nodes["ready"],
+                nodes["not_ready"],
+            )
+
+        elif health_check_intent or investigation_intent or ownership_intent or any(
+                keyword in question_lower
+                for keyword in (
+                    "log",
+                    "logs",
+                    "logging",
+                )
+            ):
             logger.info("MCP log request detected")
 
             # First retrieve the current pod list from the requested namespace.
