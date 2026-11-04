@@ -724,7 +724,7 @@ async def mcp_response(state: AgentState) -> dict:
 
         namespace_patterns = [
             # Example: pods in the kube-insightaiv2 namespace
-            r"\bin\s+(?:the\s+)?[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?\s+namespace\b",
+            r"\bin\s+(?:the\s+)?[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?(?:\s+namespace)?\b",
 
             # Example: pods in namespace kube-insightaiv2
             r"\bnamespace\s+[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?\b",
