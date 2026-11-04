@@ -179,8 +179,22 @@ def get_cluster_metrics() -> dict:
                             2,
                         )
 
+            labels = node.metadata.labels or {}
+
+            roles = sorted(
+                key.split("/", 1)[1]
+                for key in labels
+                if key.startswith("node-role.kubernetes.io/")
+            )
+
+            node_info = node.status.node_info if node.status else None
+
             node_details.append({
                 "name": node_name,
+                "roles": roles or ["<none>"],
+                "kubernetes_version": (
+                    node_info.kubelet_version if node_info else None
+                ),
                 "ready": ready,
                 "cpu_capacity": cpu_capacity,
                 "cpu_allocatable": cpu_allocatable,
@@ -1062,7 +1076,7 @@ def get_pod_scheduling_details(
 # get_node_scheduling_details
 @server.tool()
 def get_node_scheduling_details() -> list[dict]:
-    """Return read-only labels, taints, and readiness for cluster nodes."""
+    """Return node roles, Kubernetes versions, labels, taints, and readiness."""
     try:
         v1 = get_kubernetes_client()
         nodes = v1.list_node()
@@ -1070,15 +1084,30 @@ def get_node_scheduling_details() -> list[dict]:
 
         for node in nodes.items:
             ready = False
+
             for condition in (node.status.conditions or []):
                 if condition.type == "Ready":
                     ready = condition.status == "True"
                     break
 
+            labels = node.metadata.labels or {}
+
+            roles = sorted(
+                key.split("/", 1)[1]
+                for key in labels
+                if key.startswith("node-role.kubernetes.io/")
+            )
+
+            node_info = node.status.node_info if node.status else None
+
             results.append({
                 "name": node.metadata.name,
+                "roles": roles or ["<none>"],
+                "kubernetes_version": (
+                    node_info.kubelet_version if node_info else None
+                ),
                 "ready": ready,
-                "labels": node.metadata.labels or {},
+                "labels": labels,
                 "taints": [
                     taint.to_dict()
                     for taint in (node.spec.taints or [])
