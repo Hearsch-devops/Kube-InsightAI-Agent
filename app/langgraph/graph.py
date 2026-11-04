@@ -523,6 +523,19 @@ def route_question(state: AgentState) -> dict:
             )
         )
 
+        or any(
+            phrase in question
+            for phrase in (
+                "list namespaces",
+                "list all namespaces",
+                "show namespaces",
+                "show all namespaces",
+                "all namespaces",
+                "namespaces in my cluster",
+                "namespaces in the cluster",
+            )
+        )
+
         or "show me the logs" in question
         or "get the logs" in question
     )
@@ -1912,6 +1925,29 @@ async def mcp_response(state: AgentState) -> dict:
                     investigation_logs = "Unable to retrieve pod logs."
                 else:
                     investigation_logs = result.content
+
+        # ---------------------------------------------------------
+        # Namespaces
+        # ---------------------------------------------------------
+        elif any(
+            phrase in question_lower
+            for phrase in (
+                "list namespaces",
+                "list all namespaces",
+                "show namespaces",
+                "show all namespaces",
+                "all namespaces",
+                "namespaces in my cluster",
+                "namespaces in the cluster",
+            )
+        ):
+            logger.info("MCP tool selected: list_namespaces")
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "list_namespaces",
+                {},
+            )
 
         # ---------------------------------------------------------
         # Deployments
