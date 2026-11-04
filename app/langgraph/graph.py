@@ -452,6 +452,7 @@ def route_question(state: AgentState) -> dict:
         )
     )
 
+    question_lower = question.lower()
     node_health_intent = (
         any(
             term in question_lower
