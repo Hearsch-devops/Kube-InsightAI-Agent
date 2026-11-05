@@ -856,8 +856,13 @@ async def mcp_response(state: AgentState) -> dict:
             )
 
             logger.info(
-                "PARSED CLUSTER METRICS RESPONSE: %s",
-                json.dumps(mcp_context, indent=2, default=str),
+                "NODE DETAILS DEBUG: type=%s, value=%s",
+                type(mcp_context.get("node_details")).__name__
+                if isinstance(mcp_context, dict)
+                else "not-a-dict",
+                mcp_context.get("node_details")
+                if isinstance(mcp_context, dict)
+                else None,
             )
 
             if not isinstance(mcp_context, dict):
