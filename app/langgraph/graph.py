@@ -929,16 +929,6 @@ async def mcp_response(state: AgentState) -> dict:
                 nodes["not_ready"],
             )
 
-        elif health_check_intent or investigation_intent or ownership_intent or any(
-                keyword in question_lower
-                for keyword in (
-                    "log",
-                    "logs",
-                    "logging",
-                )
-            ):
-            logger.info("MCP log request detected")
-
             # First retrieve the current pod list from the requested namespace.
             pod_result = await call_mcp_tool(
                 KUBERNETES_MCP_URL,
@@ -2294,6 +2284,17 @@ async def mcp_response(state: AgentState) -> dict:
             logger.info("RAW CLUSTER-WIDE POD RESULT: %r", result)
             logger.info("MCP RESULT IS_ERROR: %s", result.is_error)
             logger.info("MCP RESULT CONTENT: %r", result.content)
+        
+        elif health_check_intent or investigation_intent or ownership_intent or any(
+                keyword in question_lower
+                for keyword in (
+                    "log",
+                    "logs",
+                    "logging",
+                )
+            ):
+            logger.info("MCP log request detected")
+        
         # ---------------------------------------------------------
         # Default
         # ---------------------------------------------------------
