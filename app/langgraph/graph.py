@@ -706,39 +706,52 @@ async def mcp_response(state: AgentState) -> dict:
     ownership_intent = state.get("ownership_intent", False)
 
     node_health_intent = (
-        any(
-            term in question_lower
-            for term in ("node", "nodes")
+        (
+            any(
+                term in question_lower
+                for term in ("node", "nodes")
+            )
+            and any(
+                term in question_lower
+                for term in (
+                    "available",
+                    "availability",
+                    "ready",
+                    "notready",
+                    "not ready",
+                    "status",
+                    "health",
+                    "count",
+                    "total",
+                    "cpu",
+                    "memory",
+                    "resource",
+                    "utilization",
+                    "utilisation",
+                    "usage",
+                    "pressure",
+                    "highest",
+                    "maximum",
+                    "max",
+                    "most",
+                    "top",
+                    "role",
+                    "roles",
+                    "version",
+                    "versions",
+                    "kubelet",
+                )
+            )
         )
-        and any(
-            term in question_lower
-            for term in (
-                "available", 
-                "availability",
-                "ready", 
-                "notready", 
-                "not ready",
-                "status", 
-                "health", 
-                "count", 
-                "total",
-                "cpu", 
-                "memory", 
-                "resource",
-                "utilization", 
-                "utilisation", 
-                "usage",
-                "pressure", 
-                "highest", 
-                "maximum", 
-                "max",
-                "most", 
-                "top", 
-                "role", 
-                "roles",
-                "version", 
-                "versions", 
-                "kubelet",
+        or any(
+            phrase in question_lower
+            for phrase in (
+                "cluster health",
+                "health status of my kubernetes cluster",
+                "current health status of my kubernetes cluster",
+                "overall cluster health",
+                "health of my cluster",
+                "health status of the cluster",
             )
         )
     )
