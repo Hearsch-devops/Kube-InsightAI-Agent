@@ -702,45 +702,8 @@ async def mcp_response(state: AgentState) -> dict:
     question = extract_question(state)
     question_lower = question.lower()
 
-    # ---------------------------------------------------------
-    # Cluster-wide pod count detection
-    # ---------------------------------------------------------
-    cluster_pod_count_intent = any(
-        phrase in question_lower
-        for phrase in (
-            "pods running across the cluster",
-            "running pods across the cluster",
-            "how many pods are running",
-            "total running pods",
-            "cluster-wide pod count",
-            "pod count across the cluster",
-            "pods in all namespaces",
-        )
-    )
-
     investigation_intent = state.get("investigation_intent", False)
     ownership_intent = state.get("ownership_intent", False)
-
-    health_check_intent = (
-        any(
-            term in question_lower
-            for term in (
-                "health of",
-                "health check",
-                "healthy pod",
-                "pod health",
-                "check pod health",
-                "check the pod",
-                "check pod status",
-                "are my pods healthy",
-                "are the pods healthy",
-                "is the pod healthy",
-                "is this pod healthy",
-                "pod health status",
-            )
-        )
-        and not investigation_intent
-    )
 
     node_health_intent = (
         any(
@@ -778,6 +741,40 @@ async def mcp_response(state: AgentState) -> dict:
                 "kubelet",
             )
         )
+    )
+
+    cluster_pod_count_intent = any(
+        phrase in question_lower
+        for phrase in (
+            "pods running across the cluster",
+            "running pods across the cluster",
+            "how many pods are running",
+            "total running pods",
+            "cluster-wide pod count",
+            "pod count across the cluster",
+            "pods in all namespaces",
+        )
+    )
+
+    health_check_intent = (
+        any(
+            term in question_lower
+            for term in (
+                "health of",
+                "health check",
+                "healthy pod",
+                "pod health",
+                "check pod health",
+                "check the pod",
+                "check pod status",
+                "are my pods healthy",
+                "are the pods healthy",
+                "is the pod healthy",
+                "is this pod healthy",
+                "pod health status",
+            )
+        )
+        and not investigation_intent
     )
 
     requested_pod = None
