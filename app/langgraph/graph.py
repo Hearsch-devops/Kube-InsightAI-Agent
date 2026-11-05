@@ -802,7 +802,34 @@ async def mcp_response(state: AgentState) -> dict:
                     f"Unable to retrieve node metrics: {result}"
                 )
 
+            logger.info(
+                "RAW MCP STRUCTURED CONTENT: %s",
+                json.dumps(
+                    getattr(result, "structured_content", None),
+                    indent=2,
+                    default=str,
+                ),
+            )
+
+            logger.info(
+                "RAW MCP CONTENT: %s",
+                [
+                    getattr(item, "text", str(item))
+                    for item in (getattr(result, "content", None) or [])
+                ],
+            )
+
             mcp_context = parse_mcp_result(result)
+
+            logger.info(
+                "PARSED CLUSTER METRICS RESPONSE: %s",
+                json.dumps(mcp_context, indent=2, default=str),
+            )
+
+            logger.info(
+                "PARSED CLUSTER METRICS RESPONSE: %s",
+                json.dumps(mcp_context, indent=2, default=str),
+            )
 
             if not isinstance(mcp_context, dict):
                 raise RuntimeError(
