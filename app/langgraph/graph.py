@@ -2050,6 +2050,57 @@ async def mcp_response(state: AgentState) -> dict:
                 else:
                     investigation_logs = result.content
 
+        if node_health_intent:
+            logger.info(
+                "MCP node-health request detected; "
+                "selecting get_cluster_metrics"
+            )
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "get_cluster_metrics",
+                {},
+            )
+
+            if result.is_error:
+                raise RuntimeError(
+                    f"Unable to retrieve node metrics: {result}"
+                )
+
+            mcp_context = parse_mcp_result(result)
+
+            if not isinstance(mcp_context, dict):
+                raise RuntimeError(
+                    "Node metrics MCP response was not a valid dictionary."
+                )
+
+            if mcp_context.get("error"):
+                raise RuntimeError(mcp_context["error"])
+
+            nodes = mcp_context.get("nodes")
+
+            if not isinstance(nodes, dict):
+                raise RuntimeError(
+                    "Node metrics response is missing the nodes summary."
+                )
+
+            required_fields = ("total", "ready", "not_ready")
+
+            if any(
+                not isinstance(nodes.get(field), int)
+                for field in required_fields
+            ):
+                raise RuntimeError(
+                    "Node metrics response contains missing or invalid counts."
+                )
+
+            logger.info(
+                "Node health retrieved: total=%s ready=%s not_ready=%s",
+                nodes["total"],
+                nodes["ready"],
+                nodes["not_ready"],
+            )
+
         # ---------------------------------------------------------
         # Namespaces
         # ---------------------------------------------------------
