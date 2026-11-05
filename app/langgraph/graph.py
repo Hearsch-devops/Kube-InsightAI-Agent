@@ -453,7 +453,6 @@ def route_question(state: AgentState) -> dict:
     )
 
     question_lower = question.lower()
-
     node_health_intent = (
         any(
             term in question_lower
@@ -821,7 +820,26 @@ async def mcp_response(state: AgentState) -> dict:
                 "default",
             )
 
-        logger.info("Requested namespace: %s", requested_namespace)
+        if cluster_pod_count_intent:
+            logger.info("Requested namespace: all namespaces")
+        else:
+            logger.info("Requested namespace: %s", requested_namespace)
+
+        # ---------------------------------------------------------
+        # Cluster-wide pod count detection
+        # ---------------------------------------------------------
+        cluster_pod_count_intent = any(
+            phrase in question_lower
+            for phrase in (
+                "pods running across the cluster",
+                "running pods across the cluster",
+                "how many pods are running",
+                "total running pods",
+                "cluster-wide pod count",
+                "pod count across the cluster",
+                "pods in all namespaces",
+            )
+        )
 
         # =========================================================
         # Select the MCP tool based on the user's Kubernetes intent
@@ -2260,6 +2278,18 @@ async def mcp_response(state: AgentState) -> dict:
                 {
                     "namespace": requested_namespace,
                 },
+            )
+
+        elif cluster_pod_count_intent:
+            logger.info(
+                "Cluster-wide pod count detected; "
+                "selecting list_pods across all namespaces"
+            )
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "list_pods",
+                {"namespace": None},
             )
         # ---------------------------------------------------------
         # Default
