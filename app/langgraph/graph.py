@@ -483,8 +483,19 @@ def route_question(state: AgentState) -> dict:
                 "max",
                 "most",
                 "top",
+                "role",
+                "roles",
+                "version",
+                "versions",
+                "kubelet",
             )
         )
+    )
+
+    logger.info(
+        "MCP RESPONSE INTENTS: question=%r node_health_intent=%s",
+        question,
+        node_health_intent,
     )
 
     logger.info(
