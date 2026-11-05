@@ -1775,23 +1775,55 @@ async def mcp_response(state: AgentState) -> dict:
                         "frontend": "kube-insightaiv2-frontend-",
                     }[component]
 
-                    for pod in pod_context:
+                    logger.info(
+                        "Searching all namespaces for current %s pod",
+                        component,
+                    )
+
+                    all_pods_result = await call_mcp_tool(
+                        KUBERNETES_MCP_URL,
+                        "list_pods",
+                        {
+                            "namespace": None,
+                        },
+                    )
+
+                    if all_pods_result.is_error:
+                        raise RuntimeError(
+                            f"Unable to locate {component} pod across namespaces."
+                        )
+
+                    all_pods_context = (
+                        all_pods_result.structured_content.get("result", [])
+                        if all_pods_result.structured_content
+                        else []
+                    )
+
+                    if not isinstance(all_pods_context, list):
+                        all_pods_context = []
+
+                    for pod in all_pods_context:
                         pod_name = pod.get("name", "")
 
                         if pod_name.startswith(pod_prefix):
                             requested_pod = pod_name
+                            requested_namespace = pod.get(
+                                "namespace",
+                                requested_namespace,
+                            )
                             break
 
                     if not requested_pod:
                         raise ValueError(
                             f"Could not find the current {component} pod "
-                            f"in namespace '{requested_namespace}'."
+                            "in any Kubernetes namespace."
                         )
 
                     logger.info(
-                        "Resolved current %s pod: %s",
+                        "Resolved current %s pod: %s in namespace: %s",
                         component,
                         requested_pod,
+                        requested_namespace,
                     )
 
             logger.info(
