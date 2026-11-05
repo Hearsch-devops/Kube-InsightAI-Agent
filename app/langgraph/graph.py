@@ -2243,6 +2243,25 @@ async def mcp_response(state: AgentState) -> dict:
                 )
 
         # ---------------------------------------------------------
+        # Cluster-wide pod count
+        # ---------------------------------------------------------
+        elif cluster_pod_count_intent:
+            logger.info(
+                "Cluster-wide pod count detected; "
+                "selecting list_pods across all namespaces"
+            )
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "list_pods",
+                {"namespace": None},
+            )
+
+            logger.info("RAW CLUSTER-WIDE POD RESULT: %r", result)
+            logger.info("MCP RESULT IS_ERROR: %s", result.is_error)
+            logger.info("MCP RESULT CONTENT: %r", result.content)
+
+        # ---------------------------------------------------------
         # Pods
         # ---------------------------------------------------------
         elif any(
@@ -2267,23 +2286,6 @@ async def mcp_response(state: AgentState) -> dict:
                     "namespace": requested_namespace,
                 },
             )
-
-        elif cluster_pod_count_intent:
-            logger.info(
-                "Cluster-wide pod count detected; "
-                "selecting list_pods across all namespaces"
-            )
-
-            result = await call_mcp_tool(
-                KUBERNETES_MCP_URL,
-                "list_pods",
-                {"namespace": None},
-            )
-
-            # Temporary diagnostic logging
-            logger.info("RAW CLUSTER-WIDE POD RESULT: %r", result)
-            logger.info("MCP RESULT IS_ERROR: %s", result.is_error)
-            logger.info("MCP RESULT CONTENT: %r", result.content)
         
         elif health_check_intent or investigation_intent or ownership_intent or any(
                 keyword in question_lower
