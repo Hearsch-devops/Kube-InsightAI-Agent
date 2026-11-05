@@ -732,12 +732,30 @@ async def mcp_response(state: AgentState) -> dict:
                 "health",
                 "count",
                 "total",
+                "cpu",
+                "memory",
+                "resource",
+                "utilization",
+                "utilisation",
+                "usage",
+                "pressure",
+                "highest",
+                "maximum",
+                "max",
+                "most",
+                "top",
             )
         )
     )
 
     requested_pod = None
     namespace_wide_investigation = False
+
+    logger.info(
+        "MCP RESPONSE INTENTS: question=%r node_health_intent=%s",
+        question,
+        node_health_intent,
+    )
 
     try:
         logger.info("Connecting to Kubernetes MCP server")
@@ -2232,7 +2250,7 @@ async def mcp_response(state: AgentState) -> dict:
                 KUBERNETES_MCP_URL,
                 "list_pods",
                 {
-                    "namespace": "kube-insightaiv2",
+                    "namespace": "default",
                 },
             )
 
