@@ -2292,6 +2292,11 @@ async def mcp_response(state: AgentState) -> dict:
                 "list_pods",
                 {"namespace": None},
             )
+
+            # Temporary diagnostic logging
+            logger.info("RAW CLUSTER-WIDE POD RESULT: %r", result)
+            logger.info("MCP RESULT IS_ERROR: %s", result.is_error)
+            logger.info("MCP RESULT CONTENT: %r", result.content)
         # ---------------------------------------------------------
         # Default
         # ---------------------------------------------------------
