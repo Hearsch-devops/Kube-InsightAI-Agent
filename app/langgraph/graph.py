@@ -934,12 +934,17 @@ async def mcp_response(state: AgentState) -> dict:
                 raise RuntimeError(
                     "Node metrics response contains missing or invalid counts."
                 )
-
+            
             logger.info(
                 "Node health retrieved: total=%s ready=%s not_ready=%s",
                 nodes["total"],
                 nodes["ready"],
                 nodes["not_ready"],
+            )
+
+        else:
+            logger.info(
+                "Non-node-health request: continuing with pod resolution."
             )
 
             # First retrieve the current pod list from the requested namespace.
