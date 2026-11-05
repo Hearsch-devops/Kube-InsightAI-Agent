@@ -453,6 +453,7 @@ def route_question(state: AgentState) -> dict:
     )
 
     question_lower = question.lower()
+
     node_health_intent = (
         any(
             term in question_lower
@@ -484,6 +485,11 @@ def route_question(state: AgentState) -> dict:
                 "top",
             )
         )
+    )
+
+    logger.info(
+        "NODE HEALTH INTENT: %s",
+        node_health_intent,
     )
 
     live_cluster_intent = (
@@ -566,6 +572,11 @@ def route_question(state: AgentState) -> dict:
 
         or "show me the logs" in question
         or "get the logs" in question
+    )
+
+    logger.info(
+        "LIVE CLUSTER INTENT: %s",
+        live_cluster_intent,
     )
 
     if investigation_intent or ownership_intent:
