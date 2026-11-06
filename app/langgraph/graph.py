@@ -2179,12 +2179,43 @@ async def mcp_response(state: AgentState) -> dict:
         ):
             logger.info("MCP tool selected: list_deployments")
 
+            # Search all namespaces unless the user explicitly
+            # requested a namespace.
+            deployment_namespace = (
+                requested_namespace
+                if any(
+                    pattern.search(question_lower)
+                    for pattern in namespace_patterns
+                )
+                else None
+            )
+
+            logger.info(
+                "DEPLOYMENT NAMESPACE FILTER: %s",
+                deployment_namespace,
+            )
+
             result = await call_mcp_tool(
                 KUBERNETES_MCP_URL,
                 "list_deployments",
                 {
-                    "namespace": requested_namespace,
+                    "namespace": deployment_namespace,
                 },
+            )
+
+            logger.info(
+                "DEPLOYMENT MCP IS_ERROR: %s",
+                result.is_error,
+            )
+
+            logger.info(
+                "DEPLOYMENT MCP STRUCTURED CONTENT: %r",
+                result.structured_content,
+            )
+
+            logger.info(
+                "DEPLOYMENT MCP RAW CONTENT: %r",
+                result.content,
             )
 
         # ---------------------------------------------------------
