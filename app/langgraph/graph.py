@@ -1041,15 +1041,21 @@ async def mcp_response(state: AgentState) -> dict:
                 candidate_pod = pod_name_match.group(1)
 
                 if candidate_pod not in {
-                    "agent",
-                    "mcp",
-                    "frontend",
-                    "pod",
-                    "pods",
-                    "and",
-                    "or",
-                    "in",
-                    "the",
+                        "agent",
+                        "mcp",
+                        "frontend",
+                        "pod",
+                        "pods",
+                        "and",
+                        "or",
+                        "in",
+                        "the",
+                        "recently",
+                        "recent",
+                        "currently",
+                        "previously",
+                        "just",
+                        "already",
                 }:
                     requested_pod = candidate_pod
 
