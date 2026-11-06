@@ -2435,18 +2435,32 @@ async def mcp_response(state: AgentState) -> dict:
         # Do not overwrite filtered event/log context with the raw MCP result.
         # Preserve context prepared by the specific MCP workflow.
         # Only use the generic result when it has been assigned.
-        if "mcp_context" not in locals():
-            if "result" not in locals() or result is None:
-                raise RuntimeError(
-                    "MCP workflow did not produce investigation context "
-                    "or a valid tool result."
-                )
-
+        if "result" in locals() and result is not None:
             if result.is_error:
                 raise RuntimeError(f"MCP tool returned an error: {result}")
 
             structured_content = result.structured_content or {}
-            mcp_context = structured_content.get("result", [])
+            tool_data = structured_content.get("result", [])
+
+            if isinstance(mcp_context, dict):
+                if "deployment" in question_lower:
+                    mcp_context["deployments"] = tool_data
+                elif "service" in question_lower:
+                    mcp_context["services"] = tool_data
+                else:
+                    mcp_context["tool_result"] = tool_data
+
+            else:
+                mcp_context = {
+                    "investigation_context": mcp_context,
+                    "tool_result": tool_data,
+                }
+
+        elif "mcp_context" not in locals():
+            raise RuntimeError(
+                "MCP workflow did not produce investigation context "
+                "or a valid tool result."
+            )
 
         # ---------------------------------------------------------
         # Cluster-wide pod count
