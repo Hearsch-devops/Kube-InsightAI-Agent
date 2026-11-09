@@ -2184,7 +2184,7 @@ async def mcp_response(state: AgentState) -> dict:
             deployment_namespace = (
                 requested_namespace
                 if any(
-                    pattern.search(question_lower)
+                    re.search(pattern, question_lower)
                     for pattern in namespace_patterns
                 )
                 else None
