@@ -807,10 +807,7 @@ async def mcp_response(state: AgentState) -> dict:
         # =========================================================
 
         namespace_patterns = [
-            # Example: pods in the kube-insightaiv2 namespace
-            r"\bin\s+(?:the\s+)?[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?(?:\s+namespace)?\b",
-
-            # Example: pods in namespace kube-insightaiv2
+            r"\bin\s+(?:the\s+)?[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?\s+namespace\b",
             r"\bnamespace\s+[`']?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)[`']?\b",
         ]
 
@@ -829,6 +826,16 @@ async def mcp_response(state: AgentState) -> dict:
             "status",
             "cluster",
             "all",
+            "pending",
+            "running",
+            "failed",
+            "crashloopbackoff",
+            "terminating",
+            "stuck",
+            "waiting",
+            "restarting",
+            "ready",
+            "not",
         }
 
         requested_namespace = None
@@ -1051,7 +1058,8 @@ async def mcp_response(state: AgentState) -> dict:
             if explicit_pod_match:
                 requested_pod = explicit_pod_match.group(1)
 
-            # Fallback: recognize patterns such as "pod-name crashing" or "pod-name logs".
+            # Fallback: recognize patterns such as "pod-name crashing"
+            # or "pod-name logs".
             pod_name_match = re.search(
                 r"\b(?:pod\s+)?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)\s+"
                 r"(?:pod\s+)?(?:crashing|crashed|failing|failed|logs?|events?)\b",
@@ -1061,23 +1069,36 @@ async def mcp_response(state: AgentState) -> dict:
             if pod_name_match and not requested_pod:
                 candidate_pod = pod_name_match.group(1)
 
-                if candidate_pod not in {
-                        "agent",
-                        "mcp",
-                        "frontend",
-                        "pod",
-                        "pods",
-                        "and",
-                        "or",
-                        "in",
-                        "the",
-                        "recently",
-                        "recent",
-                        "currently",
-                        "previously",
-                        "just",
-                        "already",
-                }:
+                reserved_pod_words = {
+                    "agent",
+                    "mcp",
+                    "frontend",
+                    "pod",
+                    "pods",
+                    "and",
+                    "or",
+                    "in",
+                    "the",
+                    "recently",
+                    "recent",
+                    "currently",
+                    "previously",
+                    "just",
+                    "already",
+                    "stuck",
+                    "pending",
+                    "running",
+                    "failed",
+                    "crashing",
+                    "crashed",
+                    "failing",
+                    "waiting",
+                    "restarting",
+                    "ready",
+                    "healthy",
+                }
+
+                if candidate_pod not in reserved_pod_words:
                     requested_pod = candidate_pod
 
             # Fallback for questions describing abnormal behavior.
