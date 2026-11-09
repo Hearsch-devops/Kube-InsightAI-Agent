@@ -984,9 +984,18 @@ async def mcp_response(state: AgentState) -> dict:
                 },
             )
 
+            pod_result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "list_pods",
+                {
+                    "namespace": pod_namespace,
+                },
+            )
+
             if pod_result.is_error:
                 raise RuntimeError(
-                    f"Unable to list pods before retrieving logs: {pod_result}"
+                    f"Unable to list pods before resolving the requested pod: "
+                    f"{pod_result}"
                 )
 
             pod_context = (
