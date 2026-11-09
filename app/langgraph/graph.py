@@ -827,6 +827,8 @@ async def mcp_response(state: AgentState) -> dict:
             "its",
             "current",
             "status",
+            "cluster",
+            "all",
         }
 
         requested_namespace = None
@@ -948,11 +950,30 @@ async def mcp_response(state: AgentState) -> dict:
             )
 
             # First retrieve the current pod list from the requested namespace.
-            pod_result = await call_mcp_tool(
+            cluster_wide_pod_intent = any(
+                phrase in question_lower
+                for phrase in (
+                    "in the cluster",
+                    "across the cluster",
+                    "all namespaces",
+                    "across all namespaces",
+                )
+            )
+
+            pod_namespace = (
+                None if cluster_wide_pod_intent else requested_namespace
+            )
+
+            logger.info(
+                "POD LIST NAMESPACE FILTER: %s",
+                pod_namespace,
+            )
+
+            result = await call_mcp_tool(
                 KUBERNETES_MCP_URL,
                 "list_pods",
                 {
-                    "namespace": requested_namespace,
+                    "namespace": pod_namespace,
                 },
             )
 
@@ -2468,24 +2489,36 @@ async def mcp_response(state: AgentState) -> dict:
         # Only use the generic result when it has been assigned.
         if "result" in locals() and result is not None:
             if result.is_error:
-                raise RuntimeError(f"MCP tool returned an error: {result}")
+                raise RuntimeError(
+                    f"MCP tool returned an error: {result}"
+                )
 
             structured_content = result.structured_content or {}
             tool_data = structured_content.get("result", [])
 
-            if isinstance(mcp_context, dict):
-                if "deployment" in question_lower:
-                    mcp_context["deployments"] = tool_data
-                elif "service" in question_lower:
-                    mcp_context["services"] = tool_data
+            if "mcp_context" in locals():
+                if isinstance(mcp_context, dict):
+                    if "deployment" in question_lower:
+                        mcp_context["deployments"] = tool_data
+                    elif "service" in question_lower:
+                        mcp_context["services"] = tool_data
+                    else:
+                        mcp_context["tool_result"] = tool_data
                 else:
-                    mcp_context["tool_result"] = tool_data
-
+                    mcp_context = {
+                        "investigation_context": mcp_context,
+                        "tool_result": tool_data,
+                    }
             else:
                 mcp_context = {
-                    "investigation_context": mcp_context,
                     "tool_result": tool_data,
                 }
+
+        elif "mcp_context" not in locals():
+            raise RuntimeError(
+                "MCP workflow did not produce investigation context "
+                "or a valid tool result."
+            )
 
         elif "mcp_context" not in locals():
             raise RuntimeError(
