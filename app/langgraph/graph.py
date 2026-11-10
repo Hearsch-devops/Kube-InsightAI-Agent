@@ -405,8 +405,8 @@ def route_question(state: AgentState) -> dict:
                 "health of",
                 "readiness failure",
                 "readiness probe",
-                "pod not ready"
-                "pods not ready"
+                "pod not ready" ,
+                "pods not ready" ,
                 "unschedulable",
                 "imagepullbackoff",
                 "errimagepull",
@@ -1392,24 +1392,6 @@ async def mcp_response(state: AgentState) -> dict:
                         matching_issue_keywords,
                     )
                     
-                    health_check_intent = (
-                        any(term in question_lower for term in (
-                            "health of",
-                            "health check",
-                            "healthy pod",
-                            "pod health",
-                            "check pod health",
-                            "check the pod",
-                            "check pod status",
-                            "are my pods healthy",
-                            "are the pods healthy",
-                            "is the pod healthy",
-                            "is this pod healthy",
-                            "pod health status",
-                        ))
-                        and not matching_issue_keywords
-                    )
-
                     if health_check_intent:
                         total_pods = len(pod_context)
                         healthy_pods = []
