@@ -1078,37 +1078,37 @@ async def mcp_response(state: AgentState) -> dict:
             if pod_name_match and not requested_pod:
                 candidate_pod = pod_name_match.group(1)
 
+                # First, extract an explicitly named pod.
+                # Exclude Kubernetes status and descriptive words.
                 reserved_pod_words = {
-                    "agent",
-                    "mcp",
-                    "frontend",
-                    "pod",
-                    "pods",
-                    "and",
-                    "or",
-                    "in",
-                    "the",
-                    "recently",
-                    "recent",
-                    "currently",
-                    "previously",
-                    "just",
-                    "already",
-                    "stuck",
-                    "pending",
-                    "running",
-                    "failed",
-                    "crashing",
-                    "crashed",
-                    "failing",
-                    "waiting",
-                    "restarting",
-                    "ready",
-                    "healthy",
+                    "agent", "mcp", "frontend",
+                    "pod", "pods",
+                    "my", "your", "the", "a", "an",
+                    "is", "are", "was", "were",
+                    "and", "or", "in", "on", "at",
+                    "stuck", "pending", "running",
+                    "failed", "failing", "crashing",
+                    "crashed", "restarting", "restart",
+                    "waiting", "ready", "healthy",
+                    "unhealthy", "terminating",
+                    "evicted", "unknown",
+                    "error", "backoff",
+                    "containercreating",
+                    "imagepullbackoff",
+                    "crashloopbackoff",
+                    "oomkilled",
                 }
 
-                if candidate_pod not in reserved_pod_words:
-                    requested_pod = candidate_pod
+                explicit_pod_match = re.search(
+                    r"\bpod\s+[`']?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)[`']?\b",
+                    question_lower,
+                )
+
+                if explicit_pod_match:
+                    candidate_pod = explicit_pod_match.group(1)
+
+                    if candidate_pod not in reserved_pod_words:
+                        requested_pod = candidate_pod
 
             # Fallback for questions describing abnormal behavior.
             if not requested_pod and investigation_intent:
