@@ -1053,11 +1053,6 @@ async def mcp_response(state: AgentState) -> dict:
                 requested_pod,
             )
 
-            explicit_pod_match = re.search(
-                r"\bpod\s+[`']?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)[`']?\b",
-                question_lower,
-            )
-
             # First, extract an explicitly named pod.
             explicit_pod_match = re.search(
                 r"\bpod\s+[`']?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)[`']?\b",
@@ -1079,7 +1074,7 @@ async def mcp_response(state: AgentState) -> dict:
                 candidate_pod = pod_name_match.group(1)
 
                 # First, extract an explicitly named pod.
-                # Exclude Kubernetes status and descriptive words from pod-name extraction.
+                # Exclude generic words and Kubernetes statuses from pod-name extraction.
                 reserved_pod_words = {
                     "agent", "mcp", "frontend",
                     "pod", "pods",
@@ -1099,7 +1094,7 @@ async def mcp_response(state: AgentState) -> dict:
                     "oomkilled",
                 }
 
-                # Extract an explicitly named pod only if it is not a reserved word.
+                # Extract an explicitly named pod, excluding reserved words.
                 explicit_pod_match = re.search(
                     r"\bpod\s+[`']?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)[`']?\b",
                     question_lower,
@@ -1124,6 +1119,7 @@ async def mcp_response(state: AgentState) -> dict:
 
                     if candidate_pod not in reserved_pod_words:
                         requested_pod = candidate_pod
+
 
             # Fallback for questions describing abnormal behavior.
             if not requested_pod and investigation_intent:
