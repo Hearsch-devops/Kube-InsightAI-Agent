@@ -1111,13 +1111,7 @@ async def mcp_response(state: AgentState) -> dict:
                 if abnormal_pod_match:
                     candidate_pod = abnormal_pod_match.group(1)
 
-                    if candidate_pod not in {
-                        "agent",
-                        "mcp",
-                        "frontend",
-                        "pod",
-                        "pods",
-                    }:
+                    if candidate_pod not in reserved_pod_words:
                         requested_pod = candidate_pod
 
             # Prefer an exact match against actual pods returned by Kubernetes.
