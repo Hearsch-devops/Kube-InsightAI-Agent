@@ -1099,50 +1099,6 @@ async def mcp_response(state: AgentState) -> dict:
                 if candidate_pod not in reserved_pod_words:
                     requested_pod = candidate_pod
 
-            # Fallback: recognize patterns such as "pod-name crashing"
-            # or "pod-name logs".
-            pod_name_match = re.search(
-                r"\b(?:pod\s+)?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)\s+"
-                r"(?:pod\s+)?(?:crashing|crashed|failing|failed|logs?|events?)\b",
-                question_lower,
-            )
-
-            if pod_name_match and not requested_pod:
-                candidate_pod = pod_name_match.group(1)
-
-                # First, extract an explicitly named pod.
-                # Exclude generic words and Kubernetes statuses from pod-name extraction.
-                reserved_pod_words = {
-                    "agent", "mcp", "frontend",
-                    "pod", "pods",
-                    "my", "your", "the", "a", "an",
-                    "is", "are", "was", "were",
-                    "and", "or", "in", "on", "at",
-                    "stuck", "pending", "running",
-                    "failed", "failing", "crashing",
-                    "crashed", "restarting", "restart",
-                    "waiting", "ready", "healthy",
-                    "unhealthy", "terminating",
-                    "evicted", "unknown",
-                    "error", "backoff",
-                    "containercreating",
-                    "imagepullbackoff",
-                    "crashloopbackoff",
-                    "oomkilled",
-                }
-
-                # Extract an explicitly named pod, excluding reserved words.
-                explicit_pod_match = re.search(
-                    r"\bpod\s+[`']?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)[`']?\b",
-                    question_lower,
-                )
-
-                if explicit_pod_match:
-                    candidate_pod = explicit_pod_match.group(1)
-
-                    if candidate_pod not in reserved_pod_words:
-                        requested_pod = candidate_pod
-
             # Fallback for questions describing abnormal behavior.
             if not requested_pod and investigation_intent:
                 abnormal_pod_match = re.search(
