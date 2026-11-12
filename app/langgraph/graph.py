@@ -976,14 +976,6 @@ async def mcp_response(state: AgentState) -> dict:
                 pod_namespace,
             )
 
-            result = await call_mcp_tool(
-                KUBERNETES_MCP_URL,
-                "list_pods",
-                {
-                    "namespace": pod_namespace,
-                },
-            )
-
             pod_result = await call_mcp_tool(
                 KUBERNETES_MCP_URL,
                 "list_pods",
@@ -1094,6 +1086,11 @@ async def mcp_response(state: AgentState) -> dict:
                 "imagepullbackoff",
                 "crashloopbackoff",
                 "oomkilled",
+                "showing", "experiencing", "having",
+                "has", "have", "with",
+                "why", "what", "which",
+                "find", "all", "every",
+                "explain", "reason", "reasons",
             }
 
             # Extract an explicitly named pod, excluding reserved words.
