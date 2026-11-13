@@ -464,6 +464,41 @@ def route_question(state: AgentState) -> dict:
 
     question_lower = question.lower()
 
+        pod_resource_metrics_intent = (
+        any(
+            term in question_lower
+            for term in ("pod", "pods")
+        )
+        and any(
+            term in question_lower
+            for term in (
+                "cpu",
+                "memory",
+                "resource usage",
+                "resource consumption",
+                "consumption",
+                "utilization",
+                "utilisation",
+            )
+        )
+        and any(
+            term in question_lower
+            for term in (
+                "usage",
+                "consumption",
+                "consumption?",
+                "utilization",
+                "utilisation",
+                "highest",
+                "highest-consuming",
+                "top",
+                "most",
+                "maximum",
+                "max",
+            )
+        )
+    )
+
     node_health_intent = (
         any(
             term in question_lower
@@ -2525,6 +2560,36 @@ async def mcp_response(state: AgentState) -> dict:
             logger.info("RAW CLUSTER-WIDE POD RESULT: %r", result)
             logger.info("MCP RESULT IS_ERROR: %s", result.is_error)
             logger.info("MCP RESULT CONTENT: %r", result.content)
+
+        # ---------------------------------------------------------
+        # Pod CPU and memory metrics
+        # ---------------------------------------------------------
+        elif pod_resource_metrics_intent:
+            logger.info(
+                "MCP tool selected: get_pod_metrics"
+            )
+
+            metrics_namespace = (
+                requested_namespace
+                if any(
+                    re.search(pattern, question_lower)
+                    for pattern in namespace_patterns
+                )
+                else None
+            )
+
+            logger.info(
+                "POD METRICS NAMESPACE FILTER: %s",
+                metrics_namespace,
+            )
+
+            result = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                "get_pod_metrics",
+                {
+                    "namespace": metrics_namespace,
+                },
+            )
 
         # ---------------------------------------------------------
         # Pods
