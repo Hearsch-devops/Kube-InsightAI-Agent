@@ -1748,6 +1748,28 @@ async def mcp_response(state: AgentState) -> dict:
                         )
 
                     elif matching_issue_keywords:
+                        logger.info(
+                            "ISSUE MATCH POD DETAILS: %s",
+                            json.dumps(
+                                [
+                                    {
+                                        "name": pod.get("name"),
+                                        "namespace": pod.get("namespace"),
+                                        "status": pod.get("status"),
+                                        "reason": pod.get("reason"),
+                                        "message": pod.get("message"),
+                                        "containers": pod.get("containers"),
+                                        "containerStatuses": pod.get("containerStatuses"),
+                                        "container_statuses": pod.get("container_statuses"),
+                                    }
+                                    for pod in pod_context
+                                    if isinstance(pod, dict)
+                                ],
+                                indent=2,
+                                default=str,
+                            ),
+                        )
+
                         candidates = [
                             pod for pod in pod_context
                             if pod.get("name")
