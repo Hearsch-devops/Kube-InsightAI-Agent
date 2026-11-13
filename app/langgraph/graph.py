@@ -1026,6 +1026,30 @@ async def mcp_response(state: AgentState) -> dict:
                     if isinstance(pod, dict)
                 ],
             )
+
+            # General Kubernetes event queries do not require pod resolution.
+            general_event_intent = (
+                any(
+                    phrase in question_lower
+                    for phrase in (
+                        "kubernetes events",
+                        "cluster events",
+                        "show events",
+                        "list events",
+                        "get events",
+                    )
+                )
+                and not re.search(
+                    r"\bpod\s+[a-z0-9][a-z0-9.-]*\b",
+                    question_lower,
+                )
+            )
+
+            logger.info(
+                "GENERAL EVENT INTENT: %s",
+                general_event_intent,
+            )
+
             # =========================================================
             # Resolve requested pod or logical component
             # =========================================================
@@ -1165,7 +1189,11 @@ async def mcp_response(state: AgentState) -> dict:
 
 
             # If no explicit pod was supplied, resolve by logical component.
-            if not requested_pod and not ownership_intent:
+            if (
+                not requested_pod
+                and not ownership_intent
+                and not general_event_intent
+            ):
 
                 if "frontend" in question_lower:
                     component = "frontend"
