@@ -206,6 +206,16 @@ INVESTIGATION_KEYWORDS = (
     "show pods",
     "pods in",
     "all pods in",
+    "imagepullbackoff",
+    "image pull backoff",
+    "errimagepull",
+    "crashloopbackoff",
+    "crash loop",
+    "pending",
+    "unschedulable",
+    "evicted",
+    "oomkilled",
+    "backoff",
 )
 
 def extract_question(state: AgentState) -> str:
