@@ -273,6 +273,87 @@ def get_cluster_metrics() -> dict:
             )
         }
 
+# get_pod_metrics
+@server.tool()
+def get_pod_metrics(namespace: str | None = None) -> list[dict]:
+    """Retrieve live CPU and memory usage for Kubernetes pods."""
+    try:
+        from kubernetes import client
+        from kubernetes.utils.quantity import parse_quantity
+
+        v1 = get_kubernetes_client()
+
+        custom_api = client.CustomObjectsApi(
+            api_client=v1.api_client
+        )
+
+        metrics = custom_api.list_cluster_custom_object(
+            group="metrics.k8s.io",
+            version="v1beta1",
+            plural="pods",
+        )
+
+        results = []
+
+        for pod in metrics.get("items", []):
+            metadata = pod.get("metadata", {})
+            pod_name = metadata.get("name")
+            pod_namespace = metadata.get("namespace")
+
+            if namespace and pod_namespace != namespace:
+                continue
+
+            total_cpu_millicores = 0.0
+            total_memory_bytes = 0
+
+            container_details = []
+
+            for container in pod.get("containers", []):
+                usage = container.get("usage", {})
+
+                cpu = usage.get("cpu", "0")
+                memory = usage.get("memory", "0")
+
+                cpu_millicores = round(
+                    float(parse_quantity(cpu) * 1000),
+                    3,
+                )
+
+                memory_bytes = int(parse_quantity(memory))
+
+                total_cpu_millicores += cpu_millicores
+                total_memory_bytes += memory_bytes
+
+                container_details.append({
+                    "name": container.get("name"),
+                    "cpu": cpu,
+                    "cpu_millicores": cpu_millicores,
+                    "memory": memory,
+                    "memory_bytes": memory_bytes,
+                })
+
+            results.append({
+                "name": pod_name,
+                "namespace": pod_namespace,
+                "timestamp": pod.get("timestamp"),
+                "window": pod.get("window"),
+                "cpu_millicores": round(total_cpu_millicores, 3),
+                "memory_bytes": total_memory_bytes,
+                "containers": container_details,
+            })
+
+        return results
+
+    except Exception as exc:
+        logger.exception("Unable to retrieve pod metrics")
+
+        return [{
+            "error": (
+                f"Pod metrics retrieval failed: "
+                f"{type(exc).__name__}: {exc}"
+            )
+        }]
+
 # list_pods
 @server.tool()
 def list_pods(namespace: str | None = None) -> list[dict]:
