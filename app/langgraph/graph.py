@@ -967,6 +967,17 @@ async def mcp_response(state: AgentState) -> dict:
                 )
             )
 
+            all_issue_pods_intent = (
+                investigation_intent
+                and bool(
+                    re.search(r"\b(?:all|every)\b", question_lower)
+                )
+            )
+
+            cluster_wide_pod_intent = (
+                cluster_wide_pod_intent or all_issue_pods_intent
+            )
+
             pod_namespace = (
                 None if cluster_wide_pod_intent else requested_namespace
             )
@@ -1091,6 +1102,9 @@ async def mcp_response(state: AgentState) -> dict:
                 "why", "what", "which",
                 "find", "all", "every",
                 "explain", "reason", "reasons",
+                "of", "for", "from", "to", "by", "about",
+                "last", "line", "lines",
+                "kubernetes",
             }
 
             # Extract an explicitly named pod, excluding reserved words.
@@ -1709,32 +1723,66 @@ async def mcp_response(state: AgentState) -> dict:
                         candidates = [
                             pod for pod in pod_context
                             if pod.get("name")
-                            and pod_matches_issue(pod, matching_issue_keywords)
+                            and pod_matches_issue(
+                                pod,
+                                matching_issue_keywords,
+                            )
                         ]
 
                         logger.info(
                             "ISSUE MATCH: keywords=%s candidates=%s",
                             matching_issue_keywords,
-                            [pod.get("name") for pod in candidates],
+                            [
+                                f"{pod.get('namespace', requested_namespace)}/"
+                                f"{pod.get('name')}"
+                                for pod in candidates
+                            ],
                         )
 
                         if len(candidates) == 1:
                             requested_pod = candidates[0]["name"]
-                        elif len(candidates) > 1:
-                            raise ValueError(
-                                f"Multiple pods match the requested issue: "
-                                f"{[pod.get('name') for pod in candidates]}. "
-                                "Please specify a pod name."
+
+                            # Use the matched pod's namespace.
+                            requested_namespace = (
+                                candidates[0].get("namespace")
+                                or requested_namespace
                             )
+
+                            logger.info(
+                                "SELECTED INVESTIGATION POD: %s namespace=%s",
+                                requested_pod,
+                                requested_namespace,
+                            )
+
+                        elif len(candidates) > 1:
+                            namespace_wide_investigation = True
+
+                            mcp_context = {
+                                "namespace": (
+                                    None
+                                    if cluster_wide_pod_intent
+                                    else requested_namespace
+                                ),
+                                "investigation_scope": "issue-wide",
+                                "issue_keywords": list(
+                                    matching_issue_keywords
+                                ),
+                                "matching_pods": candidates,
+                                "question": question,
+                            }
+
+                            logger.info(
+                                "MULTI-POD ISSUE INVESTIGATION: "
+                                "keywords=%s pods=%d",
+                                matching_issue_keywords,
+                                len(candidates),
+                            )
+
                         else:
                             raise ValueError(
-                                f"No pod matching the requested issue was found "
-                                f"in namespace {requested_namespace}."
+                                "No pod matching the requested issue "
+                                "was found in the searched namespaces."
                             )
-                        logger.info(
-                            "SELECTED INVESTIGATION POD: %s",
-                            requested_pod,
-                        )
 
                     else:
                         # Handle namespace-wide investigations.
@@ -2322,33 +2370,40 @@ async def mcp_response(state: AgentState) -> dict:
             # =========================================================
             # Retrieve events
             # =========================================================
-            if start_time and end_time:
+            if namespace_wide_investigation:
                 logger.info(
-                    "MCP time-range event request: %s → %s",
-                    start_time,
-                    end_time,
-                )
-
-                result = await call_mcp_tool(
-                    KUBERNETES_MCP_URL,
-                    "list_events_by_time",
-                    {
-                        "namespace": requested_namespace,
-                        "start_time": start_time,
-                        "end_time": end_time,
-                    },
+                    "Skipping single-pod event retrieval; "
+                    "preserving namespace-wide or issue-wide context."
                 )
 
             else:
-                logger.info("MCP standard event request")
+                if start_time and end_time:
+                    logger.info(
+                        "MCP time-range event request: %s → %s",
+                        start_time,
+                        end_time,
+                    )
 
-                result = await call_mcp_tool(
-                    KUBERNETES_MCP_URL,
-                    "list_events",
-                    {
-                        "namespace": requested_namespace,
-                    },
-                )
+                    result = await call_mcp_tool(
+                        KUBERNETES_MCP_URL,
+                        "list_events_by_time",
+                        {
+                            "namespace": requested_namespace,
+                            "start_time": start_time,
+                            "end_time": end_time,
+                        },
+                    )
+
+                else:
+                    logger.info("MCP standard event request")
+
+                    result = await call_mcp_tool(
+                        KUBERNETES_MCP_URL,
+                        "list_events",
+                        {
+                            "namespace": requested_namespace,
+                        },
+                    )
 
             filtered_events = []
 
@@ -2605,6 +2660,22 @@ async def mcp_response(state: AgentState) -> dict:
         26. Present the "Recommended actions" and verification commands provided for each unhealthy pod. Do not omit them merely to keep the response concise.
         27. Distinguish observed evidence from suspected causes. Do not claim a root cause unless the provided evidence supports it.
         28. Do not invent corrective actions, command output, or verification results.
+        29. When investigation_scope is "issue-wide", analyze every pod
+            in matching_pods. Do not select only the first matching pod.
+        30. For each matching pod, identify its name, namespace,
+            observed status, and the issue evidence available in its
+            Kubernetes information.
+        31. Explain the likely reason for each matching issue only
+            when supported by the provided evidence. Otherwise,
+            explicitly state that the root cause is not established.
+        32. Present issue-wide findings in a Markdown table with
+            columns: Namespace | Pod | Status | Observed evidence | Explanation.
+        33. Provide practical corrective actions for each matching pod
+            based on its observed evidence. Do not invent logs, events,
+            or container states that were not supplied.
+        34. State the total number of matching pods found.
+        35. If matching_pods is empty, clearly state that no matching
+            pods were found in the searched scope.
         """
 
         try:
