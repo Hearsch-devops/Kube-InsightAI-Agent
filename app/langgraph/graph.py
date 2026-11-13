@@ -1892,7 +1892,7 @@ async def mcp_response(state: AgentState) -> dict:
                             len(namespace_events),
                         )
 
-                else:
+                elif component:
                     # Preserve existing behavior for non-investigation
                     # component-specific requests.
                     pod_prefix = {
