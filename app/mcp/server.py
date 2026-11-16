@@ -812,27 +812,47 @@ def list_events_by_time(
         results = []
 
         for event in events.items:
-            event_timestamp = get_event_timestamp(event)
+            # Determine the event occurrence interval.
+            event_start = (
+                event.first_timestamp
+                or event.event_time
+                or event.last_timestamp
+            )
 
-            if not event_timestamp:
+            event_end = (
+                event.series.last_observed_time
+                if event.series and event.series.last_observed_time
+                else event.last_timestamp
+                or event.event_time
+                or event.first_timestamp
+            )
+
+            if not event_start and not event_end:
                 continue
 
-            # Make sure both timestamps are timezone-aware.
-            if event_timestamp.tzinfo is None:
-                event_timestamp = event_timestamp.replace(
+            # Handle events with only one available timestamp.
+            if not event_start:
+                event_start = event_end
+
+            if not event_end:
+                event_end = event_start
+
+            # Ensure timestamps are timezone-aware.
+            if event_start.tzinfo is None:
+                event_start = event_start.replace(
                     tzinfo=start_dt.tzinfo
                 )
 
-            logger.info(
-                "EVENT TIME CHECK: name=%s event_local=%s event_utc=%s start_utc=%s end_utc=%s",
-                event.metadata.name,
-                event_timestamp,
-                event_timestamp.astimezone(timezone.utc),
-                start_dt.astimezone(timezone.utc),
-                end_dt.astimezone(timezone.utc),
-            )
+            if event_end.tzinfo is None:
+                event_end = event_end.replace(
+                    tzinfo=start_dt.tzinfo
+                )
 
-            if start_dt <= event_timestamp <= end_dt:
+            # Include events whose occurrence interval overlaps
+            # the requested time range.
+            if event_start <= end_dt and event_end >= start_dt:
+
+                event_timestamp = event_end
                 results.append({
                     "timestamp": event_timestamp.isoformat(),
                     "name": event.metadata.name,
