@@ -2836,6 +2836,67 @@ async def mcp_response(state: AgentState) -> dict:
         # Generate final natural-language response
         # =========================================================
 
+        # =========================================================
+        # Deterministic Kubernetes event response
+        # =========================================================
+        if "event" in question_lower:
+
+            events = []
+
+            if isinstance(mcp_context, list):
+                events = mcp_context
+
+            elif isinstance(mcp_context, dict):
+                events = mcp_context.get("investigation_context", [])
+
+                if not isinstance(events, list):
+                    events = []
+
+            if not events:
+                answer = (
+                    f"No Kubernetes events were found for namespace "
+                    f"`{requested_namespace}`."
+                )
+
+                if start_time and end_time:
+                    answer = (
+                        f"No Kubernetes events were found for namespace "
+                        f"`{requested_namespace}` in the requested time range."
+                    )
+
+            else:
+                answer = (
+                    f"Found **{len(events)} Kubernetes events** "
+                    f"in namespace `{requested_namespace}`.\n\n"
+                    "| Timestamp | Type | Reason | Object | Message |\n"
+                    "|---|---|---|---|---|\n"
+                )
+
+                for event in events:
+                    values = [
+                        event.get("timestamp", "-"),
+                        event.get("type", "-"),
+                        event.get("reason", "-"),
+                        event.get("object", "-"),
+                        event.get("message", "-"),
+                    ]
+
+                    values = [
+                        str(value).replace("|", "\\|").replace("\n", " ")
+                        for value in values
+                    ]
+
+                    answer += (
+                        "| " + " | ".join(values) + " |\n"
+                    )
+
+            return {
+                "messages": [AIMessage(content=answer)],
+                "answer": answer,
+                "context": mcp_context,
+                "sources": ["MCP: Kubernetes cluster"],
+            }
+
         prompt = f"""
         You are Kube-InsightAI, a Kubernetes and DevOps assistant.
 
