@@ -2785,9 +2785,10 @@ async def mcp_response(state: AgentState) -> dict:
                         mcp_context["deployments"] = tool_data
                     elif "service" in question_lower:
                         mcp_context["services"] = tool_data
-                    elif "tool_result" not in mcp_context:
+                    elif "event" not in question_lower and "log" not in question_lower:
                         mcp_context["tool_result"] = tool_data
-                else:
+
+                elif "event" not in question_lower and "log" not in question_lower:
                     mcp_context = {
                         "investigation_context": mcp_context,
                         "tool_result": tool_data,
