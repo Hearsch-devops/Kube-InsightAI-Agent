@@ -464,7 +464,7 @@ def route_question(state: AgentState) -> dict:
 
     question_lower = question.lower()
 
-        pod_resource_metrics_intent = (
+    pod_resource_metrics_intent = (
         any(
             term in question_lower
             for term in ("pod", "pods")
