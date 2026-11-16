@@ -747,6 +747,39 @@ async def mcp_response(state: AgentState) -> dict:
     question = extract_question(state)
     question_lower = question.lower()
 
+    pod_resource_metrics_intent = (
+        any(
+            term in question_lower
+            for term in ("pod", "pods")
+        )
+        and any(
+            term in question_lower
+            for term in (
+                "cpu",
+                "memory",
+                "resource usage",
+                "resource consumption",
+                "consumption",
+                "utilization",
+                "utilisation",
+            )
+        )
+        and any(
+            term in question_lower
+            for term in (
+                "usage",
+                "consumption",
+                "utilization",
+                "utilisation",
+                "highest",
+                "top",
+                "most",
+                "maximum",
+                "max",
+            )
+        )
+    )
+
     investigation_intent = state.get("investigation_intent", False)
     ownership_intent = state.get("ownership_intent", False)
 
