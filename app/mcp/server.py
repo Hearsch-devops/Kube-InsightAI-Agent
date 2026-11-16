@@ -3,7 +3,7 @@ from venv import logger
 from mcp.server.mcpserver import MCPServer
 from kubernetes import client, config
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import os
 
@@ -822,6 +822,15 @@ def list_events_by_time(
                 event_timestamp = event_timestamp.replace(
                     tzinfo=start_dt.tzinfo
                 )
+
+            logger.info(
+                "EVENT TIME CHECK: name=%s event_local=%s event_utc=%s start_utc=%s end_utc=%s",
+                event.metadata.name,
+                event_timestamp,
+                event_timestamp.astimezone(timezone.utc),
+                start_dt.astimezone(timezone.utc),
+                end_dt.astimezone(timezone.utc),
+            )
 
             if start_dt <= event_timestamp <= end_dt:
                 results.append({
