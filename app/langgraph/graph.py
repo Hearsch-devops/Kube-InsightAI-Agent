@@ -6,7 +6,8 @@ import os
 import re
 import time
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from functools import wraps
 from typing import Literal
 
@@ -667,19 +668,19 @@ def extract_log_time_range(question: str) -> tuple[str | None, str | None]:
     """
     Extract start and end timestamps from a log/event request.
 
-    Supported formats:
-        2026-10-02T09:12:00+00:00
-        2026-10-02T09:14:00+00:00
-
+    Supported:
+        2026-11-15T09:00:00-05:00 to 2026-11-15T10:00:00-05:00
         09:00 to 10:00
         09:00-10:00
-        from 09:00 to 10:00
+        from 09:00 to 10:00 on 2026-11-15
+        from 09:00 to 10:00 on November 15, 2026
 
-    Time-only ranges are interpreted using today's UTC date.
+    Time-only ranges use America/New_York.
+    Returned timestamps are normalized to UTC.
     """
 
     # ---------------------------------------------------------
-    # Full ISO-8601 timestamps
+    # Full ISO-8601 timestamps with timezone information
     # ---------------------------------------------------------
     timestamps = re.findall(
         r"\d{4}-\d{2}-\d{2}T"
@@ -690,14 +691,32 @@ def extract_log_time_range(question: str) -> tuple[str | None, str | None]:
     )
 
     if len(timestamps) >= 2:
-        return timestamps[0], timestamps[1]
+        try:
+            start_dt = datetime.fromisoformat(
+                timestamps[0].replace("Z", "+00:00")
+            )
+            end_dt = datetime.fromisoformat(
+                timestamps[1].replace("Z", "+00:00")
+            )
+
+            if end_dt < start_dt:
+                logger.warning("Invalid ISO time range: end precedes start")
+                return None, None
+
+            return (
+                start_dt.astimezone(timezone.utc).isoformat().replace(
+                    "+00:00", "Z"
+                ),
+                end_dt.astimezone(timezone.utc).isoformat().replace(
+                    "+00:00", "Z"
+                ),
+            )
+        except ValueError:
+            logger.warning("Invalid ISO timestamps in question")
+            return None, None
 
     # ---------------------------------------------------------
-    # Time-only range
-    # Example:
-    #   09:00 to 10:00
-    #   09:00-10:00
-    #   from 09:00 to 10:00
+    # Extract time range
     # ---------------------------------------------------------
     time_range = re.search(
         r"\b(?:from\s+)?"
@@ -707,39 +726,99 @@ def extract_log_time_range(question: str) -> tuple[str | None, str | None]:
         question.lower(),
     )
 
-    if time_range:
+    if not time_range:
+        return None, None
+
+    try:
         start_hour, start_minute, end_hour, end_minute = map(
             int,
             time_range.groups(),
         )
 
-        now_utc = datetime.now(timezone.utc)
-        today = now_utc.date()
+        local_tz = ZoneInfo("America/New_York")
 
+        # -----------------------------------------------------
+        # Extract explicitly provided date
+        # -----------------------------------------------------
+        selected_date = datetime.now(local_tz).date()
+
+        iso_date = re.search(
+            r"\b(\d{4}-\d{2}-\d{2})\b",
+            question,
+        )
+
+        if iso_date:
+            selected_date = datetime.strptime(
+                iso_date.group(1),
+                "%Y-%m-%d",
+            ).date()
+
+        else:
+            month_date = re.search(
+                r"\b("
+                r"January|February|March|April|May|June|July|August|"
+                r"September|October|November|December|"
+                r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
+                r")\s+(\d{1,2}),?\s+(\d{4})\b",
+                question,
+                re.IGNORECASE,
+            )
+
+            if month_date:
+                date_text = " ".join(month_date.groups())
+
+                for date_format in ("%B %d %Y", "%b %d %Y"):
+                    try:
+                        selected_date = datetime.strptime(
+                            date_text,
+                            date_format,
+                        ).date()
+                        break
+                    except ValueError:
+                        continue
+                else:
+                    raise ValueError("Invalid date in question")
+
+        # -----------------------------------------------------
+        # Build timezone-aware local timestamps
+        # -----------------------------------------------------
         start_dt = datetime(
-            today.year,
-            today.month,
-            today.day,
+            selected_date.year,
+            selected_date.month,
+            selected_date.day,
             start_hour,
             start_minute,
-            tzinfo=timezone.utc,
+            tzinfo=local_tz,
         )
 
         end_dt = datetime(
-            today.year,
-            today.month,
-            today.day,
+            selected_date.year,
+            selected_date.month,
+            selected_date.day,
             end_hour,
             end_minute,
-            tzinfo=timezone.utc,
+            tzinfo=local_tz,
         )
 
+        # Handle overnight ranges.
+        if end_dt < start_dt:
+            end_dt += timedelta(days=1)
+
+        # -----------------------------------------------------
+        # Convert to UTC before sending to Kubernetes MCP
+        # -----------------------------------------------------
         return (
-            start_dt.isoformat(),
-            end_dt.isoformat(),
+            start_dt.astimezone(timezone.utc).isoformat().replace(
+                "+00:00", "Z"
+            ),
+            end_dt.astimezone(timezone.utc).isoformat().replace(
+                "+00:00", "Z"
+            ),
         )
 
-    return None, None
+    except (ValueError, OverflowError) as exc:
+        logger.warning("Unable to extract valid time range: %s", exc)
+        return None, None
 
 async def mcp_response(state: AgentState) -> dict:
     """Retrieve live Kubernetes information using MCP."""
