@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from kubernetes.client.exceptions import ApiException
 
 from app.database import AuditEvent, User
 from app.executor import main
@@ -58,14 +59,14 @@ def make_user(role="admin", is_active=True):
     )
 
 
-def make_proposal(status="approved"):
+def make_proposal(status="approved", namespace="testing-files"):
     return SimpleNamespace(
         id=17,
         status=status,
         action="delete_all_pods",
         resource_kind="Pod",
         resource_name="*",
-        namespace="testing-files",
+        namespace=namespace,
         label_selector="purpose=executor-deletion-test",
         execution_enabled=False,
     )
@@ -157,7 +158,6 @@ def test_approved_proposal_deletes_only_matching_test_pods(
     monkeypatch,
 ):
     test_client, _ = client_and_db
-
     pod_names = ["executor-delete-test-1", "executor-delete-test-2"]
 
     class FakeCoreV1Api:
@@ -192,3 +192,68 @@ def test_approved_proposal_deletes_only_matching_test_pods(
         ("executor-delete-test-1", "testing-files"),
         ("executor-delete-test-2", "testing-files"),
     ]
+
+
+def test_approved_proposal_outside_test_namespace_is_rejected(
+    client_and_db,
+    monkeypatch,
+):
+    test_client, db = client_and_db
+    db.proposal = make_proposal(namespace="default")
+    kubernetes_called = False
+
+    def unexpected_kubernetes_call():
+        nonlocal kubernetes_called
+        kubernetes_called = True
+        raise AssertionError("Kubernetes must not be called for an invalid namespace.")
+
+    monkeypatch.setattr(
+        main,
+        "load_kubernetes_client",
+        unexpected_kubernetes_call,
+    )
+
+    response = request_execution(test_client)
+
+    assert response.status_code == 400
+    assert "testing-files" in response.json()["detail"]
+    assert kubernetes_called is False
+
+
+def test_kubernetes_deletion_failure_is_audited(
+    client_and_db,
+    monkeypatch,
+):
+    test_client, db = client_and_db
+
+    class FailingCoreV1Api:
+        def list_namespaced_pod(self, namespace, label_selector):
+            return SimpleNamespace(
+                items=[
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(name="executor-delete-test-1")
+                    )
+                ]
+            )
+
+        def delete_namespaced_pod(self, name, namespace, body):
+            raise ApiException(status=500, reason="simulated deletion failure")
+
+    monkeypatch.setattr(
+        main,
+        "load_kubernetes_client",
+        lambda: FailingCoreV1Api(),
+    )
+
+    response = request_execution(test_client)
+
+    assert response.status_code == 502
+
+    audit_events = [
+        item for item in db.added if isinstance(item, AuditEvent)
+    ]
+    assert [event.event_type for event in audit_events] == [
+        "execution_started",
+        "execution_failed",
+    ]
+    assert audit_events[-1].details["outcome"] == "failed"

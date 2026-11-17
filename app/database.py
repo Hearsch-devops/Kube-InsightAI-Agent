@@ -94,6 +94,14 @@ class RemediationProposal(Base):
     execution_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    # Atomic execution lifecycle:
+    # not_started -> running -> succeeded / failed
+    execution_status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="not_started",
+        server_default="not_started",
+    )
     requested_by: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )
@@ -153,6 +161,7 @@ class InvestigationHistory(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
+
 def init_db() -> None:
     """Create tables and safely migrate existing remediation proposals."""
     if DATABASE_URL.startswith("sqlite:///"):
@@ -166,7 +175,6 @@ def init_db() -> None:
     # Create tables that do not yet exist.
     Base.metadata.create_all(bind=engine)
 
-    # SQLite create_all() does not add columns to existing tables.
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             columns = {
@@ -197,6 +205,23 @@ def init_db() -> None:
                     )
                 )
 
+            if "label_selector" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE remediation_proposals "
+                        "ADD COLUMN label_selector VARCHAR(253)"
+                    )
+                )
+
+            if "execution_status" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE remediation_proposals "
+                        "ADD COLUMN execution_status VARCHAR(30) "
+                        "NOT NULL DEFAULT 'not_started'"
+                    )
+                )
+
             # Backfill generic targets for historical Deployment proposals.
             connection.execute(
                 text(
@@ -207,32 +232,48 @@ def init_db() -> None:
                 )
             )
 
-            # Add label_selector to existing remediation proposal tables.
-            if engine.dialect.name == "sqlite":
-                with engine.begin() as connection:
-                    columns = {
-                        row[1]
-                        for row in connection.execute(
-                            text("PRAGMA table_info(remediation_proposals)")
-                        )
-                    }
+    elif engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN IF NOT EXISTS resource_kind VARCHAR(63) "
+                    "NOT NULL DEFAULT 'Deployment'"
+                )
+            )
 
-                    if "label_selector" not in columns:
-                        connection.execute(
-                            text(
-                                "ALTER TABLE remediation_proposals "
-                                "ADD COLUMN label_selector VARCHAR(253)"
-                            )
-                        )
+            connection.execute(
+                text(
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN IF NOT EXISTS resource_name VARCHAR(253) "
+                    "NOT NULL DEFAULT ''"
+                )
+            )
 
-            elif engine.dialect.name == "postgresql":
-                with engine.begin() as connection:
-                    connection.execute(
-                        text(
-                            "ALTER TABLE remediation_proposals "
-                            "ADD COLUMN IF NOT EXISTS label_selector VARCHAR(253)"
-                        )
-                    )
+            connection.execute(
+                text(
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN IF NOT EXISTS label_selector VARCHAR(253)"
+                )
+            )
+
+            connection.execute(
+                text(
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN IF NOT EXISTS execution_status VARCHAR(30) "
+                    "NOT NULL DEFAULT 'not_started'"
+                )
+            )
+
+            # Backfill generic targets for historical Deployment proposals.
+            connection.execute(
+                text(
+                    "UPDATE remediation_proposals "
+                    "SET resource_kind = 'Deployment', "
+                    "resource_name = deployment "
+                    "WHERE resource_name = '' AND deployment IS NOT NULL"
+                )
+            )
 
     
 
