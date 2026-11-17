@@ -10,7 +10,7 @@ from typing import Any
 SUPPORTED_ACTIONS = {
     "restart_deployment": "Restart a Kubernetes Deployment",
     "review_pod_scheduling": "Review an unschedulable Pod's scheduling constraints",
-    "delete_all_pods": "Delete all Pods in a namespace",
+    "delete_all_pods": "Delete Pods matching an approved label selector",
 }
 
 RESOURCE_NAME_PATTERN = re.compile(
@@ -82,15 +82,19 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     ):
         return None
 
+    # Non-deletion proposals must not carry a Pod deletion selector.
+    label_selector = None
+
     if delete_all_pods_requested:
         action = "delete_all_pods"
         resource = "pod"
         reason = (
-            "The user explicitly requested deletion of all Pods "
-            "in the specified namespace. Execution requires "
-            "authorization and confirmation."
+            "The user explicitly requested deletion of Pods matching "
+            "the approved executor test label selector. Execution "
+            "requires authorization and confirmation."
         )
         target = "*"
+        label_selector = "purpose=executor-deletion-test"
 
     elif restart_requested:
         action = "restart_deployment"
@@ -108,6 +112,23 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         target = _extract_target(normalized, resource)
 
     namespace = _extract_namespace(normalized)
+
+    # Pod deletion proposals are restricted to the isolated test namespace.
+    if action == "delete_all_pods" and namespace != "testing-files":
+        return {
+            "action": action,
+            "status": "needs_clarification",
+            "resource_kind": "Pod",
+            "resource_name": "*",
+            "deployment": None,
+            "namespace": namespace,
+            "label_selector": label_selector,
+            "reason": (
+                "Executor Pod deletion is restricted to the "
+                "testing-files namespace. Specify namespace testing-files."
+            ),
+            "execution_enabled": False,
+        }
 
     if (
         resource == "pod"
@@ -134,6 +155,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "resource_name": target,
             "deployment": target if resource == "deployment" else None,
             "namespace": namespace,
+            "label_selector": label_selector,
             "reason": (
                 f"A valid {resource} name and namespace are required "
                 "before a proposal can be prepared."
@@ -148,6 +170,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         "resource_name": target,
         "deployment": target if resource == "deployment" else None,
         "namespace": namespace,
+        "label_selector": label_selector,
         "reason": reason,
         "execution_enabled": False,
     }

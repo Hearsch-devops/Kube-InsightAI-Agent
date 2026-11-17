@@ -251,6 +251,11 @@ def persist_remediation_proposal(
     elif action == "delete_all_pods":
         deployment = ""
 
+        if namespace != "testing-files":
+            raise ValueError(
+                "Pod deletion proposals are restricted to the testing-files namespace."
+            )
+
         if resource_name != "*":
             raise ValueError(
                 "Namespace-wide Pod deletion requires resource_name='*'."
