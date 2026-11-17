@@ -25,9 +25,9 @@ if not DATABASE_URL:
         "DATABASE_URL is required. Configure a PostgreSQL connection URL."
     )
 
-if not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
+if not DATABASE_URL.startswith("postgresql+psycopg://"):
     raise RuntimeError(
-        "Unsupported database. Kube-InsightAI requires PostgreSQL."
+        "Kube-InsightAI requires PostgreSQL with the Psycopg 3 driver."
     )
 
 engine = create_engine(
