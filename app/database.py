@@ -18,19 +18,20 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
-# Store the database outside the application source directory.
-DEFAULT_DATABASE_PATH = Path(__file__).resolve().parent.parent / "data" / "kube_insightai.db"
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    f"sqlite:///{DEFAULT_DATABASE_PATH}",
-)
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL is required. Configure a PostgreSQL connection URL."
+    )
 
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+if not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
+    raise RuntimeError(
+        "Unsupported database. Kube-InsightAI requires PostgreSQL."
+    )
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args=connect_args,
     pool_pre_ping=True,
 )
 
