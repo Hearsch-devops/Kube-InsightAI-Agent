@@ -162,6 +162,7 @@ class InvestigationHistory(Base):
     )
 
 
+
 def init_db() -> None:
     """Create tables and safely migrate existing remediation proposals."""
     if DATABASE_URL.startswith("sqlite:///"):
@@ -176,61 +177,64 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
 
     if engine.dialect.name == "sqlite":
-        with engine.begin() as connection:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA busy_timeout = 30000")
+
             columns = {
                 row[1]
-                for row in connection.execute(
-                    text("PRAGMA table_info(remediation_proposals)")
+                for row in connection.exec_driver_sql(
+                    "PRAGMA table_info(remediation_proposals)"
                 )
             }
 
             if not columns:
                 return
 
-            if "resource_kind" not in columns:
-                connection.execute(
-                    text(
-                        "ALTER TABLE remediation_proposals "
-                        "ADD COLUMN resource_kind VARCHAR(63) "
-                        "NOT NULL DEFAULT 'Deployment'"
-                    )
-                )
+            migrations = [
+                (
+                    "resource_kind",
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN resource_kind VARCHAR(63) "
+                    "NOT NULL DEFAULT 'Deployment'",
+                ),
+                (
+                    "resource_name",
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN resource_name VARCHAR(253) "
+                    "NOT NULL DEFAULT ''",
+                ),
+                (
+                    "label_selector",
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN label_selector VARCHAR(253)",
+                ),
+                (
+                    "execution_status",
+                    "ALTER TABLE remediation_proposals "
+                    "ADD COLUMN execution_status VARCHAR(30) "
+                    "NOT NULL DEFAULT 'not_started'",
+                ),
+            ]
 
-            if "resource_name" not in columns:
-                connection.execute(
-                    text(
-                        "ALTER TABLE remediation_proposals "
-                        "ADD COLUMN resource_name VARCHAR(253) "
-                        "NOT NULL DEFAULT ''"
-                    )
-                )
+            for column_name, statement in migrations:
+                if column_name not in columns:
+                    connection.exec_driver_sql(statement)
+                    connection.commit()
 
-            if "label_selector" not in columns:
-                connection.execute(
-                    text(
-                        "ALTER TABLE remediation_proposals "
-                        "ADD COLUMN label_selector VARCHAR(253)"
-                    )
-                )
+                    columns = {
+                        row[1]
+                        for row in connection.exec_driver_sql(
+                            "PRAGMA table_info(remediation_proposals)"
+                        )
+                    }
 
-            if "execution_status" not in columns:
-                connection.execute(
-                    text(
-                        "ALTER TABLE remediation_proposals "
-                        "ADD COLUMN execution_status VARCHAR(30) "
-                        "NOT NULL DEFAULT 'not_started'"
-                    )
-                )
-
-            # Backfill generic targets for historical Deployment proposals.
-            connection.execute(
-                text(
-                    "UPDATE remediation_proposals "
-                    "SET resource_kind = 'Deployment', "
-                    "resource_name = deployment "
-                    "WHERE resource_name = '' AND deployment IS NOT NULL"
-                )
+            connection.exec_driver_sql(
+                "UPDATE remediation_proposals "
+                "SET resource_kind = 'Deployment', "
+                "resource_name = deployment "
+                "WHERE resource_name = '' AND deployment IS NOT NULL"
             )
+            connection.commit()
 
     elif engine.dialect.name == "postgresql":
         with engine.begin() as connection:
@@ -265,7 +269,6 @@ def init_db() -> None:
                 )
             )
 
-            # Backfill generic targets for historical Deployment proposals.
             connection.execute(
                 text(
                     "UPDATE remediation_proposals "
@@ -274,6 +277,7 @@ def init_db() -> None:
                     "WHERE resource_name = '' AND deployment IS NOT NULL"
                 )
             )
+
 
     
 
