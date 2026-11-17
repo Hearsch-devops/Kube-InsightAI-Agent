@@ -162,123 +162,55 @@ class InvestigationHistory(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
-
-
 def init_db() -> None:
-    """Create tables and safely migrate existing remediation proposals."""
-    if DATABASE_URL.startswith("sqlite:///"):
-        database_path = DATABASE_URL.removeprefix("sqlite:///")
-
-        if database_path != ":memory:":
-            Path(database_path).expanduser().resolve().parent.mkdir(
-                parents=True, exist_ok=True
-            )
+    """Create tables and safely migrate existing PostgreSQL remediation proposals."""
+    if engine.dialect.name != "postgresql":
+        raise RuntimeError(
+            "Kube-InsightAI requires PostgreSQL."
+        )
 
     # Create tables that do not yet exist.
     Base.metadata.create_all(bind=engine)
 
-    if engine.dialect.name == "sqlite":
-        with engine.connect() as connection:
-            connection.exec_driver_sql("PRAGMA busy_timeout = 30000")
+    # Migrate existing remediation proposal tables.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE remediation_proposals "
+                "ADD COLUMN IF NOT EXISTS resource_kind VARCHAR(63) "
+                "NOT NULL DEFAULT 'Deployment'"
+            )
+        )
 
-            columns = {
-                row[1]
-                for row in connection.exec_driver_sql(
-                    "PRAGMA table_info(remediation_proposals)"
-                )
-            }
+        connection.execute(
+            text(
+                "ALTER TABLE remediation_proposals "
+                "ADD COLUMN IF NOT EXISTS resource_name VARCHAR(253) "
+                "NOT NULL DEFAULT ''"
+            )
+        )
 
-            if not columns:
-                return
+        connection.execute(
+            text(
+                "ALTER TABLE remediation_proposals "
+                "ADD COLUMN IF NOT EXISTS label_selector VARCHAR(253)"
+            )
+        )
 
-            migrations = [
-                (
-                    "resource_kind",
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN resource_kind VARCHAR(63) "
-                    "NOT NULL DEFAULT 'Deployment'",
-                ),
-                (
-                    "resource_name",
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN resource_name VARCHAR(253) "
-                    "NOT NULL DEFAULT ''",
-                ),
-                (
-                    "label_selector",
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN label_selector VARCHAR(253)",
-                ),
-                (
-                    "execution_status",
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN execution_status VARCHAR(30) "
-                    "NOT NULL DEFAULT 'not_started'",
-                ),
-            ]
+        connection.execute(
+            text(
+                "ALTER TABLE remediation_proposals "
+                "ADD COLUMN IF NOT EXISTS execution_status VARCHAR(30) "
+                "NOT NULL DEFAULT 'not_started'"
+            )
+        )
 
-            for column_name, statement in migrations:
-                if column_name not in columns:
-                    connection.exec_driver_sql(statement)
-                    connection.commit()
-
-                    columns = {
-                        row[1]
-                        for row in connection.exec_driver_sql(
-                            "PRAGMA table_info(remediation_proposals)"
-                        )
-                    }
-
-            connection.exec_driver_sql(
+        # Backfill generic targets for historical Deployment proposals.
+        connection.execute(
+            text(
                 "UPDATE remediation_proposals "
                 "SET resource_kind = 'Deployment', "
                 "resource_name = deployment "
                 "WHERE resource_name = '' AND deployment IS NOT NULL"
             )
-            connection.commit()
-
-    elif engine.dialect.name == "postgresql":
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN IF NOT EXISTS resource_kind VARCHAR(63) "
-                    "NOT NULL DEFAULT 'Deployment'"
-                )
-            )
-
-            connection.execute(
-                text(
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN IF NOT EXISTS resource_name VARCHAR(253) "
-                    "NOT NULL DEFAULT ''"
-                )
-            )
-
-            connection.execute(
-                text(
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN IF NOT EXISTS label_selector VARCHAR(253)"
-                )
-            )
-
-            connection.execute(
-                text(
-                    "ALTER TABLE remediation_proposals "
-                    "ADD COLUMN IF NOT EXISTS execution_status VARCHAR(30) "
-                    "NOT NULL DEFAULT 'not_started'"
-                )
-            )
-
-            connection.execute(
-                text(
-                    "UPDATE remediation_proposals "
-                    "SET resource_kind = 'Deployment', "
-                    "resource_name = deployment "
-                    "WHERE resource_name = '' AND deployment IS NOT NULL"
-                )
-            )
-
-
-    
-
+        )
