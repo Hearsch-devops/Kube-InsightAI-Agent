@@ -1,4 +1,3 @@
-
 import pytest
 
 from app.executor.service import (
@@ -16,6 +15,7 @@ class FakeProposal:
         resource_name="*",
         namespace="testing-files",
         execution_enabled=False,
+        label_selector="purpose=executor-deletion-test",
     ):
         self.action = action
         self.status = status
@@ -23,6 +23,7 @@ class FakeProposal:
         self.resource_name = resource_name
         self.namespace = namespace
         self.execution_enabled = execution_enabled
+        self.label_selector = label_selector
 
 
 class FakeDB:
@@ -56,6 +57,7 @@ def test_valid_approved_proposal():
         FakeProposal(resource_name="some-pod"),
         FakeProposal(namespace="Invalid_Namespace"),
         FakeProposal(execution_enabled=True),
+        FakeProposal(label_selector=""),
     ],
 )
 def test_invalid_proposals_are_rejected(proposal):

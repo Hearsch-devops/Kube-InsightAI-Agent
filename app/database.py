@@ -83,6 +83,10 @@ class RemediationProposal(Base):
         String(253), nullable=False, default=""
     )
 
+    label_selector: Mapped[str | None] = mapped_column(
+        String(253), nullable=True, default=None
+    )
+
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
         String(30), nullable=False, default="proposed"
@@ -202,4 +206,33 @@ def init_db() -> None:
                     "WHERE resource_name = '' AND deployment IS NOT NULL"
                 )
             )
+
+            # Add label_selector to existing remediation proposal tables.
+            if engine.dialect.name == "sqlite":
+                with engine.begin() as connection:
+                    columns = {
+                        row[1]
+                        for row in connection.execute(
+                            text("PRAGMA table_info(remediation_proposals)")
+                        )
+                    }
+
+                    if "label_selector" not in columns:
+                        connection.execute(
+                            text(
+                                "ALTER TABLE remediation_proposals "
+                                "ADD COLUMN label_selector VARCHAR(253)"
+                            )
+                        )
+
+            elif engine.dialect.name == "postgresql":
+                with engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE remediation_proposals "
+                            "ADD COLUMN IF NOT EXISTS label_selector VARCHAR(253)"
+                        )
+                    )
+
+    
 

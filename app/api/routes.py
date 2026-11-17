@@ -207,6 +207,7 @@ async def chat(
 # ============================================================
 # helper to persist proposals
 # ============================================================
+
 def persist_remediation_proposal(
     proposal: dict,
     requested_by: str,
@@ -231,6 +232,9 @@ def persist_remediation_proposal(
 
     resource_kind = proposal.get("resource_kind", expected_kind)
     resource_name = proposal.get("resource_name")
+    label_selector = proposal.get("label_selector")
+
+    supported_test_selector = "purpose=executor-deletion-test"
 
     # Backward compatibility with existing Deployment proposals.
     deployment = proposal.get("deployment")
@@ -238,22 +242,41 @@ def persist_remediation_proposal(
     if expected_kind == "Deployment":
         resource_name = resource_name or deployment
         deployment = resource_name
+
+        if label_selector is not None:
+            raise ValueError(
+                "Label selectors are not supported for Deployment proposals."
+            )
+
     elif action == "delete_all_pods":
-        # Wildcard is permitted only for namespace-wide Pod deletion.
         deployment = ""
+
         if resource_name != "*":
             raise ValueError(
                 "Namespace-wide Pod deletion requires resource_name='*'."
             )
+
+        if label_selector != supported_test_selector:
+            raise ValueError(
+                "Pod deletion requires the approved test label selector."
+            )
+
     else:
-        # The existing SQLite deployment column may be NOT NULL.
         deployment = ""
 
-    # Validate the namespace and resource name.
+        if label_selector is not None:
+            raise ValueError(
+                "Label selectors are not supported for this proposal."
+            )
+
+    # Validate namespace and resource name.
     if (
         resource_kind != expected_kind
         or not isinstance(namespace, str)
-        or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", namespace)
+        or not re.fullmatch(
+            r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?",
+            namespace,
+        )
         or not isinstance(resource_name, str)
         or not resource_name
         or (
@@ -271,7 +294,10 @@ def persist_remediation_proposal(
         **proposal,
         "resource_kind": resource_kind,
         "resource_name": resource_name,
-        "deployment": deployment if expected_kind == "Deployment" else None,
+        "deployment": (
+            deployment if expected_kind == "Deployment" else None
+        ),
+        "label_selector": label_selector,
         "execution_enabled": False,
     }
 
@@ -283,6 +309,7 @@ def persist_remediation_proposal(
                 deployment=deployment,
                 resource_kind=resource_kind,
                 resource_name=resource_name,
+                label_selector=label_selector,
                 reason=str(proposal.get("reason", "")),
                 status="proposed",
                 execution_enabled=False,
@@ -301,8 +328,11 @@ def persist_remediation_proposal(
                     "namespace": namespace,
                     "resource_kind": resource_kind,
                     "resource_name": resource_name,
+                    "label_selector": label_selector,
                     "deployment": (
-                        resource_name if expected_kind == "Deployment" else None
+                        resource_name
+                        if expected_kind == "Deployment"
+                        else None
                     ),
                     "execution_enabled": False,
                 },

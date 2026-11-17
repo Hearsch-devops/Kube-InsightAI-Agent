@@ -23,3 +23,7 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
+
+# Kubernetes secrets
+executor-secret.yaml
+kubernetes-manifests/executor-secret.yaml
