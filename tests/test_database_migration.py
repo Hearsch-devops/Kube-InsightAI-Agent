@@ -16,10 +16,10 @@ def test_legacy_database_migration():
             "Set TEST_DATABASE_URL to a dedicated PostgreSQL test database."
         )
 
-    if not test_database_url.startswith(
-        ("postgresql://", "postgresql+psycopg2://")
-    ):
-        pytest.fail("TEST_DATABASE_URL must point to PostgreSQL.")
+    if not test_database_url.startswith("postgresql+psycopg://"):
+        pytest.fail(
+            "TEST_DATABASE_URL must use PostgreSQL with the Psycopg 3 driver."
+        )
 
     schema = f"migration_test_{uuid.uuid4().hex}"
 
