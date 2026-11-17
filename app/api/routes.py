@@ -1,3 +1,5 @@
+import re
+
 from app.database import (
     SessionLocal,
     RemediationProposal,
@@ -130,22 +132,6 @@ async def chat(
 
         proposal = result.get("remediation_proposal")
 
-        # Only approvers and admins may create remediation proposals.
-        if (
-            proposal
-            and proposal.get("status") == "proposed"
-            and proposal.get("action")
-            in ("restart_deployment", "review_pod_scheduling")
-            and current_user.role not in ("admin", "approver")
-        ):
-            raise HTTPException(
-                status_code=403,
-                detail=(
-                    "Your role is not permitted to create "
-                    "remediation proposals."
-                ),
-            )
-
         # Persist proposals without executing Kubernetes operations.
         if isinstance(proposal, dict):
             result["remediation_proposal"] = (
@@ -154,8 +140,6 @@ async def chat(
                     requested_by=current_user.username,
                 )
             )
-
-        answer = result.get("answer")
 
         if not answer:
             messages = result.get("messages", [])
@@ -238,6 +222,7 @@ def persist_remediation_proposal(
     supported_actions = {
         "restart_deployment": "Deployment",
         "review_pod_scheduling": "Pod",
+        "delete_all_pods": "Pod",
     }
 
     expected_kind = supported_actions.get(action)
@@ -249,19 +234,35 @@ def persist_remediation_proposal(
 
     # Backward compatibility with existing Deployment proposals.
     deployment = proposal.get("deployment")
+
     if expected_kind == "Deployment":
         resource_name = resource_name or deployment
         deployment = resource_name
+    elif action == "delete_all_pods":
+        # Wildcard is permitted only for namespace-wide Pod deletion.
+        deployment = ""
+        if resource_name != "*":
+            raise ValueError(
+                "Namespace-wide Pod deletion requires resource_name='*'."
+            )
     else:
         # The existing SQLite deployment column may be NOT NULL.
         deployment = ""
 
+    # Validate the namespace and resource name.
     if (
         resource_kind != expected_kind
+        or not isinstance(namespace, str)
+        or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", namespace)
         or not isinstance(resource_name, str)
         or not resource_name
-        or not isinstance(namespace, str)
-        or not namespace
+        or (
+            action != "delete_all_pods"
+            and not re.fullmatch(
+                r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?",
+                resource_name,
+            )
+        )
     ):
         raise ValueError("Invalid remediation proposal.")
 

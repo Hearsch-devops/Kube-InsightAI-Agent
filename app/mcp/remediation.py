@@ -1,4 +1,3 @@
-
 """Proposal-only Kubernetes remediation.
 
 This module constructs proposals only. It never executes Kubernetes operations.
@@ -11,6 +10,7 @@ from typing import Any
 SUPPORTED_ACTIONS = {
     "restart_deployment": "Restart a Kubernetes Deployment",
     "review_pod_scheduling": "Review an unschedulable Pod's scheduling constraints",
+    "delete_all_pods": "Delete all Pods in a namespace",
 }
 
 RESOURCE_NAME_PATTERN = re.compile(
@@ -46,6 +46,12 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         )
     )
 
+    delete_all_pods_requested = (
+        "delete all pods" in normalized
+        or "delete all pod" in normalized
+        or "remove all pods" in normalized
+    )
+
     pod_scheduling_requested = (
         any(
             phrase in normalized
@@ -69,13 +75,29 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         )
     )
 
-    if not restart_requested and not pod_scheduling_requested:
+    if not (
+        delete_all_pods_requested
+        or restart_requested
+        or pod_scheduling_requested
+    ):
         return None
 
-    if restart_requested:
+    if delete_all_pods_requested:
+        action = "delete_all_pods"
+        resource = "pod"
+        reason = (
+            "The user explicitly requested deletion of all Pods "
+            "in the specified namespace. Execution requires "
+            "authorization and confirmation."
+        )
+        target = "*"
+
+    elif restart_requested:
         action = "restart_deployment"
         resource = "deployment"
         reason = "The user explicitly requested a Deployment restart."
+        target = _extract_target(normalized, resource)
+
     else:
         action = "review_pod_scheduling"
         resource = "pod"
@@ -83,23 +105,26 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "Review the Pod's scheduling constraints and recommend "
             "a safe corrective action. No cluster changes are authorized."
         )
+        target = _extract_target(normalized, resource)
 
-    target = _extract_target(normalized, resource)
     namespace = _extract_namespace(normalized)
 
-    if resource == "pod" and target in {
-        "scheduling",
-        "is",
-        "named",
-        "in",
-        "for",
-    }:
+    if (
+        resource == "pod"
+        and action == "review_pod_scheduling"
+        and target in {"scheduling", "is", "named", "in", "for"}
+    ):
         target = None
 
+    target_valid = (
+        target == "*"
+        if action == "delete_all_pods"
+        else bool(target) and bool(RESOURCE_NAME_PATTERN.fullmatch(target))
+    )
+
     if (
-        not target
+        not target_valid
         or not namespace
-        or not RESOURCE_NAME_PATTERN.fullmatch(target)
         or not RESOURCE_NAME_PATTERN.fullmatch(namespace)
     ):
         return {
