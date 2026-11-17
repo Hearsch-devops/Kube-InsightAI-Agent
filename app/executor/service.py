@@ -5,8 +5,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from app.database import RemediationProposal
-
+from app.database import AuditEvent, RemediationProposal
 
 NAMESPACE_PATTERN = re.compile(
     r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
@@ -68,3 +67,36 @@ def load_approved_pod_deletion_proposal(
         )
 
     return proposal
+
+
+def record_execution_audit(
+    db: Session,
+    proposal: RemediationProposal,
+    actor: str,
+    event_type: str,
+    outcome: str,
+    details: dict | None = None,
+) -> None:
+    """Persist an executor event in the shared audit table."""
+
+    audit_details = {
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_kind": proposal.resource_kind,
+        "resource_name": proposal.resource_name,
+        "outcome": outcome,
+    }
+
+    if details:
+        audit_details.update(details)
+
+    db.add(
+        AuditEvent(
+            proposal_id=proposal.id,
+            actor=actor,
+            event_type=event_type,
+            details=audit_details,
+        )
+    )
+
+    db.commit()
