@@ -65,6 +65,15 @@ spec:
             - name: DATABASE_URL
               value: "postgresql+psycopg://$(DB_USERNAME):$(DB_PASSWORD)@postgres.postgresql.svc.cluster.local:5432/kube_insightai"
               
+            - name: EXECUTOR_URL
+              value: "http://kube-insightaiv2-executor:8001"
+
+            - name: EXECUTOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightaiv2-executor-auth
+                  key: EXECUTOR_TOKEN
+                  
           resources:
             requests:
               cpu: 200m
