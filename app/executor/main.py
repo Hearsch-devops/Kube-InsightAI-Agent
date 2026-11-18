@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
-
+import jwt
 from app.auth import ALGORITHM, get_auth_secret
 from app.database import (
     RemediationProposal,
