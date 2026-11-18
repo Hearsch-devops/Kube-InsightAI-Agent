@@ -162,6 +162,7 @@ class InvestigationHistory(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
+
 def init_db() -> None:
     """Create tables and safely migrate existing PostgreSQL remediation proposals."""
     if engine.dialect.name != "postgresql":
