@@ -1,8 +1,9 @@
+
 """Standalone Kube-InsightAI executor API.
 
-The executor accepts only authenticated service requests for explicitly
-confirmed, approved Pod-deletion proposals. Agent and MCP services remain
-read-only; this service performs the narrowly scoped deletion.
+The executor accepts authenticated service requests for explicitly
+confirmed, approved Pod-deletion proposals. Agent and MCP services
+remain read-only; this service performs narrowly scoped deletion.
 """
 
 import hmac
@@ -24,6 +25,7 @@ from app.database import (
 from app.executor.service import (
     ExecutionValidationError,
     claim_proposal_for_execution,
+    complete_proposal_execution,
     load_approved_pod_deletion_proposal,
     record_execution_audit,
 )
@@ -67,6 +69,7 @@ def verify_executor_token(
     authorization: str | None = Header(default=None),
 ) -> None:
     """Authenticate the calling Agent service."""
+
     if not EXECUTOR_TOKEN:
         raise HTTPException(
             status_code=503,
@@ -90,6 +93,7 @@ def verify_executor_token(
 
 def get_db():
     """Provide a database session for the request."""
+
     db = SessionLocal()
     try:
         yield db
@@ -99,10 +103,13 @@ def get_db():
 
 def load_kubernetes_client() -> client.CoreV1Api:
     """Create an in-cluster Kubernetes client for the executor service."""
+
     try:
         config.load_incluster_config()
     except config.ConfigException as exc:
-        logger.exception("Executor is not running with in-cluster credentials.")
+        logger.exception(
+            "Executor is not running with in-cluster credentials."
+        )
         raise HTTPException(
             status_code=503,
             detail="Executor Kubernetes credentials are unavailable.",
@@ -118,6 +125,7 @@ def execute_pod_deletion(
     db: Session = Depends(get_db),
 ) -> dict:
     """Execute an approved test-namespace Pod deletion proposal."""
+
     actor = request.requested_by.strip()
 
     user = (
@@ -145,9 +153,11 @@ def execute_pod_deletion(
             confirmed=request.confirmed,
         )
     except ExecutionValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
-    # Reject an already-started or completed proposal to reduce accidental
     # Atomically claim the proposal before any Kubernetes operation.
     try:
         claim_proposal_for_execution(
@@ -160,54 +170,38 @@ def execute_pod_deletion(
             detail=str(exc),
         ) from exc
 
-    # Record the attempt before making any Kubernetes changes.
+    # Record the attempt before making Kubernetes changes.
     record_execution_audit(
         db=db,
         proposal=proposal,
         actor=user.username,
         event_type="execution_started",
         outcome="started",
-        details={"label_selector": proposal.label_selector},
+        details={
+            "label_selector": proposal.label_selector,
+        },
     )
 
     try:
         core_v1 = load_kubernetes_client()
+
         pod_list = core_v1.list_namespaced_pod(
             namespace="testing-files",
             label_selector="purpose=executor-deletion-test",
         )
 
         deleted_pods: list[str] = []
+
         for pod in pod_list.items:
             pod_name = pod.metadata.name
+
             core_v1.delete_namespaced_pod(
                 name=pod_name,
                 namespace="testing-files",
                 body=client.V1DeleteOptions(),
             )
+
             deleted_pods.append(pod_name)
-
-        record_execution_audit(
-            db=db,
-            proposal=proposal,
-            actor=user.username,
-            event_type="execution_succeeded",
-            outcome="succeeded",
-            details={
-                "label_selector": proposal.label_selector,
-                "deleted_pods": deleted_pods,
-                "deleted_count": len(deleted_pods),
-            },
-        )
-
-        return {
-            "status": "succeeded",
-            "proposal_id": proposal.id,
-            "namespace": "testing-files",
-            "label_selector": "purpose=executor-deletion-test",
-            "deleted_count": len(deleted_pods),
-            "deleted_pods": deleted_pods,
-        }
 
     except (ApiException, HTTPException) as exc:
         error_message = (
@@ -215,7 +209,17 @@ def execute_pod_deletion(
             if isinstance(exc, ApiException)
             else str(exc.detail)
         )
-        logger.exception("Pod deletion execution failed for proposal %s", proposal.id)
+
+        logger.exception(
+            "Pod deletion execution failed for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
 
         record_execution_audit(
             db=db,
@@ -225,6 +229,8 @@ def execute_pod_deletion(
             outcome="failed",
             details={
                 "label_selector": proposal.label_selector,
+                "deleted_pods": deleted_pods,
+                "deleted_count": len(deleted_pods),
                 "error": error_message,
             },
         )
@@ -238,7 +244,17 @@ def execute_pod_deletion(
         ) from exc
 
     except Exception as exc:
-        logger.exception("Unexpected executor failure for proposal %s", proposal.id)
+        logger.exception(
+            "Unexpected executor failure for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
+
         record_execution_audit(
             db=db,
             proposal=proposal,
@@ -247,10 +263,42 @@ def execute_pod_deletion(
             outcome="failed",
             details={
                 "label_selector": proposal.label_selector,
+                "deleted_pods": deleted_pods,
+                "deleted_count": len(deleted_pods),
                 "error": str(exc)[:500],
             },
         )
+
         raise HTTPException(
             status_code=500,
             detail="Pod deletion execution failed.",
         ) from exc
+
+    # All Kubernetes deletion operations completed successfully.
+    complete_proposal_execution(
+        db=db,
+        proposal_id=proposal.id,
+        execution_status="succeeded",
+    )
+
+    record_execution_audit(
+        db=db,
+        proposal=proposal,
+        actor=user.username,
+        event_type="execution_succeeded",
+        outcome="succeeded",
+        details={
+            "label_selector": proposal.label_selector,
+            "deleted_pods": deleted_pods,
+            "deleted_count": len(deleted_pods),
+        },
+    )
+
+    return {
+        "status": "succeeded",
+        "proposal_id": proposal.id,
+        "namespace": "testing-files",
+        "label_selector": "purpose=executor-deletion-test",
+        "deleted_count": len(deleted_pods),
+        "deleted_pods": deleted_pods,
+    }
