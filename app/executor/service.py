@@ -108,6 +108,42 @@ def claim_proposal_for_execution(db: Session, proposal_id: int) -> None:
         db.rollback()
         raise
 
+def complete_proposal_execution(
+    db: Session,
+    proposal_id: int,
+    execution_status: str,
+) -> None:
+    """Atomically record the terminal status of an execution."""
+
+    if execution_status not in ("succeeded", "failed"):
+        raise ExecutionValidationError(
+            "Invalid terminal execution status."
+        )
+
+    try:
+        result = db.execute(
+            update(RemediationProposal)
+            .where(
+                RemediationProposal.id == proposal_id,
+                RemediationProposal.execution_status == "running",
+            )
+            .values(execution_status=execution_status)
+        )
+
+        if result.rowcount != 1:
+            db.rollback()
+            raise ExecutionValidationError(
+                "Proposal is not in the running state or was already completed."
+            )
+
+        db.commit()
+
+    except ExecutionValidationError:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
 def record_execution_audit(
     db: Session,
     proposal: RemediationProposal,

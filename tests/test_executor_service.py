@@ -1,9 +1,9 @@
 import pytest
 
-from app.executor.service import claim_proposal_for_execution
-
 from app.executor.service import (
     ExecutionValidationError,
+    claim_proposal_for_execution,
+    complete_proposal_execution,
     load_approved_pod_deletion_proposal,
 )
 
@@ -109,12 +109,54 @@ def test_claim_proposal_for_execution_succeeds():
     assert db.committed is True
     assert db.rolled_back is False
 
-
 def test_claim_proposal_for_execution_rejects_duplicate_claim():
     db = FakeClaimDB(rowcount=0)
 
     with pytest.raises(ExecutionValidationError):
         claim_proposal_for_execution(db, proposal_id=1)
+
+    assert db.committed is False
+    assert db.rolled_back is True
+
+
+@pytest.mark.parametrize("status", ["succeeded", "failed"])
+def test_complete_proposal_execution_succeeds(status):
+    db = FakeClaimDB(rowcount=1)
+
+    result = complete_proposal_execution(
+        db,
+        proposal_id=1,
+        execution_status=status,
+    )
+
+    assert result is None
+    assert db.committed is True
+    assert db.rolled_back is False
+
+
+def test_complete_proposal_execution_rejects_invalid_status():
+    db = FakeClaimDB(rowcount=1)
+
+    with pytest.raises(ExecutionValidationError):
+        complete_proposal_execution(
+            db,
+            proposal_id=1,
+            execution_status="running",
+        )
+
+    assert db.committed is False
+    assert db.rolled_back is False
+
+
+def test_complete_proposal_execution_rejects_non_running_proposal():
+    db = FakeClaimDB(rowcount=0)
+
+    with pytest.raises(ExecutionValidationError):
+        complete_proposal_execution(
+            db,
+            proposal_id=1,
+            execution_status="succeeded",
+        )
 
     assert db.committed is False
     assert db.rolled_back is True
