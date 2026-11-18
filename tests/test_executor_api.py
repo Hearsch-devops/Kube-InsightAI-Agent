@@ -50,6 +50,13 @@ class FakeDB:
     def close(self):
         pass
 
+    def execute(self, statement):
+        self.execution_statement = statement
+        return SimpleNamespace(rowcount=1)
+
+    def commit(self):
+        pass
+
 
 def make_user(role="admin", is_active=True):
     return SimpleNamespace(
