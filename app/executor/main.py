@@ -15,7 +15,11 @@ from sqlalchemy.orm import Session
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 
-from app.database import SessionLocal, User
+from app.database import (
+    RemediationProposal,
+    SessionLocal,
+    User,
+)
 
 from app.executor.service import (
     ExecutionValidationError,
