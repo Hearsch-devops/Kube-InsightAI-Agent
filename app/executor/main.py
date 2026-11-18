@@ -15,14 +15,11 @@ from sqlalchemy.orm import Session
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 
-from app.database import (
-    AuditEvent,
-    RemediationProposal,
-    SessionLocal,
-    User,
-)
+from app.database import SessionLocal, User
+
 from app.executor.service import (
     ExecutionValidationError,
+    claim_proposal_for_execution,
     load_approved_pod_deletion_proposal,
     record_execution_audit,
 )
@@ -159,11 +156,18 @@ def execute_pod_deletion(
         )
         .first()
     )
-    if prior_execution is not None:
+    
+    # Atomically claim the proposal before any Kubernetes operation.
+    try:
+        claim_proposal_for_execution(
+            db=db,
+            proposal_id=proposal.id,
+        )
+    except ExecutionValidationError as exc:
         raise HTTPException(
             status_code=409,
-            detail="Execution has already been attempted for this proposal.",
-        )
+            detail=str(exc),
+        ) from exc
 
     # Record the attempt before making any Kubernetes changes.
     record_execution_audit(
