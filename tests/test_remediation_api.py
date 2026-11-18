@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+import httpx
 
 from app.database import (
     Base,
@@ -263,6 +264,7 @@ def test_execution_rejects_unsupported_action(db):
 
     assert exc.value.status_code == 400
 
+# Agent-to-Executor forwarding
 def test_execution_forwards_request_to_executor(db, monkeypatch):
     proposal = add_deletion_proposal(db)
 
@@ -325,3 +327,96 @@ def test_execution_forwards_request_to_executor(db, monkeypatch):
         "proposal_id": proposal.id,
         "confirmed": True,
     }
+
+# Missing Executor configuration
+def test_execution_fails_when_executor_config_missing(db, monkeypatch):
+    proposal = add_deletion_proposal(db)
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.delenv("EXECUTOR_URL", raising=False)
+    monkeypatch.delenv("EXECUTOR_TOKEN", raising=False)
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=True),
+            db,
+            user,
+            "original-user-jwt",
+        )
+
+    assert exc.value.status_code == 503
+
+# Executor service unavailable
+def test_execution_handles_executor_unavailable(db, monkeypatch):
+    proposal = add_deletion_proposal(db)
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
+    monkeypatch.setenv("EXECUTOR_TOKEN", "test-token")
+
+    def failed_post(*args, **kwargs):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(
+        "app.api.remediation_routes.httpx.post",
+        failed_post,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=True),
+            db,
+            user,
+            "original-user-jwt",
+        )
+
+    assert exc.value.status_code == 503
+
+# Executor rejects the request
+def test_execution_propagates_executor_rejection(db, monkeypatch):
+    proposal = add_deletion_proposal(db)
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
+    monkeypatch.setenv("EXECUTOR_TOKEN", "test-token")
+
+    def rejected_post(*args, **kwargs):
+        return SimpleNamespace(
+            is_error=True,
+            status_code=409,
+            json=lambda: {
+                "detail": "Proposal has already been claimed."
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.api.remediation_routes.httpx.post",
+        rejected_post,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=True),
+            db,
+            user,
+            "original-user-jwt",
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Proposal has already been claimed."
+
