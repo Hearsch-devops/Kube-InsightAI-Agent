@@ -144,19 +144,6 @@ def execute_pod_deletion(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Reject an already-started or completed proposal to reduce accidental
-    # repeat execution. A database-level atomic claim/unique constraint is
-    # still recommended before enabling concurrent executor replicas.
-    prior_execution = (
-        db.query(AuditEvent)
-        .filter(
-            AuditEvent.proposal_id == proposal.id,
-            AuditEvent.event_type.in_(
-                ("execution_started", "execution_succeeded", "execution_failed")
-            ),
-        )
-        .first()
-    )
-    
     # Atomically claim the proposal before any Kubernetes operation.
     try:
         claim_proposal_for_execution(
