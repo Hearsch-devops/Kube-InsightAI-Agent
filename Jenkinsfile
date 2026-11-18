@@ -35,6 +35,7 @@ pipeline {
             }
         }
 
+
         stage('Test') {
             steps {
                 echo 'Running tests...'
@@ -42,6 +43,9 @@ pipeline {
                 sh '''
                     set -eu
                     . .venv/bin/activate
+
+                    export DATABASE_URL="sqlite:////tmp/kube-insightai-ci-${BUILD_NUMBER}.db"
+                    export KUBE_INSIGHTAI_TESTING="1"
 
                     if [ -d "tests" ] && [ "$(find tests -name "*.py" | wc -l)" -gt 0 ]; then
                         pytest -v
@@ -51,6 +55,7 @@ pipeline {
                 '''
             }
         }
+
 
         stage('Build RAG Knowledge Base') {
             steps {
