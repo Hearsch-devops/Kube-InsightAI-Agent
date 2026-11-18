@@ -57,14 +57,12 @@ class FakeDB:
     def commit(self):
         pass
 
-
 def make_user(role="admin", is_active=True):
     return SimpleNamespace(
         username="test-operator",
         role=role,
         is_active=is_active,
     )
-
 
 def make_proposal(status="approved", namespace="testing-files"):
     return SimpleNamespace(
