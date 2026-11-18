@@ -262,3 +262,66 @@ def test_execution_rejects_unsupported_action(db):
         )
 
     assert exc.value.status_code == 400
+
+def test_execution_forwards_request_to_executor(db, monkeypatch):
+    proposal = add_deletion_proposal(db)
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.setenv(
+        "EXECUTOR_URL",
+        "http://kube-insightaiv2-executor:8001",
+    )
+    monkeypatch.setenv("EXECUTOR_TOKEN", "test-executor-token")
+
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        captured["timeout"] = timeout
+
+        return SimpleNamespace(
+            is_error=False,
+            json=lambda: {
+                "status": "succeeded",
+                "proposal_id": proposal.id,
+                "deleted_count": 2,
+                "deleted_pods": ["pod-a", "pod-b"],
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.api.remediation_routes.httpx.post",
+        fake_post,
+    )
+
+    result = execute_proposal(
+        proposal.id,
+        ExecutionRequest(confirmed=True),
+        db,
+        user,
+        "original-user-jwt",
+    )
+
+    assert result["status"] == "succeeded"
+    assert result["deleted_count"] == 2
+
+    assert captured["url"] == (
+        "http://kube-insightaiv2-executor:8001/execute/pod-deletion"
+    )
+    assert captured["headers"]["Authorization"] == (
+        "Bearer test-executor-token"
+    )
+    assert captured["headers"]["X-Authenticated-User-Token"] == (
+        "original-user-jwt"
+    )
+    assert captured["json"] == {
+        "proposal_id": proposal.id,
+        "confirmed": True,
+    }
