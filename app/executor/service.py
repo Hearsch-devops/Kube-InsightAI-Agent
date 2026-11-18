@@ -6,6 +6,8 @@ import re
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.executor.service import claim_proposal_for_execution
+
 from app.database import AuditEvent, RemediationProposal
 
 NAMESPACE_PATTERN = re.compile(
@@ -140,3 +142,42 @@ def record_execution_audit(
 
     db.commit()
 
+class FakeClaimResult:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
+class FakeClaimDB:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+        self.committed = False
+        self.rolled_back = False
+
+    def execute(self, statement):
+        return FakeClaimResult(self.rowcount)
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+
+def test_claim_proposal_for_execution_succeeds():
+    db = FakeClaimDB(rowcount=1)
+
+    result = claim_proposal_for_execution(db, proposal_id=1)
+
+    assert result is None
+    assert db.committed is True
+    assert db.rolled_back is False
+
+
+def test_claim_proposal_for_execution_rejects_duplicate_claim():
+    db = FakeClaimDB(rowcount=0)
+
+    with pytest.raises(ExecutionValidationError):
+        claim_proposal_for_execution(db, proposal_id=1)
+
+    assert db.committed is False
+    assert db.rolled_back is True
