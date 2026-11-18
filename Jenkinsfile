@@ -6,6 +6,7 @@ pipeline {
         IMAGE_NAME     = "95337/kube-insightaiv2-agent"
         FRONTEND_IMAGE = "95337/kube-insightaiv2-frontend"
         MCP_IMAGE      = "95337/kube-insightaiv2-mcp-server"
+        EXECUTION_IMAGE= "95337/kube-insightaiv2-execution-image"
         IMAGE_TAG      = "${BUILD_NUMBER}"
         PROJECT_NAME   = "kube-insight-ai"
     }
@@ -125,6 +126,21 @@ pipeline {
             }
         }
 
+        stage('Build EXECUTION-IMAGE Image') {
+            steps {
+                echo "Building Mcp-Server image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+
+                sh '''
+                    set -eu
+
+                    docker build \
+                        -f Dockerfile.executor\
+                        -t ${EXECUTION_IMAGE}:${IMAGE_TAG} \
+                        .
+                '''
+            }
+        }
+
         stage('Docker Login') {
             steps {
                 echo 'Logging into Docker Hub...'
@@ -180,6 +196,17 @@ pipeline {
             }
         }
 
+        stage('Push EXECUTION-IMAGE') {
+            steps {
+                echo "Pushing Mcp-Server image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+
+                sh '''
+                    set -eu
+                    docker push ${EXECUTION_IMAGE}:${IMAGE_TAG}
+                '''
+            }
+        }
+
         stage('Deploy to Kubernetes') {
             steps {
                 echo 'Deploying Kube-InsightAI V2 to Kubernetes...'
@@ -212,6 +239,10 @@ pipeline {
                     # Deploy frontend.
                     kubectl apply \
                         -f kubernetes-manifests/frontend.yaml
+
+                    # Deploy EXECUTION.
+                    kubectl apply \
+                        -f kubernetes-manifests/execution-service.yaml
 
                     # Wait for backend rollout.
                     kubectl rollout status \
