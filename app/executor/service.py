@@ -79,13 +79,8 @@ def load_approved_pod_deletion_proposal(
 
     return proposal
 
-
-def claim_proposal_for_execution(
-    db: Session,
-    proposal_id: int,
-) -> None:
+def claim_proposal_for_execution(db: Session, proposal_id: int) -> None:
     """Atomically claim an approved proposal for execution."""
-
     try:
         result = db.execute(
             update(RemediationProposal)
@@ -109,7 +104,6 @@ def claim_proposal_for_execution(
 
     except ExecutionValidationError:
         raise
-
     except Exception:
         db.rollback()
         raise
@@ -145,3 +139,4 @@ def record_execution_audit(
     )
 
     db.commit()
+
