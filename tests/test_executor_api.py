@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from kubernetes.client.exceptions import ApiException
 
+from app.auth import create_access_token
 from app.database import AuditEvent, User
 from app.executor import main
 
@@ -35,10 +36,15 @@ class FakeDB:
             return FakeQuery(None)
         raise AssertionError(f"Unexpected query model: {model}")
 
-    def get(self, model, proposal_id):
+    def get(self, model, record_id):
+        if model is User:
+            if self.user and self.user.id == record_id:
+                return self.user
+
         if model is main.RemediationProposal and self.proposal:
-            if self.proposal.id == proposal_id:
+            if self.proposal.id == record_id:
                 return self.proposal
+
         return None
 
     def add(self, item):
@@ -59,6 +65,7 @@ class FakeDB:
 
 def make_user(role="admin", is_active=True):
     return SimpleNamespace(
+        id=1,
         username="test-operator",
         role=role,
         is_active=is_active,
@@ -80,6 +87,10 @@ def make_proposal(status="approved", namespace="testing-files"):
 @pytest.fixture
 def client_and_db(monkeypatch):
     monkeypatch.setattr(main, "EXECUTOR_TOKEN", "test-executor-token")
+    monkeypatch.setenv(
+        "AUTH_SECRET_KEY",
+        "test-secret-key-for-executor-api-tests-123456",
+    )
     db = FakeDB(user=make_user(), proposal=make_proposal())
     main.app.dependency_overrides[main.get_db] = lambda: db
 
@@ -93,12 +104,18 @@ def request_execution(test_client, token="test-executor-token", **overrides):
     payload = {
         "proposal_id": 17,
         "confirmed": True,
-        "requested_by": "test-operator",
     }
     payload.update(overrides)
-    headers = {}
+
+    user_token = create_access_token(make_user())
+
+    headers = {
+        "X-Authenticated-User-Token": user_token,
+    }
+
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
+
     return test_client.post(
         "/execute/pod-deletion",
         json=payload,
