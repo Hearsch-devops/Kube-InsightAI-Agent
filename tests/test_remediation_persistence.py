@@ -78,7 +78,8 @@ print("Deployment and Pod persistence checks passed")
 
     env = os.environ.copy()
     env["DATABASE_URL"] = f"sqlite:///{db_path}"
-
+    env["KUBE_INSIGHTAI_TESTING"] = "1"
+    
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=os.getcwd(),

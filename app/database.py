@@ -20,15 +20,18 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-if not DATABASE_URL:
-    raise RuntimeError(
-        "DATABASE_URL is required. Configure a PostgreSQL connection URL."
-    )
+ALLOW_SQLITE_TEST_DATABASE = (
+    os.getenv("KUBE_INSIGHTAI_TESTING") == "1"
+)
 
 if not DATABASE_URL.startswith("postgresql+psycopg://"):
-    raise RuntimeError(
-        "Kube-InsightAI requires PostgreSQL with the Psycopg 3 driver."
-    )
+    if not (
+        ALLOW_SQLITE_TEST_DATABASE
+        and DATABASE_URL.startswith("sqlite:///")
+    ):
+        raise RuntimeError(
+            "Kube-InsightAI requires PostgreSQL with the Psycopg 3 driver."
+        )
 
 engine = create_engine(
     DATABASE_URL,
