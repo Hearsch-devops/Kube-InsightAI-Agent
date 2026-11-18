@@ -3,6 +3,7 @@
 
 import re
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.database import AuditEvent, RemediationProposal
@@ -78,6 +79,40 @@ def load_approved_pod_deletion_proposal(
 
     return proposal
 
+
+def claim_proposal_for_execution(
+    db: Session,
+    proposal_id: int,
+) -> None:
+    """Atomically claim an approved proposal for execution."""
+
+    try:
+        result = db.execute(
+            update(RemediationProposal)
+            .where(
+                RemediationProposal.id == proposal_id,
+                RemediationProposal.status == "approved",
+                RemediationProposal.execution_status == "not_started",
+                RemediationProposal.execution_enabled.is_(False),
+            )
+            .values(execution_status="running")
+        )
+
+        if result.rowcount != 1:
+            db.rollback()
+            raise ExecutionValidationError(
+                "Proposal is already being executed, has already been "
+                "executed, or is not eligible for execution."
+            )
+
+        db.commit()
+
+    except ExecutionValidationError:
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
 
 def record_execution_audit(
     db: Session,
