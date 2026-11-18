@@ -20,6 +20,15 @@ from app.api.remediation_routes import (
     proposal_response,
 )
 
+from types import SimpleNamespace
+
+from app.api.remediation_routes import (
+    DecisionRequest,
+    ExecutionRequest,
+    decide_proposal,
+    execute_proposal,
+    proposal_response,
+)
 
 @pytest.fixture
 def db():
@@ -171,3 +180,85 @@ def test_cannot_decide_proposal_twice(db):
         )
 
     assert exc.value.status_code == 409
+
+def add_deletion_proposal(db, status="approved"):
+    proposal = RemediationProposal(
+        action="delete_all_pods",
+        namespace="testing-files",
+        deployment="",
+        resource_kind="Pod",
+        resource_name="*",
+        label_selector="purpose=executor-deletion-test",
+        reason="Test deletion proposal",
+        status=status,
+        execution_enabled=False,
+        requested_by="test-approver",
+    )
+    db.add(proposal)
+    db.commit()
+    db.refresh(proposal)
+    return proposal
+
+def test_execution_requires_approved_proposal(db):
+    proposal = add_deletion_proposal(db, status="proposed")
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=True),
+            db,
+            user,
+            "test-user-jwt",
+        )
+
+    assert exc.value.status_code == 409
+
+
+def test_execution_requires_confirmation(db):
+    proposal = add_deletion_proposal(db)
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=False),
+            db,
+            user,
+            "test-user-jwt",
+        )
+
+    assert exc.value.status_code == 400
+
+
+def test_execution_rejects_unsupported_action(db):
+    proposal = add_proposal(db, "Deployment", "demo-agent")
+    proposal.status = "approved"
+    db.commit()
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        execute_proposal(
+            proposal.id,
+            ExecutionRequest(confirmed=True),
+            db,
+            user,
+            "test-user-jwt",
+        )
+
+    assert exc.value.status_code == 400

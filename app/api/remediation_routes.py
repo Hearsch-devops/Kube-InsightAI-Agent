@@ -1,3 +1,8 @@
+
+import os
+
+import httpx
+
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -5,7 +10,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user, get_db, require_roles
+from app.auth import (
+    get_current_user,
+    get_db,
+    oauth2_scheme,
+    require_roles,
+)
+
 from app.database import (
     ApprovalDecision,
     AuditEvent,
@@ -21,6 +32,8 @@ Decision = Literal["approve", "reject"]
 class DecisionRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=2000)
 
+class ExecutionRequest(BaseModel):
+    confirmed: bool = Field(...)
 
 class ProposalResponse(BaseModel):
     id: int
@@ -281,3 +294,93 @@ def reject_proposal(
     return decide_proposal(
         proposal_id, "reject", payload, db, current_user
     )
+
+@router.post("/proposals/{proposal_id}/execute")
+def execute_proposal(
+    proposal_id: int,
+    payload: ExecutionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "approver")
+    ),
+    user_token: str = Depends(oauth2_scheme),
+):
+    """Forward an explicitly confirmed approved proposal to Executor."""
+
+    if payload.confirmed is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit execution confirmation is required.",
+        )
+
+    proposal = db.get(RemediationProposal, proposal_id)
+
+    if proposal is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Proposal not found.",
+        )
+
+    if proposal.status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="Only approved proposals can be executed.",
+        )
+
+    if proposal.action != "delete_all_pods":
+        raise HTTPException(
+            status_code=400,
+            detail="This action is not supported by the Executor.",
+        )
+
+    executor_url = os.getenv("EXECUTOR_URL", "").rstrip("/")
+    executor_token = os.getenv("EXECUTOR_TOKEN", "")
+
+    if not executor_url or not executor_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Executor configuration is unavailable.",
+        )
+
+    try:
+        response = httpx.post(
+            f"{executor_url}/execute/pod-deletion",
+            headers={
+                "Authorization": f"Bearer {executor_token}",
+                "X-Authenticated-User-Token": user_token,
+            },
+            json={
+                "proposal_id": proposal_id,
+                "confirmed": True,
+            },
+            timeout=30.0,
+        )
+
+        if response.is_error:
+            try:
+                error_body = response.json()
+                detail = error_body.get(
+                    "detail",
+                    "Executor rejected the request.",
+                )
+            except ValueError:
+                detail = "Executor rejected the request."
+
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=detail,
+            )
+
+        return response.json()
+
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Executor service is unavailable.",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Executor returned an invalid response.",
+        ) from exc
