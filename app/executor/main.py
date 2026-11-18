@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
 
+from app.auth import ALGORITHM, get_auth_secret
 from app.database import (
     RemediationProposal,
     SessionLocal,
@@ -49,7 +50,6 @@ app = FastAPI(
 class PodDeletionRequest(BaseModel):
     proposal_id: int = Field(gt=0)
     confirmed: bool
-    requested_by: str = Field(min_length=1, max_length=100)
 
 
 @app.get("/", include_in_schema=False)
@@ -90,6 +90,52 @@ def verify_executor_token(
             detail="Invalid authentication token.",
         )
 
+def verify_authenticated_user(
+    user_token: str | None,
+    db: Session,
+) -> User:
+    """Validate the original user JWT and load the active database user."""
+
+    if not user_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing authenticated user token.",
+        )
+
+    try:
+        payload = jwt.decode(
+            user_token,
+            get_auth_secret(),
+            algorithms=[ALGORITHM],
+            options={"require": ["sub", "exp"]},
+        )
+
+        user_id = int(payload["sub"])
+
+        if user_id <= 0:
+            raise ValueError("Invalid user ID")
+
+    except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired user token.",
+        )
+
+    user = db.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="The authenticated user is missing or inactive.",
+        )
+
+    if user.role not in ("admin", "approver"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only active Admins and Approvers may execute proposals.",
+        )
+
+    return user
 
 def get_db():
     """Provide a database session for the request."""
@@ -99,7 +145,6 @@ def get_db():
         yield db
     finally:
         db.close()
-
 
 def load_kubernetes_client() -> client.CoreV1Api:
     """Create an in-cluster Kubernetes client for the executor service."""
@@ -122,17 +167,20 @@ def load_kubernetes_client() -> client.CoreV1Api:
 def execute_pod_deletion(
     request: PodDeletionRequest,
     _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
     db: Session = Depends(get_db),
 ) -> dict:
     """Execute an approved test-namespace Pod deletion proposal."""
 
-    actor = request.requested_by.strip()
-
-    user = (
-        db.query(User)
-        .filter(User.username == actor)
-        .first()
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
     )
+
+    actor = user.username
 
     if user is None or not user.is_active:
         raise HTTPException(
