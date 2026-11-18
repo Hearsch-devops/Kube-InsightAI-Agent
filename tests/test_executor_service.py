@@ -1,5 +1,7 @@
 import pytest
 
+from app.executor.service import claim_proposal_for_execution
+
 from app.executor.service import (
     ExecutionValidationError,
     load_approved_pod_deletion_proposal,

@@ -6,8 +6,6 @@ import re
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.executor.service import claim_proposal_for_execution
-
 from app.database import AuditEvent, RemediationProposal
 
 NAMESPACE_PATTERN = re.compile(
