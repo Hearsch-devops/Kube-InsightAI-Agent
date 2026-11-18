@@ -169,6 +169,13 @@ class InvestigationHistory(Base):
 def init_db() -> None:
     """Create tables and safely migrate existing PostgreSQL remediation proposals."""
     if engine.dialect.name != "postgresql":
+        if (
+            os.getenv("KUBE_INSIGHTAI_TESTING") == "1"
+            and engine.dialect.name == "sqlite"
+        ):
+            Base.metadata.create_all(bind=engine)
+            return
+
         raise RuntimeError(
             "Kube-InsightAI requires PostgreSQL."
         )
