@@ -211,51 +211,66 @@ pipeline {
             steps {
                 echo 'Deploying Kube-InsightAI V2 to Kubernetes...'
 
-                sh '''
-                    set -eu
+                    // Replace image placeholders.
+                    sh '''
+                        set -eu
 
-                    # Replace image placeholders with the current build number.
-                    sed -i "s|BUILD_TAG|${IMAGE_TAG}|g" \
-                        kubernetes-manifests/agent.yaml \
-                        kubernetes-manifests/frontend.yaml \
-                        kubernetes-manifests/mcp.yaml
+                        sed -i "s|BUILD_TAG|${IMAGE_TAG}|g" \
+                            kubernetes-manifests/agent.yaml \
+                            kubernetes-manifests/frontend.yaml \
+                            kubernetes-manifests/mcp.yaml \
+                            kubernetes-manifests/execution-service.yaml
 
-                    # Create namespace.
-                    kubectl apply \
-                        -f kubernetes-manifests/namespace.yaml
+                        # Create namespace.
+                        kubectl apply -f kubernetes-manifests/namespace.yaml
+                    '''
 
-                    # Apply ServiceAccount and RBAC permissions.
-                    kubectl apply \
-                        -f kubernetes-manifests/kube-insightai-rbac.yaml
+                    // Create Executor authentication Secret.
+                    withCredentials([
+                        string(
+                            credentialsId: 'executor_token',
+                            variable: 'EXECUTOR_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            set -eu
 
-                    # Apply MCP server.
-                    kubectl apply \
-                        -f kubernetes-manifests/mcp.yaml
+                            kubectl create secret generic kube-insightaiv2-executor-auth \
+                                -n kube-insightaiv2 \
+                                --from-literal=EXECUTOR_TOKEN="$EXECUTOR_TOKEN" \
+                                --dry-run=client -o yaml | kubectl apply -f -
+                        '''
+                    }
 
-                    # Deploy backend.
-                    kubectl apply \
-                        -f kubernetes-manifests/agent.yaml
+                    // Deploy application resources.
+                    sh '''
+                        set -eu
 
-                    # Deploy frontend.
-                    kubectl apply \
-                        -f kubernetes-manifests/frontend.yaml
+                        # Apply ServiceAccount and RBAC permissions.
+                        kubectl apply -f kubernetes-manifests/kube-insightai-rbac.yaml
 
-                    # Deploy EXECUTION.
-                    kubectl apply \
-                        -f kubernetes-manifests/execution-service.yaml
+                        # Deploy MCP.
+                        kubectl apply -f kubernetes-manifests/mcp.yaml
 
-                    # Wait for backend rollout.
-                    kubectl rollout status \
-                        deployment/kube-insightaiv2-agent \
-                        -n kube-insightaiv2 \
-                        --timeout=180s
+                        # Deploy Executor.
+                        kubectl apply -f kubernetes-manifests/execution-service.yaml
 
-                    # Wait for frontend rollout.
-                    kubectl rollout status \
-                        deployment/kube-insightaiv2-frontend \
-                        -n kube-insightaiv2 \
-                        --timeout=180s
-                '''
+                        # Deploy Agent.
+                        kubectl apply -f kubernetes-manifests/agent.yaml
+
+                        # Deploy Frontend.
+                        kubectl apply -f kubernetes-manifests/frontend.yaml
+
+                        # Wait for rollouts.
+                        kubectl rollout status deployment/kube-insightaiv2-executor \
+                            -n kube-insightaiv2 --timeout=180s
+
+                        kubectl rollout status deployment/kube-insightaiv2-agent \
+                            -n kube-insightaiv2 --timeout=180s
+
+                        kubectl rollout status deployment/kube-insightaiv2-frontend \
+                            -n kube-insightaiv2 --timeout=180s
+                    '''
             }
         }
     }
@@ -268,6 +283,7 @@ pipeline {
             echo "Backend:  ${IMAGE_NAME}:${IMAGE_TAG}"
             echo "Frontend: ${FRONTEND_IMAGE}:${IMAGE_TAG}"
             echo "Mcp-Server: ${MCP_IMAGE}:${IMAGE_TAG}"
+            echo "EXECUTION-IMAGE= ${EXECUTION_IMAGE}:${IMAGE_TAG}"
             echo "========================================"
         }
 

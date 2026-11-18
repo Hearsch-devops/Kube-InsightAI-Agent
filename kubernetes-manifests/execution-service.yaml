@@ -17,7 +17,7 @@ spec:
       serviceAccountName: kube-insightaiv2-executor
       containers:
         - name: executor
-          image: 95337/kube-insightaiv2-agent:BUILD_TAG
+          image: 95337/kube-insightaiv2-execution-image:BUILD_TAG
           imagePullPolicy: IfNotPresent
           command: ["uvicorn"]
           args:
