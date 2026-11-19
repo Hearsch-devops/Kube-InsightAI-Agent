@@ -134,8 +134,6 @@ pipeline {
                     set -eu
 
                     docker build \
-                        --pull \
-                        --platform linux/amd64 \
                         -f Dockerfile.executor \
                         -t ${EXECUTION_IMAGE}:${IMAGE_TAG} \
                         .
