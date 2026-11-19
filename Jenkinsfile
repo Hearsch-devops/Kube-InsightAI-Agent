@@ -126,7 +126,7 @@ pipeline {
             }
         }
 
-        stage('Build EXECUTION-IMAGE Image') {
+        stage('Build Execution Image') {
             steps {
                 echo "Building Mcp-Server image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
@@ -198,7 +198,7 @@ pipeline {
 
         stage('Push EXECUTION-IMAGE') {
             steps {
-                echo "Pushing Mcp-Server image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+                echo "Pushing Executor image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
                 sh '''
                     set -eu
@@ -283,7 +283,7 @@ pipeline {
             echo "Backend:  ${IMAGE_NAME}:${IMAGE_TAG}"
             echo "Frontend: ${FRONTEND_IMAGE}:${IMAGE_TAG}"
             echo "Mcp-Server: ${MCP_IMAGE}:${IMAGE_TAG}"
-            echo "EXECUTION-IMAGE= ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+            echo "Execution: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
             echo "========================================"
         }
 
