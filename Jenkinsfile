@@ -126,15 +126,16 @@ pipeline {
             }
         }
 
-        stage('Build Execution Image') {
+        stage('Build EXECUTION-IMAGE Image') {
             steps {
-                echo "Building Mcp-Server image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+                echo "Building Execution image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
                 sh '''
                     set -eu
 
                     docker build \
-                        -f Dockerfile.executor\
+                        --platform linux/amd64 \
+                        -f Dockerfile.executor \
                         -t ${EXECUTION_IMAGE}:${IMAGE_TAG} \
                         .
                 '''
@@ -198,11 +199,11 @@ pipeline {
 
         stage('Push EXECUTION-IMAGE') {
             steps {
-                echo "Pushing Executor image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+                echo "Pushing Execution image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
                 sh '''
                     set -eu
-                    docker push ${EXECUTION_IMAGE}:${IMAGE_TAG}
+                    docker push --platform linux/amd64 ${EXECUTION_IMAGE}:${IMAGE_TAG}
                 '''
             }
         }
