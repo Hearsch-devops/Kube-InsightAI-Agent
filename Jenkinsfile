@@ -126,7 +126,7 @@ pipeline {
             }
         }
 
-        stage('Build EXECUTION-IMAGE Image') {
+        stage('Build Execution Image') {
             steps {
                 echo "Building Execution image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
@@ -197,7 +197,7 @@ pipeline {
             }
         }
 
-        stage('Push EXECUTION-IMAGE') {
+        stage('Push Execution image') {
             steps {
                 echo "Pushing Execution image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
