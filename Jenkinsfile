@@ -132,9 +132,9 @@ pipeline {
 
                 sh '''
                     set -eu
+                    uname -m
 
                     docker build \
-                        --platform linux/amd64 \
                         -f Dockerfile.executor \
                         -t ${EXECUTION_IMAGE}:${IMAGE_TAG} \
                         .
@@ -202,8 +202,10 @@ pipeline {
                 echo "Pushing Execution image: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
 
                 sh '''
+                
                     set -eu
-                    docker push --platform linux/amd64 ${EXECUTION_IMAGE}:${IMAGE_TAG}
+                    docker push ${EXECUTION_IMAGE}:${IMAGE_TAG}
+
                 '''
             }
         }
