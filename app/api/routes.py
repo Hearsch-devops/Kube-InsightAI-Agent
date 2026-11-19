@@ -141,6 +141,8 @@ async def chat(
                 )
             )
 
+        answer = result.get("answer")
+
         if not answer:
             messages = result.get("messages", [])
 
@@ -149,7 +151,7 @@ async def chat(
             else:
                 answer = "The agent could not generate a response."
 
-                chat_response = ChatResponse(
+        chat_response = ChatResponse(
             response=answer,
             route=result.get("route"),
             analysis=result.get("analysis"),
