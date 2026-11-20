@@ -5,6 +5,7 @@ from app.executor.service import (
     claim_proposal_for_execution,
     complete_proposal_execution,
     load_approved_pod_deletion_proposal,
+    load_approved_single_pod_deletion_proposal,
 )
 
 
@@ -27,7 +28,6 @@ class FakeProposal:
         self.execution_enabled = execution_enabled
         self.label_selector = label_selector
 
-
 class FakeDB:
     def __init__(self, proposal):
         self.proposal = proposal
@@ -46,7 +46,6 @@ def test_valid_approved_proposal():
 
     assert result is proposal
     assert result.namespace == "testing-files"
-
 
 @pytest.mark.parametrize(
     "proposal",
@@ -70,7 +69,6 @@ def test_invalid_proposals_are_rejected(proposal):
             db, proposal_id=1, confirmed=True
         )
 
-
 def test_confirmation_is_required():
     db = FakeDB(FakeProposal())
 
@@ -79,10 +77,72 @@ def test_confirmation_is_required():
             db, proposal_id=1, confirmed=False
         )
 
+def make_single_pod_proposal(**overrides):
+    values = {
+        "action": "delete_pod",
+        "status": "approved",
+        "resource_kind": "Pod",
+        "resource_name": "scenario-3-crashloopbackoff",
+        "namespace": "testing-files",
+        "execution_enabled": False,
+        "label_selector": None,
+    }
+    values.update(overrides)
+    return FakeProposal(**values)
+
+
+def test_valid_approved_single_pod_proposal():
+    proposal = make_single_pod_proposal()
+    db = FakeDB(proposal)
+
+    result = load_approved_single_pod_deletion_proposal(
+        db, proposal_id=1, confirmed=True
+    )
+
+    assert result is proposal
+    assert result.action == "delete_pod"
+    assert result.resource_name == "scenario-3-crashloopbackoff"
+    assert result.namespace == "testing-files"
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        None,
+        make_single_pod_proposal(status="proposed"),
+        make_single_pod_proposal(status="rejected"),
+        make_single_pod_proposal(action="delete_all_pods"),
+        make_single_pod_proposal(resource_kind="Deployment"),
+        make_single_pod_proposal(resource_name="*"),
+        make_single_pod_proposal(resource_name="Invalid_Pod"),
+        make_single_pod_proposal(namespace="default"),
+        make_single_pod_proposal(namespace="Invalid_Namespace"),
+        make_single_pod_proposal(execution_enabled=True),
+        make_single_pod_proposal(
+            label_selector="purpose=executor-deletion-test"
+        ),
+    ],
+)
+def test_invalid_single_pod_proposals_are_rejected(proposal):
+    db = FakeDB(proposal)
+
+    with pytest.raises(ExecutionValidationError):
+        load_approved_single_pod_deletion_proposal(
+            db, proposal_id=1, confirmed=True
+        )
+
+
+def test_single_pod_deletion_requires_confirmation():
+    db = FakeDB(make_single_pod_proposal())
+
+    with pytest.raises(ExecutionValidationError):
+        load_approved_single_pod_deletion_proposal(
+            db, proposal_id=1, confirmed=False
+        )
+
 class FakeClaimResult:
     def __init__(self, rowcount):
         self.rowcount = rowcount
-
 
 class FakeClaimDB:
     def __init__(self, rowcount):
@@ -118,7 +178,6 @@ def test_claim_proposal_for_execution_rejects_duplicate_claim():
     assert db.committed is False
     assert db.rolled_back is True
 
-
 @pytest.mark.parametrize("status", ["succeeded", "failed"])
 def test_complete_proposal_execution_succeeds(status):
     db = FakeClaimDB(rowcount=1)
@@ -133,7 +192,6 @@ def test_complete_proposal_execution_succeeds(status):
     assert db.committed is True
     assert db.rolled_back is False
 
-
 def test_complete_proposal_execution_rejects_invalid_status():
     db = FakeClaimDB(rowcount=1)
 
@@ -146,7 +204,6 @@ def test_complete_proposal_execution_rejects_invalid_status():
 
     assert db.committed is False
     assert db.rolled_back is False
-
 
 def test_complete_proposal_execution_rejects_non_running_proposal():
     db = FakeClaimDB(rowcount=0)
