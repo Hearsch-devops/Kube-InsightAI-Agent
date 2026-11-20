@@ -52,6 +52,11 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         or "remove all pods" in normalized
     )
 
+    delete_pod_requested = bool(
+        re.search(r"\bdelete\s+pod\b", normalized)
+        or re.search(r"\bremove\s+pod\b", normalized)
+    )
+
     pod_scheduling_requested = (
         any(
             phrase in normalized
@@ -77,6 +82,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
 
     if not (
         delete_all_pods_requested
+        or delete_pod_requested
         or restart_requested
         or pod_scheduling_requested
     ):
@@ -102,6 +108,15 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         reason = "The user explicitly requested a Deployment restart."
         target = _extract_target(normalized, resource)
 
+    elif delete_pod_requested:
+        action = "delete_pod"
+        resource = "pod"
+        reason = (
+            "The user explicitly requested deletion of this specific Pod. "
+            "Execution requires authorization and confirmation."
+        )
+        target = _extract_target(normalized, resource)
+
     else:
         action = "review_pod_scheduling"
         resource = "pod"
@@ -114,7 +129,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     namespace = _extract_namespace(normalized)
 
     # Pod deletion proposals are restricted to the isolated test namespace.
-    if action == "delete_all_pods" and namespace != "testing-files":
+    if action in ("delete_all_pods", "delete_pod") and namespace != "testing-files":
         return {
             "action": action,
             "status": "needs_clarification",
