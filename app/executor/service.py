@@ -79,6 +79,74 @@ def load_approved_pod_deletion_proposal(
 
     return proposal
 
+def load_approved_single_pod_deletion_proposal(
+    db: Session,
+    proposal_id: int,
+    confirmed: bool,
+) -> RemediationProposal:
+    """Load and validate an approved single-Pod deletion proposal."""
+
+    if confirmed is not True:
+        raise ExecutionValidationError(
+            "Explicit execution confirmation is required."
+        )
+
+    proposal = db.get(RemediationProposal, proposal_id)
+
+    if proposal is None:
+        raise ExecutionValidationError("Proposal not found.")
+
+    if proposal.status != "approved":
+        raise ExecutionValidationError(
+            "Only approved proposals can be executed."
+        )
+
+    if proposal.action != "delete_pod":
+        raise ExecutionValidationError(
+            "Unsupported remediation action."
+        )
+
+    if proposal.resource_kind != "Pod":
+        raise ExecutionValidationError(
+            "Proposal target must be a Pod resource."
+        )
+
+    if (
+        not isinstance(proposal.resource_name, str)
+        or not re.fullmatch(
+            r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?",
+            proposal.resource_name,
+        )
+    ):
+        raise ExecutionValidationError(
+            "Proposal must target one valid, named Pod."
+        )
+
+    if proposal.label_selector not in (None, ""):
+        raise ExecutionValidationError(
+            "Single-Pod deletion must not use a label selector."
+        )
+
+    if (
+        not isinstance(proposal.namespace, str)
+        or not NAMESPACE_PATTERN.fullmatch(proposal.namespace)
+    ):
+        raise ExecutionValidationError(
+            "Invalid namespace stored in proposal."
+        )
+
+    if proposal.namespace != "testing-files":
+        raise ExecutionValidationError(
+            "Pod deletion is restricted to the testing-files namespace."
+        )
+
+    if proposal.execution_enabled is not False:
+        raise ExecutionValidationError(
+            "Proposal execution state is invalid."
+        )
+
+    return proposal
+
 def claim_proposal_for_execution(db: Session, proposal_id: int) -> None:
     """Atomically claim an approved proposal for execution."""
     try:
