@@ -53,8 +53,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     )
 
     delete_pod_requested = bool(
-        re.search(r"\bdelete\s+pod\b", normalized)
-        or re.search(r"\bremove\s+pod\b", normalized)
+        re.search(r"\b(?:delete|remove)\s+(?:the\s+)?pod\b", normalized)
     )
 
     pod_scheduling_requested = (
@@ -134,7 +133,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "action": action,
             "status": "needs_clarification",
             "resource_kind": "Pod",
-            "resource_name": "*",
+            "resource_name": target,
             "deployment": None,
             "namespace": namespace,
             "label_selector": label_selector,
