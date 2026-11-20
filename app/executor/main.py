@@ -244,12 +244,16 @@ def execute_pod_deletion(
         event_type="execution_started",
         outcome="started",
         details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_kind": proposal.resource_kind,
+            "resource_name": proposal.resource_name,
             "label_selector": proposal.label_selector,
         },
     )
 
     try:
-        
+
         core_v1 = load_kubernetes_client()
         deleted_pods: list[str] = []
 
@@ -307,6 +311,9 @@ def execute_pod_deletion(
             outcome="failed",
             details={
                 "label_selector": proposal.label_selector,
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
                 "deleted_pods": deleted_pods,
                 "deleted_count": len(deleted_pods),
                 "error": error_message,
@@ -341,6 +348,9 @@ def execute_pod_deletion(
             outcome="failed",
             details={
                 "label_selector": proposal.label_selector,
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
                 "deleted_pods": deleted_pods,
                 "deleted_count": len(deleted_pods),
                 "error": str(exc)[:500],
@@ -366,6 +376,9 @@ def execute_pod_deletion(
         event_type="execution_succeeded",
         outcome="succeeded",
         details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_name": proposal.resource_name,
             "label_selector": proposal.label_selector,
             "deleted_pods": deleted_pods,
             "deleted_count": len(deleted_pods),
@@ -375,8 +388,10 @@ def execute_pod_deletion(
     return {
         "status": "succeeded",
         "proposal_id": proposal.id,
-        "namespace": "testing-files",
-        "label_selector": "purpose=executor-deletion-test",
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "label_selector": proposal.label_selector,
         "deleted_count": len(deleted_pods),
         "deleted_pods": deleted_pods,
     }
