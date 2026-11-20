@@ -83,6 +83,21 @@ def make_proposal(status="approved", namespace="testing-files"):
         execution_enabled=False,
     )
 
+def make_single_pod_proposal(
+    status="approved",
+    namespace="testing-files",
+    resource_name="scenario-3-crashloopbackoff",
+):
+    return SimpleNamespace(
+        id=17,
+        status=status,
+        action="delete_pod",
+        resource_kind="Pod",
+        resource_name=resource_name,
+        namespace=namespace,
+        label_selector=None,
+        execution_enabled=False,
+    )
 
 @pytest.fixture
 def client_and_db(monkeypatch):
@@ -215,6 +230,58 @@ def test_approved_proposal_deletes_only_matching_test_pods(
         ("executor-delete-test-2", "testing-files"),
     ]
 
+def test_approved_single_pod_proposal_deletes_only_named_pod(
+    client_and_db,
+    monkeypatch,
+):
+    test_client, db = client_and_db
+    db.proposal = make_single_pod_proposal()
+
+    class FakeCoreV1Api:
+        def __init__(self):
+            self.deleted = []
+            self.list_called = False
+
+        def list_namespaced_pod(self, *args, **kwargs):
+            self.list_called = True
+            raise AssertionError(
+                "Single-Pod deletion must not list Pods."
+            )
+
+        def delete_namespaced_pod(self, name, namespace, body):
+            self.deleted.append((name, namespace))
+
+    fake_core = FakeCoreV1Api()
+    monkeypatch.setattr(
+        main,
+        "load_kubernetes_client",
+        lambda: fake_core,
+    )
+
+    response = request_execution(test_client)
+
+    assert response.status_code == 200
+    assert response.json()["action"] == "delete_pod"
+    assert response.json()["resource_name"] == (
+        "scenario-3-crashloopbackoff"
+    )
+    assert response.json()["deleted_count"] == 1
+    assert response.json()["deleted_pods"] == [
+        "scenario-3-crashloopbackoff"
+    ]
+
+    assert fake_core.deleted == [
+        ("scenario-3-crashloopbackoff", "testing-files")
+    ]
+    assert fake_core.list_called is False
+
+    audit_events = [
+        item for item in db.added if isinstance(item, AuditEvent)
+    ]
+    assert [event.event_type for event in audit_events] == [
+        "execution_started",
+        "execution_succeeded",
+    ]
 
 def test_approved_proposal_outside_test_namespace_is_rejected(
     client_and_db,
