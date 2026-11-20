@@ -28,6 +28,7 @@ from app.executor.service import (
     claim_proposal_for_execution,
     complete_proposal_execution,
     load_approved_pod_deletion_proposal,
+    load_approved_single_pod_deletion_proposal,
     record_execution_audit,
 )
 
