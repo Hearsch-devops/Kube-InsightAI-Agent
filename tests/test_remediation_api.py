@@ -200,6 +200,24 @@ def add_deletion_proposal(db, status="approved"):
     db.refresh(proposal)
     return proposal
 
+def add_single_pod_deletion_proposal(db, status="approved"):
+    proposal = RemediationProposal(
+        action="delete_pod",
+        namespace="testing-files",
+        deployment="",
+        resource_kind="Pod",
+        resource_name="scenario-3-crashloopbackoff",
+        label_selector=None,
+        reason="Test single-Pod deletion proposal",
+        status=status,
+        execution_enabled=False,
+        requested_by="test-approver",
+    )
+    db.add(proposal)
+    db.commit()
+    db.refresh(proposal)
+    return proposal
+
 def test_execution_requires_approved_proposal(db):
     proposal = add_deletion_proposal(db, status="proposed")
 
@@ -327,6 +345,68 @@ def test_execution_forwards_request_to_executor(db, monkeypatch):
         "proposal_id": proposal.id,
         "confirmed": True,
     }
+
+def test_single_pod_execution_forwards_request_to_executor(
+    db, monkeypatch
+):
+    proposal = add_single_pod_deletion_proposal(db)
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
+    monkeypatch.setenv("EXECUTOR_TOKEN", "test-executor-token")
+
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+
+        return SimpleNamespace(
+            is_error=False,
+            json=lambda: {
+                "status": "succeeded",
+                "proposal_id": proposal.id,
+                "action": "delete_pod",
+                "namespace": "testing-files",
+                "resource_name": "scenario-3-crashloopbackoff",
+                "deleted_count": 1,
+                "deleted_pods": ["scenario-3-crashloopbackoff"],
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.api.remediation_routes.httpx.post",
+        fake_post,
+    )
+
+    result = execute_proposal(
+        proposal.id,
+        ExecutionRequest(confirmed=True),
+        db,
+        user,
+        "original-user-jwt",
+    )
+
+    assert result["status"] == "succeeded"
+    assert result["action"] == "delete_pod"
+    assert result["deleted_count"] == 1
+
+    assert captured["url"] == (
+        "http://executor:8001/execute/pod-deletion"
+    )
+    assert captured["json"] == {
+        "proposal_id": proposal.id,
+        "confirmed": True,
+    }
+    assert captured["headers"]["X-Authenticated-User-Token"] == (
+        "original-user-jwt"
+    )
 
 # Missing Executor configuration
 def test_execution_fails_when_executor_config_missing(db, monkeypatch):
