@@ -226,6 +226,7 @@ def persist_remediation_proposal(
         "restart_deployment": "Deployment",
         "review_pod_scheduling": "Pod",
         "delete_all_pods": "Pod",
+        "delete_pod": "Pod",
     }
 
     expected_kind = supported_actions.get(action)
@@ -266,6 +267,21 @@ def persist_remediation_proposal(
         if label_selector != supported_test_selector:
             raise ValueError(
                 "Pod deletion requires the approved test label selector."
+            )
+
+    elif action == "delete_pod":
+        deployment = ""
+
+        if namespace != "testing-files":
+            raise ValueError(
+                "Single-Pod deletion proposals are restricted "
+                "to the testing-files namespace."
+            )
+
+        if resource_name == "*" or label_selector is not None:
+            raise ValueError(
+                "Single-Pod deletion requires an explicit Pod name "
+                "and does not support label selectors."
             )
 
     else:

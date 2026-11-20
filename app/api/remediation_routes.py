@@ -327,7 +327,7 @@ def execute_proposal(
             detail="Only approved proposals can be executed.",
         )
 
-    if proposal.action != "delete_all_pods":
+    if proposal.action not in ("delete_all_pods", "delete_pod"):
         raise HTTPException(
             status_code=400,
             detail="This action is not supported by the Executor.",
