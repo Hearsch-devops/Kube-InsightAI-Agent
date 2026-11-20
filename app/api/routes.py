@@ -4,8 +4,19 @@ from app.database import (
     SessionLocal,
     RemediationProposal,
     AuditEvent,
+    InvestigationHistory,
+    User,
 )
+import json
+import logging
+import os
+import re
 
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from langchain_core.messages import HumanMessage
+
+from app.auth import get_current_user
 from app.database import (
     SessionLocal,
     RemediationProposal,
@@ -13,36 +24,20 @@ from app.database import (
     InvestigationHistory,
     User,
 )
-
-from app.database import (
-    SessionLocal,
-    RemediationProposal,
-    AuditEvent,
-)
-
 from app.mcp_client import (
     call_mcp_tool,
     parse_mcp_result,
     KUBERNETES_MCP_URL,
 )
-
 from app.monitoring.agent_metrics import (
     AGENT_RUNS,
     AGENT_RUN_DURATION,
     AGENT_ERRORS,
 )
 
-import json
-import logging
-import os
+logger = logging.getLogger(__name__)
 
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel, Field
-from langchain_core.messages import HumanMessage
-from app.auth import get_current_user
-
-from app.mcp_client import call_mcp_tool
-
+router = APIRouter()
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +98,80 @@ async def chat(
     current_user: User = Depends(get_current_user),
 ) -> ChatResponse:
     """Process a user question through the Kube-InsightAI LangGraph workflow."""
+
+    # Handle explicit approval commands outside the Kubernetes agent.
+    approval_match = re.fullmatch(
+        r"approve(?:\s+(\d+))?",
+        request.message.strip(),
+        re.IGNORECASE,
+    )
+
+    if approval_match:
+        if current_user.role not in ("approver", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Only approvers and admins can approve proposals.",
+            )
+
+        proposal_id = approval_match.group(1)
+
+        with SessionLocal() as db:
+            query = db.query(RemediationProposal).filter(
+                RemediationProposal.status == "proposed",
+            )
+
+            if proposal_id:
+                query = query.filter(
+                    RemediationProposal.id == int(proposal_id)
+                )
+
+            pending_proposals = (
+                query.order_by(
+                    RemediationProposal.created_at.desc()
+                ).all()
+            )
+
+            if not pending_proposals:
+                return ChatResponse(
+                    response="There are no matching pending remediation proposals.",
+                    route="approval",
+                )
+
+            if len(pending_proposals) > 1:
+                proposal_ids = [
+                    proposal.id for proposal in pending_proposals
+                ]
+                return ChatResponse(
+                    response=(
+                        "Multiple remediation proposals are pending approval. "
+                        f"Please specify the proposal ID using: approve <ID>. "
+                        f"Pending IDs: {proposal_ids}"
+                    ),
+                    route="approval",
+                )
+
+            # Import locally to avoid an API-module circular import.
+            from app.api.remediation_routes import (
+                DecisionRequest,
+                decide_proposal,
+            )
+
+            approved = decide_proposal(
+                pending_proposals[0].id,
+                "approve",
+                DecisionRequest(),
+                db,
+                current_user,
+            )
+
+            return ChatResponse(
+                response=(
+                    f"Remediation proposal {approved['id']} approved. "
+                    "Execution has not started. Explicit execution "
+                    "confirmation is still required."
+                ),
+                route="approval",
+            )
 
     try:
         # Import the graph only when a chat request is processed.
