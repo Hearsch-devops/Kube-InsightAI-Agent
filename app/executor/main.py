@@ -196,11 +196,28 @@ def execute_pod_deletion(
         )
 
     try:
-        proposal = load_approved_pod_deletion_proposal(
-            db=db,
-            proposal_id=request.proposal_id,
-            confirmed=request.confirmed,
-        )
+        proposal = db.get(RemediationProposal, request.proposal_id)
+
+        if proposal is None:
+            raise ExecutionValidationError("Proposal not found.")
+
+        if proposal.action == "delete_pod":
+            proposal = load_approved_single_pod_deletion_proposal(
+                db=db,
+                proposal_id=request.proposal_id,
+                confirmed=request.confirmed,
+            )
+        elif proposal.action == "delete_all_pods":
+            proposal = load_approved_pod_deletion_proposal(
+                db=db,
+                proposal_id=request.proposal_id,
+                confirmed=request.confirmed,
+            )
+        else:
+            raise ExecutionValidationError(
+                "Unsupported remediation action."
+            )
+
     except ExecutionValidationError as exc:
         raise HTTPException(
             status_code=400,
@@ -232,25 +249,37 @@ def execute_pod_deletion(
     )
 
     try:
+        
         core_v1 = load_kubernetes_client()
-
-        pod_list = core_v1.list_namespaced_pod(
-            namespace="testing-files",
-            label_selector="purpose=executor-deletion-test",
-        )
-
         deleted_pods: list[str] = []
 
-        for pod in pod_list.items:
-            pod_name = pod.metadata.name
+        if proposal.action == "delete_pod":
+            pod_name = proposal.resource_name
 
             core_v1.delete_namespaced_pod(
                 name=pod_name,
-                namespace="testing-files",
+                namespace=proposal.namespace,
                 body=client.V1DeleteOptions(),
             )
 
             deleted_pods.append(pod_name)
+
+        elif proposal.action == "delete_all_pods":
+            pod_list = core_v1.list_namespaced_pod(
+                namespace="testing-files",
+                label_selector="purpose=executor-deletion-test",
+            )
+
+            for pod in pod_list.items:
+                pod_name = pod.metadata.name
+
+                core_v1.delete_namespaced_pod(
+                    name=pod_name,
+                    namespace="testing-files",
+                    body=client.V1DeleteOptions(),
+                )
+
+                deleted_pods.append(pod_name)
 
     except (ApiException, HTTPException) as exc:
         error_message = (
