@@ -79,7 +79,7 @@ def make_proposal(status="approved", namespace="testing-files"):
         resource_kind="Pod",
         resource_name="*",
         namespace=namespace,
-        label_selector="purpose=executor-deletion-test",
+        label_selector=None,
         execution_enabled=False,
     )
 

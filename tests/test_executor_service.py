@@ -18,7 +18,7 @@ class FakeProposal:
         resource_name="*",
         namespace="testing-files",
         execution_enabled=False,
-        label_selector="purpose=executor-deletion-test",
+        label_selector=None,
     ):
         self.action = action
         self.status = status
