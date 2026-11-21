@@ -218,6 +218,24 @@ def add_single_pod_deletion_proposal(db, status="approved"):
     db.refresh(proposal)
     return proposal
 
+def add_deployment_deletion_proposal(db, status="approved"):
+    proposal = RemediationProposal(
+        action="delete_deployment",
+        namespace="testing-files",
+        deployment="executor-deployment-test",
+        resource_kind="Deployment",
+        resource_name="executor-deployment-test",
+        label_selector=None,
+        reason="Test Deployment deletion proposal",
+        status=status,
+        execution_enabled=False,
+        requested_by="test-approver",
+    )
+    db.add(proposal)
+    db.commit()
+    db.refresh(proposal)
+    return proposal
+
 def test_execution_requires_approved_proposal(db):
     proposal = add_deletion_proposal(db, status="proposed")
 
@@ -404,6 +422,70 @@ def test_single_pod_execution_forwards_request_to_executor(
         "proposal_id": proposal.id,
         "confirmed": True,
     }
+    assert captured["headers"]["X-Authenticated-User-Token"] == (
+        "original-user-jwt"
+    )
+
+def test_deployment_execution_forwards_request_to_executor(
+    db, monkeypatch
+):
+    proposal = add_deployment_deletion_proposal(db)
+
+    user = User(
+        username="test-approver",
+        role="approver",
+        password_hash="not-used",
+    )
+
+    monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
+    monkeypatch.setenv("EXECUTOR_TOKEN", "test-executor-token")
+
+    captured = {}
+
+    def fake_post(url, headers, json, timeout):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+
+        return SimpleNamespace(
+            is_error=False,
+            json=lambda: {
+                "status": "succeeded",
+                "proposal_id": proposal.id,
+                "action": "delete_deployment",
+                "namespace": "testing-files",
+                "resource_name": "executor-deployment-test",
+                "deleted_deployment": "executor-deployment-test",
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.api.remediation_routes.httpx.post",
+        fake_post,
+    )
+
+    result = execute_proposal(
+        proposal.id,
+        ExecutionRequest(confirmed=True),
+        db,
+        user,
+        "original-user-jwt",
+    )
+
+    assert result["status"] == "succeeded"
+    assert result["action"] == "delete_deployment"
+    assert result["deleted_deployment"] == "executor-deployment-test"
+
+    assert captured["url"] == (
+        "http://executor:8001/execute/deployment-deletion"
+    )
+    assert captured["json"] == {
+        "proposal_id": proposal.id,
+        "confirmed": True,
+    }
+    assert captured["headers"]["Authorization"] == (
+        "Bearer test-executor-token"
+    )
     assert captured["headers"]["X-Authenticated-User-Token"] == (
         "original-user-jwt"
     )
