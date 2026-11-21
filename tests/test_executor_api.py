@@ -222,7 +222,7 @@ def test_approved_proposal_deletes_all_pods_in_testing_namespace(
 
     assert response.status_code == 200
     assert response.json()["deleted_count"] == 2
-    assert fake_core_v1.list_call == ("testing-files", None)
+    assert fake_core.list_call == ("testing-files", None)
     assert fake_core.deleted == [
         ("executor-delete-test-1", "testing-files"),
         ("executor-delete-test-2", "testing-files"),
