@@ -99,6 +99,23 @@ def make_single_pod_proposal(
         execution_enabled=False,
     )
 
+def make_deployment_proposal(
+    status="approved",
+    namespace="testing-files",
+    resource_name="executor-deployment-test",
+):
+    return SimpleNamespace(
+        id=17,
+        status=status,
+        action="delete_deployment",
+        resource_kind="Deployment",
+        resource_name=resource_name,
+        deployment=resource_name,
+        namespace=namespace,
+        label_selector=None,
+        execution_enabled=False,
+    )
+
 @pytest.fixture
 def client_and_db(monkeypatch):
     monkeypatch.setattr(main, "EXECUTOR_TOKEN", "test-executor-token")
@@ -137,6 +154,31 @@ def request_execution(test_client, token="test-executor-token", **overrides):
         headers=headers,
     )
 
+def request_deployment_execution(
+    test_client,
+    token="test-executor-token",
+    **overrides,
+):
+    payload = {
+        "proposal_id": 17,
+        "confirmed": True,
+    }
+    payload.update(overrides)
+
+    user_token = create_access_token(make_user())
+
+    headers = {
+        "X-Authenticated-User-Token": user_token,
+    }
+
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+
+    return test_client.post(
+        "/execute/deployment-deletion",
+        json=payload,
+        headers=headers,
+    )
 
 def test_missing_executor_token_is_rejected(client_and_db):
     test_client, _ = client_and_db
@@ -144,7 +186,6 @@ def test_missing_executor_token_is_rejected(client_and_db):
     response = request_execution(test_client, token=None)
 
     assert response.status_code == 401
-
 
 def test_invalid_executor_token_is_rejected(client_and_db):
     test_client, _ = client_and_db
@@ -170,7 +211,6 @@ def test_ineligible_user_is_rejected(client_and_db, role, is_active):
 
     assert response.status_code == 403
 
-
 def test_unapproved_proposal_is_rejected(client_and_db):
     test_client, db = client_and_db
     db.proposal = make_proposal(status="proposed")
@@ -180,7 +220,6 @@ def test_unapproved_proposal_is_rejected(client_and_db):
     assert response.status_code == 400
     assert "approved" in response.json()["detail"].lower()
 
-
 def test_execution_without_confirmation_is_rejected(client_and_db):
     test_client, _ = client_and_db
 
@@ -188,7 +227,6 @@ def test_execution_without_confirmation_is_rejected(client_and_db):
 
     assert response.status_code == 400
     assert "confirmation" in response.json()["detail"].lower()
-
 
 def test_approved_proposal_deletes_all_pods_in_testing_namespace(
     client_and_db,
@@ -306,7 +344,6 @@ def test_approved_proposal_outside_test_namespace_is_rejected(
     assert "testing-files" in response.json()["detail"]
     assert kubernetes_called is False
 
-
 def test_kubernetes_deletion_failure_is_audited(
     client_and_db,
     monkeypatch,
@@ -344,3 +381,46 @@ def test_kubernetes_deletion_failure_is_audited(
         "execution_failed",
     ]
     assert audit_events[-1].details["outcome"] == "failed"
+
+def test_approved_deployment_proposal_deletes_only_named_deployment(
+    client_and_db,
+    monkeypatch,
+):
+    test_client, db = client_and_db
+    db.proposal = make_deployment_proposal()
+
+    class FakeAppsV1Api:
+        def __init__(self):
+            self.deleted = []
+
+        def delete_namespaced_deployment(
+            self, name, namespace, body
+        ):
+            self.deleted.append((name, namespace))
+
+    fake_apps = FakeAppsV1Api()
+
+    monkeypatch.setattr(
+        main,
+        "load_kubernetes_apps_client",
+        lambda: fake_apps,
+    )
+
+    response = request_deployment_execution(test_client)
+
+    assert response.status_code == 200
+    assert response.json()["action"] == "delete_deployment"
+    assert response.json()["deleted_deployment"] == (
+        "executor-deployment-test"
+    )
+    assert fake_apps.deleted == [
+        ("executor-deployment-test", "testing-files")
+    ]
+
+    audit_events = [
+        item for item in db.added if isinstance(item, AuditEvent)
+    ]
+    assert [event.event_type for event in audit_events] == [
+        "execution_started",
+        "execution_succeeded",
+    ]
