@@ -190,7 +190,7 @@ def test_execution_without_confirmation_is_rejected(client_and_db):
     assert "confirmation" in response.json()["detail"].lower()
 
 
-def test_approved_proposal_deletes_only_matching_test_pods(
+def test_approved_proposal_deletes_all_pods_in_testing_namespace(
     client_and_db,
     monkeypatch,
 ):
@@ -204,6 +204,7 @@ def test_approved_proposal_deletes_only_matching_test_pods(
 
         def list_namespaced_pod(self, namespace, label_selector):
             self.list_call = (namespace, label_selector)
+            assert label_selector is None
             return SimpleNamespace(
                 items=[
                     SimpleNamespace(metadata=SimpleNamespace(name=name))
