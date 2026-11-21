@@ -271,7 +271,6 @@ def execute_pod_deletion(
         elif proposal.action == "delete_all_pods":
             pod_list = core_v1.list_namespaced_pod(
                 namespace="testing-files",
-                label_selector="purpose=executor-deletion-test",
             )
 
             for pod in pod_list.items:
