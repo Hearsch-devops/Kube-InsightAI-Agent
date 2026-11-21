@@ -95,6 +95,7 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     if not (
         delete_all_pods_requested
         or delete_pod_requested
+        or delete_deployment_requested
         or restart_requested
         or pod_scheduling_requested
     ):
