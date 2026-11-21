@@ -4,6 +4,7 @@ from app.executor.service import (
     ExecutionValidationError,
     claim_proposal_for_execution,
     complete_proposal_execution,
+    load_approved_deployment_deletion_proposal,
     load_approved_pod_deletion_proposal,
     load_approved_single_pod_deletion_proposal,
 )
@@ -19,6 +20,7 @@ class FakeProposal:
         namespace="testing-files",
         execution_enabled=False,
         label_selector=None,
+        deployment=None,
     ):
         self.action = action
         self.status = status
@@ -27,6 +29,7 @@ class FakeProposal:
         self.namespace = namespace
         self.execution_enabled = execution_enabled
         self.label_selector = label_selector
+        self.deployment = deployment
 
 class FakeDB:
     def __init__(self, proposal):
@@ -90,6 +93,78 @@ def make_single_pod_proposal(**overrides):
     values.update(overrides)
     return FakeProposal(**values)
 
+def make_deployment_deletion_proposal(**overrides):
+    values = {
+        "action": "delete_deployment",
+        "status": "approved",
+        "resource_kind": "Deployment",
+        "resource_name": "executor-deployment-test",
+        "namespace": "testing-files",
+        "execution_enabled": False,
+        "label_selector": None,
+        "deployment": "executor-deployment-test",
+    }
+    values.update(overrides)
+    return FakeProposal(**values)
+
+
+def test_valid_approved_deployment_deletion_proposal():
+    proposal = make_deployment_deletion_proposal()
+    db = FakeDB(proposal)
+
+    result = load_approved_deployment_deletion_proposal(
+        db, proposal_id=1, confirmed=True
+    )
+
+    assert result is proposal
+    assert result.action == "delete_deployment"
+    assert result.resource_kind == "Deployment"
+    assert result.resource_name == "executor-deployment-test"
+    assert result.deployment == "executor-deployment-test"
+    assert result.namespace == "testing-files"
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        None,
+        make_deployment_deletion_proposal(status="proposed"),
+        make_deployment_deletion_proposal(status="rejected"),
+        make_deployment_deletion_proposal(action="restart_deployment"),
+        make_deployment_deletion_proposal(resource_kind="Pod"),
+        make_deployment_deletion_proposal(resource_name="*"),
+        make_deployment_deletion_proposal(
+            resource_name="Invalid_Name"
+        ),
+        make_deployment_deletion_proposal(
+            deployment="another-deployment"
+        ),
+        make_deployment_deletion_proposal(namespace="default"),
+        make_deployment_deletion_proposal(
+            namespace="Invalid_Namespace"
+        ),
+        make_deployment_deletion_proposal(execution_enabled=True),
+        make_deployment_deletion_proposal(
+            label_selector="app=executor-deployment-test"
+        ),
+    ],
+)
+def test_invalid_deployment_deletion_proposals_are_rejected(proposal):
+    db = FakeDB(proposal)
+
+    with pytest.raises(ExecutionValidationError):
+        load_approved_deployment_deletion_proposal(
+            db, proposal_id=1, confirmed=True
+        )
+
+
+def test_deployment_deletion_requires_confirmation():
+    db = FakeDB(make_deployment_deletion_proposal())
+
+    with pytest.raises(ExecutionValidationError):
+        load_approved_deployment_deletion_proposal(
+            db, proposal_id=1, confirmed=False
+        )
 
 def test_valid_approved_single_pod_proposal():
     proposal = make_single_pod_proposal()

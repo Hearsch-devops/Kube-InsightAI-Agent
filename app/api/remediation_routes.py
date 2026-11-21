@@ -327,7 +327,11 @@ def execute_proposal(
             detail="Only approved proposals can be executed.",
         )
 
-    if proposal.action not in ("delete_all_pods", "delete_pod"):
+    if proposal.action not in (
+        "delete_all_pods",
+        "delete_pod",
+        "delete_deployment",
+    ):
         raise HTTPException(
             status_code=400,
             detail="This action is not supported by the Executor.",
@@ -342,9 +346,15 @@ def execute_proposal(
             detail="Executor configuration is unavailable.",
         )
 
+    executor_endpoint = (
+        "/execute/deployment-deletion"
+        if proposal.action == "delete_deployment"
+        else "/execute/pod-deletion"
+    )
+
     try:
         response = httpx.post(
-            f"{executor_url}/execute/pod-deletion",
+            f"{executor_url}{executor_endpoint}",
             headers={
                 "Authorization": f"Bearer {executor_token}",
                 "X-Authenticated-User-Token": user_token,

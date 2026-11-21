@@ -9,6 +9,7 @@ from typing import Any
 
 SUPPORTED_ACTIONS = {
     "restart_deployment": "Restart a Kubernetes Deployment",
+    "delete_deployment": "Delete a specifically named Kubernetes Deployment",
     "review_pod_scheduling": "Review an unschedulable Pod's scheduling constraints",
     "delete_all_pods": "Delete Pods matching an approved label selector",
 }
@@ -43,6 +44,18 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "restart the deployment",
             "restart deployment named",
             "restart the deployment named",
+        )
+    )
+
+    delete_deployment_requested = any(
+        phrase in normalized
+        for phrase in (
+            "delete deployment",
+            "delete the deployment",
+            "delete deployment named",
+            "delete the deployment named",
+            "remove deployment",
+            "remove the deployment",
         )
     )
 
@@ -107,6 +120,16 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         reason = "The user explicitly requested a Deployment restart."
         target = _extract_target(normalized, resource)
 
+    elif delete_deployment_requested:
+        action = "delete_deployment"
+        resource = "deployment"
+        reason = (
+            "The user explicitly requested deletion of a "
+            "specifically named Kubernetes Deployment. "
+            "Execution requires authorization and confirmation."
+        )
+        target = _extract_target(normalized, resource)
+
     elif delete_pod_requested:
         action = "delete_pod"
         resource = "pod"
@@ -157,10 +180,16 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         else bool(target) and bool(RESOURCE_NAME_PATTERN.fullmatch(target))
     )
 
+    namespace_allowed = (
+        action != "delete_deployment"
+        or namespace == "testing-files"
+    )
+
     if (
         not target_valid
         or not namespace
         or not RESOURCE_NAME_PATTERN.fullmatch(namespace)
+        or not namespace_allowed
     ):
         return {
             "action": action,
@@ -171,7 +200,9 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "namespace": namespace,
             "label_selector": label_selector,
             "reason": (
-                f"A valid {resource} name and namespace are required "
+                "Deployment deletion is restricted to the testing-files namespace. "
+                if action == "delete_deployment" and not namespace_allowed
+                else f"A valid {resource} name and namespace are required "
                 "before a proposal can be prepared."
             ),
             "execution_enabled": False,
