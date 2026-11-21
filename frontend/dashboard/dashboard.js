@@ -30,14 +30,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         appShell.classList.remove("hidden");
 
         document.getElementById("userSession").classList.remove("hidden");
+
         document.getElementById("currentUsername").textContent =
             user?.username || "";
+
         document.getElementById("currentUserRole").textContent =
             user?.role || "";
+
+        // Show Remediation Approvals only to admin and approver.
+        configureRemediationAccess();
     }
 
     document.getElementById("logoutButton").addEventListener("click", () => {
+        // Hide privileged remediation UI immediately.
+        remediationTab.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+
         window.KubeAuth.clearSession();
+
         loginPassword.value = "";
         showLogin();
     });
@@ -130,6 +140,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const clustersPage = document.getElementById("clustersPage");
     const settingsPage = document.getElementById("settingsPage");
     const placeholderPage = document.getElementById("placeholderPage");
+    const remediationPage = document.getElementById("remediationPage");
     const historyPage = document.getElementById("historyPage");
     const historyList = document.getElementById("historyList");
     const historyStatus = document.getElementById("historyStatus");
@@ -337,6 +348,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Top tabs
     document.querySelectorAll(".page-tab[data-tab]").forEach(tab => {
         tab.addEventListener("click", () => {
+            // Prevent standard users from opening the remediation page.
+            if (
+                tab.dataset.tab === "remediation" &&
+                !canManageRemediations()
+            ) {
+                configureRemediationAccess();
+                showOverview();
+                return;
+            }
+
             document.querySelectorAll(".page-tab").forEach(t => {
                 t.classList.remove("active");
             });
@@ -351,6 +372,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showRecommendations();
             } else if (tab.dataset.tab === "history") {
                 showHistory();
+            } else if (tab.dataset.tab === "remediation") {
+                showRemediations();
             } else {
                 showPlaceholder(
                     tab.textContent.replace(/[^\w\s]/g, "").trim()
@@ -358,6 +381,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
     });
+
 
     // Load namespaces for Logs Explorer
     async function loadLogsNamespaces() {
@@ -1238,12 +1262,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showOverview() {
         dashboardView.classList.remove("hidden");
         secondaryView.classList.add("hidden");
+
         clustersPage.classList.add("hidden");
         logsPage.classList.add("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         recommendationsPage.classList.add("hidden");
         historyPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1253,6 +1279,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         logsPage.classList.remove("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
     } 
     
     function showHistory() {
@@ -1269,6 +1296,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.remove("hidden");
 
         secondaryTitle.textContent = "Investigation History";
+        remediationPage.classList.add("hidden");
 
         loadInvestigationHistory();
     }
@@ -1542,6 +1570,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryTitle.textContent = "Settings";
 
         addUserPanel.classList.add("hidden");
+        remediationPage.classList.add("hidden");
 
         const user = window.KubeAuth.getUser();
         const isAdmin = user?.role === "admin";
@@ -1814,12 +1843,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     function showRecommendations() {
         historyPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
+
         clustersPage.classList.add("hidden");
         logsPage.classList.add("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
+
         recommendationsPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
 
@@ -1863,6 +1896,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
 
         loadClustersPage();
     }
@@ -1874,6 +1908,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
     }
 
     function showPlaceholder(title) {
@@ -2716,6 +2751,261 @@ document.addEventListener("DOMContentLoaded", async () => {
         document.getElementById("refreshClusters").addEventListener("click", () => {
             loadClustersPage();
         });
+
+    
+function canManageRemediations() {
+    const user = window.KubeAuth.getUser();
+    const role = String(user?.role || "").toLowerCase();
+
+    return role === "admin" || role === "approver";
+}
+
+function configureRemediationAccess() {
+    const allowed = canManageRemediations();
+
+    const tab = document.getElementById("remediationTab");
+    const page = document.getElementById("remediationPage");
+
+    tab?.classList.toggle("hidden", !allowed);
+
+    if (!allowed) {
+        page?.classList.add("hidden");
+    }
+
+    return allowed;
+}
+
+async function showRemediations() {
+    if (!configureRemediationAccess()) {
+        showOverview();
+        return;
+    }
+
+    dashboardView.classList.add("hidden");
+    secondaryView.classList.remove("hidden");
+
+    clustersPage.classList.add("hidden");
+    logsPage.classList.add("hidden");
+    recommendationsPage.classList.add("hidden");
+    placeholderPage.classList.add("hidden");
+    queryPage.classList.add("hidden");
+    settingsPage.classList.add("hidden");
+    historyPage.classList.add("hidden");
+
+    remediationPage.classList.remove("hidden");
+
+    secondaryTitle.textContent = "Remediation Approvals";
+
+    await loadRemediations();
+}
+
+async function loadRemediations() {
+    const status = document.getElementById("remediationStatus");
+    const list = document.getElementById("remediationList");
+
+    if (!canManageRemediations()) {
+        configureRemediationAccess();
+        return;
+    }
+
+    status.textContent = "Loading remediation proposals...";
+    list.replaceChildren();
+
+    try {
+        const response = await window.KubeAuth.apiFetch(
+            "/api/remediation/proposals"
+        );
+
+        if (!response.ok) {
+            throw new Error(`Request failed: HTTP ${response.status}`);
+        }
+
+        const proposals = await response.json();
+
+        if (!Array.isArray(proposals) || proposals.length === 0) {
+            status.textContent = "No remediation proposals found.";
+            return;
+        }
+
+        status.textContent = `${proposals.length} proposal(s) found.`;
+
+        proposals.forEach(proposal => {
+            list.appendChild(createRemediationCard(proposal));
+        });
+
+    } catch (error) {
+        console.error("Failed to load remediation proposals:", error);
+        status.textContent =
+            "Unable to load remediation proposals. Please refresh.";
+    }
+}
+
+    function createRemediationCard(proposal) {
+        const card = document.createElement("div");
+        card.className = "panel remediation-card";
+
+        const heading = document.createElement("h3");
+        heading.textContent = `Proposal #${proposal.id}`;
+
+        const details = document.createElement("p");
+        details.textContent =
+            `Action: ${proposal.action} | Namespace: ${proposal.namespace || "N/A"}`;
+
+        const resource = document.createElement("p");
+        resource.textContent =
+            `Resource: ${proposal.resource_name || proposal.deployment || "N/A"}`;
+
+        const reason = document.createElement("p");
+        reason.textContent = `Reason: ${proposal.reason || "Not provided"}`;
+
+        const requester = document.createElement("p");
+        requester.textContent =
+            `Requested by: ${proposal.requested_by || "Unknown"}`;
+
+        const status = document.createElement("p");
+        status.textContent =
+            `Approval status: ${proposal.status} | Execution status: ${
+                proposal.execution_status || "Not reported"
+            }`;
+
+        const actions = document.createElement("div");
+        actions.className = "remediation-actions";
+
+        const proposalStatus = String(proposal.status || "").toLowerCase();
+
+        if (proposalStatus === "proposed") {
+            actions.append(
+                createRemediationButton("Approve", "approve", proposal.id),
+                createRemediationButton("Reject", "reject", proposal.id)
+            );
+        } else if (
+            proposalStatus === "approved" &&
+            String(proposal.execution_status || "").toLowerCase() === "not_started"
+        ) {
+            actions.append(
+                createRemediationButton("Execute", "execute", proposal.id)
+            );
+        }
+
+        card.append(heading, details, resource, reason, requester, status);
+
+        if (actions.childElementCount > 0) {
+            card.appendChild(actions);
+        }
+
+        return card;
+    }
+
+    function createRemediationButton(label, action, proposalId) {
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.className = "primary-button";
+        button.textContent = label;
+        button.dataset.remediationAction = action;
+        button.dataset.proposalId = proposalId;
+
+        return button;
+    }
+
+    async function handleRemediationAction(action, proposalId) {
+        if (!canManageRemediations()) {
+            configureRemediationAccess();
+            return;
+        }
+
+        let endpoint;
+        let body = {};
+
+        if (action === "approve") {
+            endpoint = `/api/remediation/proposals/${proposalId}/approve`;
+
+            if (!window.confirm(
+                `Approve remediation proposal #${proposalId}?`
+            )) {
+                return;
+            }
+
+        } else if (action === "reject") {
+            endpoint = `/api/remediation/proposals/${proposalId}/reject`;
+
+            if (!window.confirm(
+                `Reject remediation proposal #${proposalId}?`
+            )) {
+                return;
+            }
+
+        } else if (action === "execute") {
+            endpoint = `/api/remediation/proposals/${proposalId}/execute`;
+
+            if (!window.confirm(
+                `Execute remediation proposal #${proposalId}?\n\n` +
+                "This action can delete Kubernetes resources and cannot be undone."
+            )) {
+                return;
+            }
+
+            body = { confirmed: true };
+
+        } else {
+            return;
+        }
+
+        try {
+            const response = await window.KubeAuth.apiFetch(endpoint, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(body)
+            });
+
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || `Request failed: HTTP ${response.status}`
+                );
+            }
+
+            const status = document.getElementById("remediationStatus");
+
+            status.textContent =
+                result.message ||
+                `Proposal #${proposalId}: ${action} request completed.`;
+
+            await loadRemediations();
+
+        } catch (error) {
+            console.error(`Remediation ${action} failed:`, error);
+
+            document.getElementById("remediationStatus").textContent =
+                `Unable to ${action} proposal #${proposalId}: ${error.message}`;
+        }
+    }
+
+
+    document.getElementById("remediationList")?.addEventListener(
+        "click",
+        async (event) => {
+            const button = event.target.closest(
+                "[data-remediation-action]"
+            );
+
+            if (!button) return;
+
+            const action = button.dataset.remediationAction;
+            const proposalId = button.dataset.proposalId;
+
+            button.disabled = true;
+
+            await handleRemediationAction(action, proposalId);
+        }
+    );
+
+    document.getElementById("refreshRemediations")
+        ?.addEventListener("click", loadRemediations);
+
 
 
 

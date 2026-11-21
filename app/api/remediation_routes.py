@@ -45,6 +45,7 @@ class ProposalResponse(BaseModel):
     reason: str
     status: str
     execution_enabled: bool
+    execution_status: str
     requested_by: str | None
     created_at: str
 
@@ -71,6 +72,7 @@ def proposal_response(proposal: RemediationProposal) -> dict:
         "reason": proposal.reason,
         "status": proposal.status,
         "execution_enabled": False,
+        "execution_status": proposal.execution_status,
         "requested_by": proposal.requested_by,
         "created_at": proposal.created_at.isoformat(),
     }
