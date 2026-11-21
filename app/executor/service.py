@@ -54,9 +54,9 @@ def load_approved_pod_deletion_proposal(
             "Proposal must target all Pods in the namespace."
         )
 
-    if proposal.label_selector != "purpose=executor-deletion-test":
+    if proposal.label_selector is not None:
         raise ExecutionValidationError(
-            "Proposal must use the approved test label selector."
+            "Namespace-wide Pod deletion must not use a label selector."
         )
 
     if (
