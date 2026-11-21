@@ -333,9 +333,9 @@ def persist_remediation_proposal(
                 "Namespace-wide Pod deletion requires resource_name='*'."
             )
 
-        if label_selector != supported_test_selector:
+        if label_selector is not None:
             raise ValueError(
-                "Pod deletion requires the approved test label selector."
+                "Namespace-wide Pod deletion must not use a label selector."
             )
 
     elif action == "delete_pod":
