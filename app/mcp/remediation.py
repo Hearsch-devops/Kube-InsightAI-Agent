@@ -94,12 +94,12 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         action = "delete_all_pods"
         resource = "pod"
         reason = (
-            "The user explicitly requested deletion of Pods matching "
-            "the approved executor test label selector. Execution "
-            "requires authorization and confirmation."
+            "The user explicitly requested deletion of all Pods "
+            "in the specified namespace. Execution requires "
+            "authorization and confirmation."
         )
         target = "*"
-        label_selector = "purpose=executor-deletion-test"
+        label_selector = None
 
     elif restart_requested:
         action = "restart_deployment"
