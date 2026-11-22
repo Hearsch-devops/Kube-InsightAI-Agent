@@ -3006,7 +3006,4 @@ async function loadRemediations() {
     document.getElementById("refreshRemediations")
         ?.addEventListener("click", loadRemediations);
 
-
-
-
 });
