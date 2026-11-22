@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage
 
-from app.auth import get_current_user
+from app.auth import get_current_user, oauth2_scheme
 from app.database import (
     SessionLocal,
     RemediationProposal,
@@ -96,8 +96,139 @@ async def get_investigation_history(
 async def chat(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
+    user_token: str = Depends(oauth2_scheme),
 ) -> ChatResponse:
     """Process a user question through the Kube-InsightAI LangGraph workflow."""
+
+    # Execute only after explicit user confirmation.
+    confirm_execution_match = re.fullmatch(
+        r"confirm\s+execute\s+(\d+)",
+        request.message.strip(),
+        re.IGNORECASE,
+    )
+
+    if confirm_execution_match:
+        if current_user.role not in ("approver", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Only approvers and admins can execute proposals.",
+            )
+
+        proposal_id = int(confirm_execution_match.group(1))
+
+        with SessionLocal() as db:
+            from app.api.remediation_routes import (
+                ExecutionRequest,
+                execute_proposal,
+            )
+
+            execution_result = execute_proposal(
+                proposal_id,
+                ExecutionRequest(confirmed=True),
+                db,
+                current_user,
+                user_token,
+            )
+
+            return ChatResponse(
+                response=(
+                    f"Execution request for remediation proposal "
+                    f"{proposal_id} was accepted by the Executor. "
+                    "Check the proposal execution status for the final result."
+                ),
+                route="execution",
+            )
+
+    # Request explicit execution confirmation without executing.
+    execution_match = re.fullmatch(
+        r"execute\s+(\d+)",
+        request.message.strip(),
+        re.IGNORECASE,
+    )
+
+    if execution_match:
+        if current_user.role not in ("approver", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Only approvers and admins can execute proposals.",
+            )
+
+        proposal_id = int(execution_match.group(1))
+
+        with SessionLocal() as db:
+            proposal = db.get(RemediationProposal, proposal_id)
+
+            if proposal is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Proposal not found.",
+                )
+
+            if proposal.status != "approved":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Only approved proposals can be executed.",
+                )
+
+            if proposal.execution_status != "not_started":
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "This proposal cannot be executed again. "
+                        f"Execution status: {proposal.execution_status}."
+                    ),
+                )
+
+            return ChatResponse(
+                response=(
+                    f"Proposal {proposal_id} is approved and ready for execution. "
+                    f"Action: {proposal.action}. "
+                    f"Resource: {proposal.resource_kind} "
+                    f"{proposal.resource_name} in namespace "
+                    f"{proposal.namespace}. "
+                    f"To confirm, enter: confirm execute {proposal_id}. "
+                    "No Kubernetes operation has been started."
+                ),
+                route="execution_confirmation",
+            )
+
+    # Handle explicit rejection commands outside the Kubernetes agent.
+    rejection_match = re.fullmatch(
+        r"reject\s+(\d+)",
+        request.message.strip(),
+        re.IGNORECASE,
+    )
+
+    if rejection_match:
+        if current_user.role not in ("approver", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Only approvers and admins can reject proposals.",
+            )
+
+        proposal_id = int(rejection_match.group(1))
+
+        with SessionLocal() as db:
+            from app.api.remediation_routes import (
+                DecisionRequest,
+                decide_proposal,
+            )
+
+            rejected = decide_proposal(
+                proposal_id,
+                "reject",
+                DecisionRequest(),
+                db,
+                current_user,
+            )
+
+            return ChatResponse(
+                response=(
+                    f"Remediation proposal {rejected['id']} rejected. "
+                    "Execution is not permitted."
+                ),
+                route="rejection",
+            )
 
     # Handle explicit approval commands outside the Kubernetes agent.
     approval_match = re.fullmatch(
@@ -655,7 +786,6 @@ async def get_cluster_logs(
             detail="Failed to retrieve pod logs from the Kubernetes MCP server.",
         )
 
-
 # ============================================================
 # Read-only Kubernetes Recommendations
 # ============================================================
@@ -754,3 +884,4 @@ async def get_recommendations(
             status_code=502,
             detail="Unable to collect Kubernetes data for recommendations.",
         )
+
