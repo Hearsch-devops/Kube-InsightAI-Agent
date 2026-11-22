@@ -1024,6 +1024,31 @@
             </section>
         </section>
 
+        <!-- Remediation Approvals Page -->
+        <section id="remediationPage" class="page-view hidden">
+            <div class="panel">
+                <div class="panel-header">
+                    <div>
+                        <h2>Remediation Approvals</h2>
+                        <p>Review, approve, reject, and explicitly execute Kubernetes remediation proposals.</p>
+                    </div>
+                    <button
+                        type="button"
+                        class="primary-button"
+                        id="refreshRemediations"
+                    >
+                        ↻ Refresh
+                    </button>
+                </div>
+
+                <p id="remediationStatus" role="status">
+                    Remediation proposals will appear here.
+                </p>
+
+                <div id="remediationList"></div>
+            </div>
+        </section>
+
         </section>
     </main>
 </div>
