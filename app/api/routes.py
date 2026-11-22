@@ -130,21 +130,28 @@ async def chat(
                 user_token,
             )
 
-            execution_status = execution_result.get("execution_status")
-            message = execution_result.get("message")
+            execution_status = execution_result.get("status", "unknown")
 
-            if execution_status:
-                response_message = (
-                    f"Remediation proposal {proposal_id} execution status: "
-                    f"{execution_status}."
+            response_message = (
+                f"Remediation proposal {proposal_id} execution "
+                f"status: {execution_status}."
+            )
+
+            if "deleted_count" in execution_result:
+                response_message += (
+                    f"\nDeleted pods: {execution_result['deleted_count']}."
                 )
-                if message:
-                    response_message += f"\n{message}"
-            else:
-                response_message = (
-                    f"Execution request for remediation proposal {proposal_id} "
-                    "was accepted by the Executor. Check the proposal status "
-                    "for the final result."
+
+            if execution_result.get("deleted_pods"):
+                response_message += (
+                    "\nDeleted pod names: "
+                    + ", ".join(execution_result["deleted_pods"])
+                )
+
+            if execution_result.get("deleted_deployment"):
+                response_message += (
+                    "\nDeleted deployment: "
+                    f"{execution_result['deleted_deployment']}."
                 )
 
             return ChatResponse(
