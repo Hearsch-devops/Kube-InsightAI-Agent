@@ -141,6 +141,35 @@ class AuditEvent(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
+class UserNotification(Base):
+    __tablename__ = "user_notifications"
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, index=True
+    )
+    username: Mapped[str] = mapped_column(
+        String(255), nullable=False, index=True
+    )
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("remediation_proposals.id"),
+        nullable=False,
+        index=True,
+    )
+    event_type: Mapped[str] = mapped_column(
+        String(50), nullable=False
+    )
+    message: Mapped[str] = mapped_column(
+        Text, nullable=False
+    )
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
 class InvestigationHistory(Base):
     __tablename__ = "investigation_history"
 

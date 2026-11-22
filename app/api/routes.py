@@ -1,12 +1,3 @@
-import re
-
-from app.database import (
-    SessionLocal,
-    RemediationProposal,
-    AuditEvent,
-    InvestigationHistory,
-    User,
-)
 import json
 import logging
 import os
@@ -23,6 +14,7 @@ from app.database import (
     AuditEvent,
     InvestigationHistory,
     User,
+    UserNotification,
 )
 from app.mcp_client import (
     call_mcp_tool,
@@ -36,11 +28,6 @@ from app.monitoring.agent_metrics import (
 )
 
 logger = logging.getLogger(__name__)
-
-router = APIRouter()
-
-logger = logging.getLogger(__name__)
-
 router = APIRouter()
 
 
@@ -349,6 +336,8 @@ async def chat(
                 AGENT_RUNS.labels(status="error").inc()
                 AGENT_ERRORS.labels(error_type="exception").inc()
                 raise
+        
+        proposal_notification = None
 
         proposal = result.get("remediation_proposal")
 
@@ -361,6 +350,10 @@ async def chat(
                 )
             )
 
+            proposal_notification = result[
+                "remediation_proposal"
+            ].get("notification_message")
+
         answer = result.get("answer")
 
         if not answer:
@@ -370,6 +363,9 @@ async def chat(
                 answer = str(messages[-1].content)
             else:
                 answer = "The agent could not generate a response."
+
+        if proposal_notification:
+            answer = f"{answer}\n\n{proposal_notification}"
 
         chat_response = ChatResponse(
             response=answer,
@@ -589,9 +585,33 @@ def persist_remediation_proposal(
             )
 
             db.add(audit_event)
+
+            notification_message = (
+                f"Remediation proposal #{record.id} created successfully.\n"
+                f"Action: {action}.\n"
+                f"Resource: {resource_kind} {resource_name} "
+                f"in namespace {namespace}.\n"
+                "Status: proposed. Waiting for approval.\n"
+                "An authorized Approver or Admin must approve this proposal.\n"
+                f"Type 'approve {record.id}' to approve it.\n"
+                f"After approval, type 'execute {record.id}' to review the operation, "
+                f"then 'confirm execute {record.id}' to authorize execution.\n"
+                "No Kubernetes operation has started."
+            )
+
+            notification = UserNotification(
+                username=requested_by,
+                proposal_id=record.id,
+                event_type="proposal_created",
+                message=notification_message,
+            )
+
+            db.add(notification)
             db.commit()
 
             proposal_record["id"] = record.id
+            proposal_record["notification_message"] = notification_message
+
             return proposal_record
 
         except Exception:

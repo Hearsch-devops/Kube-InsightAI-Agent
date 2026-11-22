@@ -4,6 +4,7 @@ import os
 import httpx
 
 from typing import Literal
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -22,12 +23,14 @@ from app.database import (
     AuditEvent,
     RemediationProposal,
     User,
+    UserNotification,
 )
 
 router = APIRouter(prefix="/remediation", tags=["Remediation"])
 
 Decision = Literal["approve", "reject"]
 
+logger = logging.getLogger(__name__)
 
 class DecisionRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=2000)
@@ -263,6 +266,49 @@ def decide_proposal(
             )
         )
 
+        # Notify the original requester about the decision.
+        if proposal.requested_by:
+            resource_kind = proposal.resource_kind or "Deployment"
+            resource_name = (
+                proposal.resource_name
+                or proposal.deployment
+                or ""
+            )
+
+            if decision == "approve":
+                notification_message = (
+                    f"Remediation proposal #{proposal_id} "
+                    f"has been approved by {current_user.username}.\n"
+                    f"Action: {proposal.action}.\n"
+                    f"Resource: {resource_kind} {resource_name} "
+                    f"in namespace {proposal.namespace}.\n"
+                    "Execution has NOT started.\n"
+                    f"To review execution, type 'execute {proposal_id}'. "
+                    f"To authorize it, type 'confirm execute {proposal_id}'."
+                )
+            else:
+                notification_message = (
+                    f"Remediation proposal #{proposal_id} "
+                    f"has been rejected by {current_user.username}.\n"
+                    f"Resource: {resource_kind} {resource_name} "
+                    f"in namespace {proposal.namespace}.\n"
+                    "Execution is not permitted."
+                )
+
+                if payload.comment:
+                    notification_message += (
+                        f"\nReason: {payload.comment}"
+                    )
+
+            db.add(
+                UserNotification(
+                    username=proposal.requested_by,
+                    proposal_id=proposal_id,
+                    event_type=event_type,
+                    message=notification_message,
+                )
+            )
+
         db.commit()
 
         # Refresh so the response reflects the committed state.
@@ -339,6 +385,33 @@ def execute_proposal(
             detail="This action is not supported by the Executor.",
         )
 
+    def notify_requester(
+        event_type: str,
+        message: str,
+    ) -> None:
+        """Save a notification without disrupting Executor results."""
+
+        if not proposal.requested_by:
+            return
+
+        try:
+            db.add(
+                UserNotification(
+                    username=proposal.requested_by,
+                    proposal_id=proposal_id,
+                    event_type=event_type,
+                    message=message,
+                )
+            )
+            db.commit()
+
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Failed to save notification for proposal %s",
+                proposal_id,
+            )
+
     executor_url = os.getenv("EXECUTOR_URL", "").rstrip("/")
     executor_token = os.getenv("EXECUTOR_TOKEN", "")
 
@@ -378,20 +451,108 @@ def execute_proposal(
             except ValueError:
                 detail = "Executor rejected the request."
 
+            notify_requester(
+                "execution_failed",
+                (
+                    f"Execution of remediation proposal #{proposal_id} "
+                    f"failed.\n"
+                    f"Action: {proposal.action}.\n"
+                    f"Resource: {proposal.resource_kind} "
+                    f"{proposal.resource_name}.\n"
+                    f"Namespace: {proposal.namespace}.\n"
+                    f"Reason: {detail}"
+                ),
+            )
+
             raise HTTPException(
                 status_code=response.status_code,
                 detail=detail,
             )
 
-        return response.json()
+        execution_result = response.json()
+
+        execution_status = execution_result.get(
+            "status",
+            "unknown",
+        )
+
+        if execution_status == "succeeded":
+            result_details = []
+
+            if "deleted_count" in execution_result:
+                result_details.append(
+                    f"Deleted pods: {execution_result['deleted_count']}."
+                )
+
+            if execution_result.get("deleted_pods"):
+                result_details.append(
+                    "Deleted pod names: "
+                    + ", ".join(execution_result["deleted_pods"])
+                )
+
+            if execution_result.get("deleted_deployment"):
+                result_details.append(
+                    "Deleted deployment: "
+                    f"{execution_result['deleted_deployment']}."
+                )
+
+            notification_message = (
+                f"Remediation proposal #{proposal_id} "
+                f"was executed successfully.\n"
+                f"Action: {proposal.action}.\n"
+                f"Resource: {proposal.resource_kind} "
+                f"{proposal.resource_name}.\n"
+                f"Namespace: {proposal.namespace}."
+            )
+
+            if result_details:
+                notification_message += (
+                    "\n" + "\n".join(result_details)
+                )
+
+            notify_requester(
+                "execution_succeeded",
+                notification_message,
+            )
+
+        else:
+            notify_requester(
+                "execution_failed",
+                (
+                    f"Execution of remediation proposal #{proposal_id} "
+                    f"finished with status: {execution_status}.\n"
+                    f"Action: {proposal.action}.\n"
+                    f"Resource: {proposal.resource_kind} "
+                    f"{proposal.resource_name}.\n"
+                    f"Namespace: {proposal.namespace}."
+                ),
+            )
+
+        return execution_result
 
     except httpx.RequestError as exc:
+        notify_requester(
+            "execution_failed",
+            (
+                f"Execution of remediation proposal #{proposal_id} "
+                "failed because the Executor service is unavailable."
+            ),
+        )
+
         raise HTTPException(
             status_code=503,
             detail="Executor service is unavailable.",
         ) from exc
 
     except ValueError as exc:
+        notify_requester(
+            "execution_failed",
+            (
+                f"Execution of remediation proposal #{proposal_id} "
+                "failed because the Executor returned an invalid response."
+            ),
+        )
+
         raise HTTPException(
             status_code=502,
             detail="Executor returned an invalid response.",
