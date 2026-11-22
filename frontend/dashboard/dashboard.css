@@ -2494,3 +2494,281 @@ button:disabled { cursor: not-allowed; opacity: .5; }
     cursor: not-allowed;
     transform: none;
 }
+
+
+/* ==========================================
+   Remediation Approvals
+   ========================================== */
+
+#remediationPage {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 30px;
+}
+
+#remediationPage > .panel {
+    min-width: 0;
+    padding: 24px;
+    border: 1px solid var(--border, #202b49);
+    border-radius: 14px;
+    background: linear-gradient(145deg, #10162b, #0c1225);
+    box-sizing: border-box;
+}
+
+#remediationPage .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+#remediationPage .panel-header h2 {
+    margin: 0 0 6px;
+    font-size: 21px;
+    line-height: 1.4;
+}
+
+#remediationPage .panel-header p {
+    margin: 0;
+    color: var(--muted, #a7b2cc);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+#remediationPage #refreshRemediations {
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 10px 18px;
+    border-radius: 9px;
+}
+
+#remediationPage #remediationStatus {
+    margin: 12px 0 16px;
+    color: var(--muted, #a7b2cc);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+#remediationPage #remediationList {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+@media (max-width: 700px) {
+    #remediationPage > .panel {
+        padding: 16px;
+    }
+
+    #remediationPage .panel-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #remediationPage #refreshRemediations {
+        width: 100%;
+    }
+}
+
+
+/* ==========================================
+   Remediation Approvals
+   ========================================== */
+
+#remediationPage {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 30px;
+}
+
+#remediationPage > .panel {
+    min-width: 0;
+    padding: 24px;
+    border: 1px solid var(--border, #202b49);
+    border-radius: 14px;
+    background: linear-gradient(145deg, #10162b, #0c1225);
+    box-sizing: border-box;
+}
+
+#remediationPage .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+#remediationPage .panel-header h2 {
+    margin: 0 0 6px;
+    font-size: 21px;
+    line-height: 1.4;
+}
+
+#remediationPage .panel-header p {
+    margin: 0;
+    color: var(--muted, #a7b2cc);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+#remediationPage #refreshRemediations {
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 10px 18px;
+    border-radius: 9px;
+}
+
+#remediationPage #remediationStatus {
+    margin: 12px 0 16px;
+    color: var(--muted, #a7b2cc);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+/* Proposal list */
+
+#remediationPage #remediationList {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+/* Individual proposal cards */
+
+#remediationPage .remediation-card {
+    min-width: 0;
+    margin: 0;
+    padding: 22px 24px;
+    border: 1px solid #293654;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #10182d, #0c1326);
+    box-sizing: border-box;
+    transition:
+        border-color 0.2s ease,
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+#remediationPage .remediation-card:hover {
+    border-color: #6650a8;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    transform: translateY(-2px);
+}
+
+#remediationPage .remediation-card h3 {
+    margin: 0 0 14px;
+    color: #f1f5ff;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+#remediationPage .remediation-card p {
+    margin: 7px 0;
+    color: #b9c5df;
+    font-size: 13px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+#remediationPage .remediation-card p:last-of-type {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(148, 163, 184, 0.15);
+    color: #d5c7ff;
+    font-weight: 600;
+}
+
+/* Proposal action buttons */
+
+#remediationPage .remediation-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+#remediationPage .remediation-actions button {
+    min-width: 100px;
+    min-height: 39px;
+    padding: 9px 18px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        background 0.2s ease,
+        border-color 0.2s ease,
+        transform 0.2s ease;
+}
+
+#remediationPage .remediation-actions button:first-child {
+    color: #fff;
+    background: #8545e8;
+    border-color: #8545e8;
+}
+
+#remediationPage .remediation-actions button:first-child:hover {
+    background: #7135d0;
+    border-color: #a78bfa;
+}
+
+#remediationPage .remediation-actions button:nth-child(2) {
+    color: #fecaca;
+    background: rgba(220, 38, 38, 0.12);
+    border-color: rgba(248, 113, 113, 0.4);
+}
+
+#remediationPage .remediation-actions button:nth-child(2):hover {
+    color: #fff;
+    background: #b91c1c;
+    border-color: #ef4444;
+}
+
+#remediationPage .remediation-actions button:active {
+    transform: translateY(1px);
+}
+
+#remediationPage .remediation-actions button:focus-visible {
+    outline: 2px solid #c4b5fd;
+    outline-offset: 3px;
+}
+
+/* Responsive layout */
+
+@media (max-width: 700px) {
+    #remediationPage > .panel {
+        padding: 16px;
+    }
+
+    #remediationPage .panel-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #remediationPage #refreshRemediations {
+        width: 100%;
+    }
+
+    #remediationPage .remediation-card {
+        padding: 17px;
+    }
+
+    #remediationPage .remediation-actions {
+        align-items: stretch;
+    }
+
+    #remediationPage .remediation-actions button {
+        flex: 1;
+    }
+}
