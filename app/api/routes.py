@@ -130,12 +130,25 @@ async def chat(
                 user_token,
             )
 
+            execution_status = execution_result.get("execution_status")
+            message = execution_result.get("message")
+
+            if execution_status:
+                response_message = (
+                    f"Remediation proposal {proposal_id} execution status: "
+                    f"{execution_status}."
+                )
+                if message:
+                    response_message += f"\n{message}"
+            else:
+                response_message = (
+                    f"Execution request for remediation proposal {proposal_id} "
+                    "was accepted by the Executor. Check the proposal status "
+                    "for the final result."
+                )
+
             return ChatResponse(
-                response=(
-                    f"Execution request for remediation proposal "
-                    f"{proposal_id} was accepted by the Executor. "
-                    "Check the proposal execution status for the final result."
-                ),
+                response=response_message,
                 route="execution",
             )
 
