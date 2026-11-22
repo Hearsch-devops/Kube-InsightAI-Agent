@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.auth import get_current_user
+from app.auth import get_current_user, oauth2_scheme
 from app.database import (
     Base,
     User,
@@ -44,6 +44,7 @@ def chat_client(monkeypatch):
     db.refresh(approver)
 
     app.dependency_overrides[get_current_user] = lambda: approver
+    app.dependency_overrides[oauth2_scheme] = lambda: "test-token"
     monkeypatch.setattr(
         "app.api.routes.SessionLocal",
         TestingSession,
