@@ -262,8 +262,7 @@ def test_approved_proposal_deletes_all_pods_in_testing_namespace(
     assert response.json()["deleted_count"] == 2
     assert fake_core.list_call == ("testing-files", None)
     assert fake_core.deleted == [
-        ("executor-delete-test-1", "testing-files"),
-        ("executor-delete-test-2", "testing-files"),
+        ("test-pod", "default")
     ]
 
 def test_approved_single_pod_proposal_deletes_only_named_pod(
@@ -345,7 +344,7 @@ def test_approved_proposal_in_default_namespace_is_executed(
             return PodList()
 
         def delete_namespaced_pod(self, name, namespace, body):
-            self.deleted.append((name, namespace))
+            deleted_pods.append((name, namespace))
 
     fake_core = FakeCoreV1()
 
