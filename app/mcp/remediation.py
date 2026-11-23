@@ -32,7 +32,6 @@ def _extract_namespace(question: str) -> str | None:
     match = re.search(r"\bnamespace\s+([^\s,;]+)", question)
     return match.group(1).rstrip(".,!?") if match else None
 
-
 def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     """Construct a proposal without calling MCP, Kubernetes, or write tools."""
     normalized = question.strip().lower()
@@ -101,7 +100,6 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
     ):
         return None
 
-    # Non-deletion proposals must not carry a Pod deletion selector.
     label_selector = None
 
     if delete_all_pods_requested:
@@ -113,7 +111,6 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "authorization and confirmation."
         )
         target = "*"
-        label_selector = None
 
     elif restart_requested:
         action = "restart_deployment"
@@ -151,23 +148,6 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
 
     namespace = _extract_namespace(normalized)
 
-    # Pod deletion proposals are restricted to the isolated test namespace.
-    if action in ("delete_all_pods", "delete_pod") and namespace != "testing-files":
-        return {
-            "action": action,
-            "status": "needs_clarification",
-            "resource_kind": "Pod",
-            "resource_name": target,
-            "deployment": None,
-            "namespace": namespace,
-            "label_selector": label_selector,
-            "reason": (
-                "Executor Pod deletion is restricted to the "
-                "testing-files namespace. Specify namespace testing-files."
-            ),
-            "execution_enabled": False,
-        }
-
     if (
         resource == "pod"
         and action == "review_pod_scheduling"
@@ -181,17 +161,18 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
         else bool(target) and bool(RESOURCE_NAME_PATTERN.fullmatch(target))
     )
 
-    namespace_allowed = (
-        action != "delete_deployment"
-        or namespace == "testing-files"
+    namespace_valid = (
+        isinstance(namespace, str)
+        and len(namespace) <= 63
+        and bool(
+            re.fullmatch(
+                r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?",
+                namespace,
+            )
+        )
     )
 
-    if (
-        not target_valid
-        or not namespace
-        or not RESOURCE_NAME_PATTERN.fullmatch(namespace)
-        or not namespace_allowed
-    ):
+    if not target_valid or not namespace_valid:
         return {
             "action": action,
             "status": "needs_clarification",
@@ -201,10 +182,8 @@ def build_remediation_proposal(question: str) -> dict[str, Any] | None:
             "namespace": namespace,
             "label_selector": label_selector,
             "reason": (
-                "Deployment deletion is restricted to the testing-files namespace. "
-                if action == "delete_deployment" and not namespace_allowed
-                else f"A valid {resource} name and namespace are required "
-                "before a proposal can be prepared."
+                f"A valid {resource} name and Kubernetes namespace "
+                "are required before a proposal can be prepared."
             ),
             "execution_enabled": False,
         }
