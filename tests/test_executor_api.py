@@ -344,7 +344,7 @@ def test_approved_proposal_in_default_namespace_is_executed(
             return PodList()
 
         def delete_namespaced_pod(self, name, namespace, body):
-            deleted_pods.append((name, namespace))
+            self.deleted.append((name, namespace))
 
     fake_core = FakeCoreV1()
 
