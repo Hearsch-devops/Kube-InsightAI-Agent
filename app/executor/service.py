@@ -67,11 +67,6 @@ def load_approved_pod_deletion_proposal(
             "Invalid namespace stored in proposal."
         )
 
-    if proposal.namespace != "testing-files":
-        raise ExecutionValidationError(
-            "Pod deletion is restricted to the testing-files namespace."
-        )
-
     if proposal.execution_enabled is not False:
         raise ExecutionValidationError(
             "Proposal execution state is invalid."
@@ -140,11 +135,6 @@ def load_approved_deployment_deletion_proposal(
             "Invalid namespace stored in proposal."
         )
 
-    if proposal.namespace != "testing-files":
-        raise ExecutionValidationError(
-            "Deployment deletion is restricted to the testing-files namespace."
-        )
-
     if proposal.execution_enabled is not False:
         raise ExecutionValidationError(
             "Proposal execution state is invalid."
@@ -206,11 +196,6 @@ def load_approved_single_pod_deletion_proposal(
     ):
         raise ExecutionValidationError(
             "Invalid namespace stored in proposal."
-        )
-
-    if proposal.namespace != "testing-files":
-        raise ExecutionValidationError(
-            "Pod deletion is restricted to the testing-files namespace."
         )
 
     if proposal.execution_enabled is not False:
