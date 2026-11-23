@@ -426,6 +426,7 @@ async def chat(
 # helper to persist proposals
 # ============================================================
 
+
 def persist_remediation_proposal(
     proposal: dict,
     requested_by: str,
@@ -454,8 +455,6 @@ def persist_remediation_proposal(
     resource_name = proposal.get("resource_name")
     label_selector = proposal.get("label_selector")
 
-    supported_test_selector = "purpose=executor-deletion-test"
-
     # Backward compatibility with existing Deployment proposals.
     deployment = proposal.get("deployment")
 
@@ -468,19 +467,8 @@ def persist_remediation_proposal(
                 "Label selectors are not supported for Deployment proposals."
             )
 
-        if action == "delete_deployment" and namespace != "testing-files":
-            raise ValueError(
-                "Deployment deletion proposals are restricted "
-                "to the testing-files namespace."
-            )
-
     elif action == "delete_all_pods":
         deployment = ""
-
-        if namespace != "testing-files":
-            raise ValueError(
-                "Pod deletion proposals are restricted to the testing-files namespace."
-            )
 
         if resource_name != "*":
             raise ValueError(
@@ -494,12 +482,6 @@ def persist_remediation_proposal(
 
     elif action == "delete_pod":
         deployment = ""
-
-        if namespace != "testing-files":
-            raise ValueError(
-                "Single-Pod deletion proposals are restricted "
-                "to the testing-files namespace."
-            )
 
         if resource_name == "*" or label_selector is not None:
             raise ValueError(
@@ -519,6 +501,7 @@ def persist_remediation_proposal(
     if (
         resource_kind != expected_kind
         or not isinstance(namespace, str)
+        or len(namespace) > 63
         or not re.fullmatch(
             r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?",
             namespace,
@@ -527,9 +510,12 @@ def persist_remediation_proposal(
         or not resource_name
         or (
             action != "delete_all_pods"
-            and not re.fullmatch(
-                r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?",
-                resource_name,
+            and (
+                len(resource_name) > 253
+                or not re.fullmatch(
+                    r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?",
+                    resource_name,
+                )
             )
         )
     ):
