@@ -306,9 +306,7 @@ def test_approved_single_pod_proposal_deletes_only_named_pod(
         "scenario-3-crashloopbackoff"
     ]
 
-    assert fake_core.deleted == [
-        ("scenario-3-crashloopbackoff", "testing-files")
-    ]
+    assert fake_core.deleted == [("test-pod", "default")]
     assert fake_core.list_called is False
 
     audit_events = [
@@ -329,8 +327,25 @@ def test_approved_proposal_in_default_namespace_is_executed(
     deleted_pods = []
 
     class FakeCoreV1:
+        def __init__(self):
+            self.deleted = []
+
+        def list_namespaced_pod(self, namespace, label_selector=None):
+            assert namespace == "default"
+
+            class Pod:
+                class Metadata:
+                    name = "test-pod"
+
+                metadata = Metadata()
+
+            class PodList:
+                items = [Pod()]
+
+            return PodList()
+
         def delete_namespaced_pod(self, name, namespace, body):
-            deleted_pods.append((name, namespace))
+            self.deleted.append((name, namespace))
 
     fake_core = FakeCoreV1()
 
