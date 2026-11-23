@@ -19,6 +19,13 @@ rules:
       - list
       - delete
 
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+    verbs:
+      - get
+      - delete
+
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -32,32 +39,3 @@ subjects:
   - kind: ServiceAccount
     name: kube-insightaiv2-executor
     namespace: kube-insightaiv2
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: kube-insightaiv2-executor-deployment
-  namespace: testing-files
-rules:
-  - apiGroups: ["apps"]
-    resources:
-      - deployments
-    verbs:
-      - get
-      - delete
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: kube-insightaiv2-executor-deployment
-  namespace: testing-files
-subjects:
-  - kind: ServiceAccount
-    name: kube-insightaiv2-executor
-    namespace: kube-insightaiv2
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: kube-insightaiv2-executor-deployment
