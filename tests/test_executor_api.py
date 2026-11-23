@@ -260,7 +260,10 @@ def test_approved_proposal_deletes_all_pods_in_testing_namespace(
 
     assert response.status_code == 200
     assert response.json()["deleted_count"] == 2
-    assert fake_core.list_call == ("testing-files", None)
+    assert fake_core.deleted == [
+        ("executor-delete-test-1", "testing-files"),
+        ("executor-delete-test-2", "testing-files"),
+    ]
     assert fake_core.deleted == [
         ("test-pod", "default")
     ]
@@ -305,7 +308,9 @@ def test_approved_single_pod_proposal_deletes_only_named_pod(
         "scenario-3-crashloopbackoff"
     ]
 
-    assert fake_core.deleted == [("test-pod", "default")]
+    assert fake_core.deleted == [
+        ("scenario-3-crashloopbackoff", "testing-files")
+    ]
     assert fake_core.list_called is False
 
     audit_events = [
