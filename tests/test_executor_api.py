@@ -357,8 +357,8 @@ def test_approved_proposal_in_default_namespace_is_executed(
     response = request_execution(test_client)
 
     assert response.status_code == 200
-    assert deleted_pods == [
-        (db.proposal.resource_name, "default")
+    assert fake_core.deleted == [
+        ("test-pod", "default")
     ]
 
 def test_kubernetes_deletion_failure_is_audited(
