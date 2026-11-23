@@ -190,7 +190,6 @@ def test_valid_approved_single_pod_proposal():
         make_single_pod_proposal(resource_kind="Deployment"),
         make_single_pod_proposal(resource_name="*"),
         make_single_pod_proposal(resource_name="Invalid_Pod"),
-        make_single_pod_proposal(namespace="default"),
         make_single_pod_proposal(namespace="Invalid_Namespace"),
         make_single_pod_proposal(execution_enabled=True),
         make_single_pod_proposal(
@@ -206,6 +205,16 @@ def test_invalid_single_pod_proposals_are_rejected(proposal):
             db, proposal_id=1, confirmed=True
         )
 
+def test_single_pod_deletion_accepts_default_namespace():
+    proposal = make_single_pod_proposal(namespace="default")
+    db = FakeDB(proposal)
+
+    result = load_approved_single_pod_deletion_proposal(
+        db, proposal_id=1, confirmed=True
+    )
+
+    assert result is proposal
+    assert result.namespace == "default"
 
 def test_single_pod_deletion_requires_confirmation():
     db = FakeDB(make_single_pod_proposal())
