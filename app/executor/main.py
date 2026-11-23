@@ -183,6 +183,7 @@ def load_kubernetes_apps_client() -> client.AppsV1Api:
 
     return client.AppsV1Api()
 
+
 @app.post("/execute/pod-deletion")
 def execute_pod_deletion(
     request: PodDeletionRequest,
@@ -193,7 +194,7 @@ def execute_pod_deletion(
     ),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Execute an approved test-namespace Pod deletion proposal."""
+    """Execute an approved, explicitly confirmed Pod deletion proposal."""
 
     user = verify_authenticated_user(
         user_token=authenticated_user_token,
@@ -271,10 +272,11 @@ def execute_pod_deletion(
         },
     )
 
-    try:
+    # Initialize before any operation that can raise an exception.
+    deleted_pods: list[str] = []
 
+    try:
         core_v1 = load_kubernetes_client()
-        deleted_pods: list[str] = []
 
         if proposal.action == "delete_pod":
             pod_name = proposal.resource_name
@@ -289,7 +291,7 @@ def execute_pod_deletion(
 
         elif proposal.action == "delete_all_pods":
             pod_list = core_v1.list_namespaced_pod(
-                namespace="testing-files",
+                namespace=proposal.namespace,
                 label_selector=None,
             )
 
@@ -298,7 +300,7 @@ def execute_pod_deletion(
 
                 core_v1.delete_namespaced_pod(
                     name=pod_name,
-                    namespace="testing-files",
+                    namespace=proposal.namespace,
                     body=client.V1DeleteOptions(),
                 )
 

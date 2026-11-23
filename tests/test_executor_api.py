@@ -387,7 +387,7 @@ def test_approved_deployment_proposal_deletes_only_named_deployment(
     monkeypatch,
 ):
     test_client, db = client_and_db
-    db.proposal = make_deployment_proposal()
+    db.proposal = make_deployment_proposal(namespace="default")
 
     class FakeAppsV1Api:
         def __init__(self):
@@ -414,7 +414,7 @@ def test_approved_deployment_proposal_deletes_only_named_deployment(
         "executor-deployment-test"
     )
     assert fake_apps.deleted == [
-        ("executor-deployment-test", "testing-files")
+        ("executor-deployment-test", "default")
     ]
 
     audit_events = [
