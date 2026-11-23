@@ -319,30 +319,33 @@ def test_approved_single_pod_proposal_deletes_only_named_pod(
         "execution_succeeded",
     ]
 
-def test_approved_proposal_outside_test_namespace_is_rejected(
+def test_approved_proposal_in_default_namespace_is_executed(
     client_and_db,
     monkeypatch,
 ):
     test_client, db = client_and_db
     db.proposal = make_proposal(namespace="default")
-    kubernetes_called = False
 
-    def unexpected_kubernetes_call():
-        nonlocal kubernetes_called
-        kubernetes_called = True
-        raise AssertionError("Kubernetes must not be called for an invalid namespace.")
+    deleted_pods = []
+
+    class FakeCoreV1:
+        def delete_namespaced_pod(self, name, namespace, body):
+            deleted_pods.append((name, namespace))
+
+    fake_core = FakeCoreV1()
 
     monkeypatch.setattr(
         main,
         "load_kubernetes_client",
-        unexpected_kubernetes_call,
+        lambda: fake_core,
     )
 
     response = request_execution(test_client)
 
-    assert response.status_code == 400
-    assert "testing-files" in response.json()["detail"]
-    assert kubernetes_called is False
+    assert response.status_code == 200
+    assert deleted_pods == [
+        (db.proposal.resource_name, "default")
+    ]
 
 def test_kubernetes_deletion_failure_is_audited(
     client_and_db,
