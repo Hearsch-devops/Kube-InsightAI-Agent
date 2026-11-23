@@ -139,7 +139,6 @@ def test_valid_approved_deployment_deletion_proposal():
         make_deployment_deletion_proposal(
             deployment="another-deployment"
         ),
-        make_deployment_deletion_proposal(namespace="default"),
         make_deployment_deletion_proposal(
             namespace="Invalid_Namespace"
         ),
@@ -157,6 +156,16 @@ def test_invalid_deployment_deletion_proposals_are_rejected(proposal):
             db, proposal_id=1, confirmed=True
         )
 
+def test_deployment_deletion_accepts_default_namespace():
+    proposal = make_deployment_deletion_proposal(namespace="default")
+    db = FakeDB(proposal)
+
+    result = load_approved_deployment_deletion_proposal(
+        db, proposal_id=1, confirmed=True
+    )
+
+    assert result is proposal
+    assert result.namespace == "default"
 
 def test_deployment_deletion_requires_confirmation():
     db = FakeDB(make_deployment_deletion_proposal())
