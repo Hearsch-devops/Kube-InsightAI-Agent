@@ -1,18 +1,17 @@
 
 import os
+import re
 import time
 from threading import Lock
 from typing import Any
-import re
+
 import httpx
-
-from app.llm.auth import LLMAuth
-
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
+from app.llm.auth import LLMAuth
 from app.monitoring.llm_metrics import (
     LLM_REQUESTS,
     LLM_INPUT_TOKENS,
@@ -25,6 +24,9 @@ load_dotenv()
 
 BASE_URL = "https://llmfoundry.straive.com/gemini/v1beta/openai"
 MODEL = "models/gemini-2.5-flash"
+
+_http_clients: dict[tuple[str, str], httpx.Client | httpx.AsyncClient] = {}
+_http_clients_lock = Lock()
 
 
 class LLMMetricsCallback(BaseCallbackHandler):
@@ -61,10 +63,7 @@ class LLMMetricsCallback(BaseCallbackHandler):
         start_time = self._finish_request(run_id)
         model_name = self.model_name
 
-        LLM_REQUESTS.labels(
-            model=model_name,
-            status="success",
-        ).inc()
+        LLM_REQUESTS.labels(model=model_name, status="success").inc()
 
         if start_time is not None:
             LLM_REQUEST_DURATION.labels(
@@ -84,18 +83,11 @@ class LLMMetricsCallback(BaseCallbackHandler):
         output_tokens = token_usage.get("completion_tokens")
 
         if input_tokens is None or output_tokens is None:
-            LLM_TOKEN_USAGE_UNAVAILABLE.labels(
-                model=model_name,
-            ).inc()
+            LLM_TOKEN_USAGE_UNAVAILABLE.labels(model=model_name).inc()
             return
 
-        LLM_INPUT_TOKENS.labels(
-            model=model_name,
-        ).inc(input_tokens)
-
-        LLM_OUTPUT_TOKENS.labels(
-            model=model_name,
-        ).inc(output_tokens)
+        LLM_INPUT_TOKENS.labels(model=model_name).inc(input_tokens)
+        LLM_OUTPUT_TOKENS.labels(model=model_name).inc(output_tokens)
 
     def on_llm_error(
         self,
@@ -107,15 +99,87 @@ class LLMMetricsCallback(BaseCallbackHandler):
         start_time = self._finish_request(run_id)
         model_name = self.model_name
 
-        LLM_REQUESTS.labels(
-            model=model_name,
-            status="error",
-        ).inc()
+        LLM_REQUESTS.labels(model=model_name, status="error").inc()
 
         if start_time is not None:
             LLM_REQUEST_DURATION.labels(
                 model=model_name,
             ).observe(time.monotonic() - start_time)
+
+
+def _get_http_client(
+    header_name: str,
+    header_value: str,
+    asynchronous: bool = False,
+) -> httpx.Client | httpx.AsyncClient:
+    """Return a reusable HTTPX client for the configured authentication."""
+
+    key = (header_name, header_value, "async" if asynchronous else "sync")
+
+    with _http_clients_lock:
+        client = _http_clients.get(key)
+
+        if client is None:
+            auth = LLMAuth(header_name, header_value)
+
+            if asynchronous:
+                client = httpx.AsyncClient(
+                    auth=auth,
+                    trust_env=True,
+                )
+            else:
+                client = httpx.Client(
+                    auth=auth,
+                    trust_env=True,
+                )
+
+            _http_clients[key] = client
+
+        return client
+
+
+async def close_llm_http_clients() -> None:
+    """Close all shared LLM HTTP clients during application shutdown."""
+
+    with _http_clients_lock:
+        clients = list(_http_clients.values())
+        _http_clients.clear()
+
+    for client in clients:
+        if isinstance(client, httpx.AsyncClient):
+            await client.aclose()
+        else:
+            client.close()
+
+
+def _build_auth_headers(
+    auth_header: str,
+    api_token: str,
+) -> dict[str, str]:
+    """Build and validate the configured authentication header."""
+
+    auth_header = (auth_header or "Authorization: Bearer").strip()
+
+    if ":" in auth_header:
+        header_name, scheme = auth_header.split(":", 1)
+        header_name = header_name.strip()
+        scheme = scheme.strip()
+    else:
+        header_name = auth_header
+        scheme = ""
+
+    if not re.fullmatch(
+        r"[!#$%&'*+.^_`|~0-9A-Za-z-]+",
+        header_name,
+    ):
+        raise ValueError("Invalid authentication header name.")
+
+    if any(char in scheme or char in api_token for char in "\r\n"):
+        raise ValueError("Invalid authentication header value.")
+
+    header_value = f"{scheme} {api_token}" if scheme else api_token
+
+    return {header_name: header_value}
 
 
 def get_chat_model() -> ChatOpenAI:
@@ -147,13 +211,8 @@ def get_chat_model() -> ChatOpenAI:
             "Authorization: Bearer",
         )
 
-        auth_headers = _build_auth_headers(
-            auth_header,
-            api_token,
-        )
-
+        auth_headers = _build_auth_headers(auth_header, api_token)
         header_name, header_value = next(iter(auth_headers.items()))
-        auth = LLMAuth(header_name, header_value)
 
         metrics_callback = LLMMetricsCallback(model_name=model)
 
@@ -162,8 +221,15 @@ def get_chat_model() -> ChatOpenAI:
             "api_key": api_token,
             "temperature": temperature,
             "callbacks": [metrics_callback],
-            "http_client": httpx.Client(auth=auth),
-            "http_async_client": httpx.AsyncClient(auth=auth),
+            "http_client": _get_http_client(
+                header_name,
+                header_value,
+            ),
+            "http_async_client": _get_http_client(
+                header_name,
+                header_value,
+                asynchronous=True,
+            ),
         }
 
         if base_url:
@@ -171,7 +237,7 @@ def get_chat_model() -> ChatOpenAI:
 
         return ChatOpenAI(**model_kwargs)
 
-    # Backward-compatible fallback to existing Gemini/LLMFoundry setup.
+    # Backward-compatible Gemini/LLMFoundry fallback.
     token = os.getenv("LLMFOUNDRY_TOKEN")
     project = os.getenv("PROJECT_NAME")
 
@@ -194,28 +260,6 @@ def get_chat_model() -> ChatOpenAI:
         callbacks=[metrics_callback],
     )
 
-def _build_auth_headers(auth_header: str, api_token: str) -> dict[str, str]:
-    """Build the configured authentication header."""
-
-    auth_header = (auth_header or "Authorization: Bearer").strip()
-
-    if ":" in auth_header:
-        header_name, scheme = auth_header.split(":", 1)
-        header_name = header_name.strip()
-        scheme = scheme.strip()
-    else:
-        header_name = auth_header
-        scheme = ""
-
-    if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", header_name):
-        raise ValueError("Invalid authentication header name.")
-
-    if "\r" in scheme or "\n" in scheme:
-        raise ValueError("Invalid authentication header value.")
-
-    header_value = f"{scheme} {api_token}" if scheme else api_token
-
-    return {header_name: header_value}
 
 def get_llm_response(message: str) -> str:
     """Generate a text response using the active Master LLM."""

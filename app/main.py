@@ -1,5 +1,6 @@
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import Response
@@ -12,17 +13,28 @@ from app.database import init_db
 from app.api.auth_routes import router as auth_router
 from app.api.admin_routes import router as admin_router
 from app.api.remediation_routes import router as remediation_router
+from app.llm.llm import close_llm_http_clients
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Kube-InsightAI")
 
-
-@app.on_event("startup")
-async def initialize_database():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     init_db()
     logger.info("Database initialized successfully")
+
+    try:
+        yield
+    finally:
+        await close_llm_http_clients()
+        logger.info("LLM HTTP clients closed")
+
+
+app = FastAPI(
+    title="Kube-InsightAI",
+    lifespan=lifespan,
+)
 
 
 @app.get("/")
