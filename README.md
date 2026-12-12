@@ -1,16 +1,3 @@
-> **📝 Note — Previewing Mermaid Diagrams in VS Code**
->
-> To view the architecture diagrams and workflow charts in this README:
->
-> 1. Install the **Markdown Preview Mermaid Support** extension in VS Code.
-> 2. Open `README.md`.
-> 3. Press **`Ctrl + Shift + V`** to open the Markdown preview.
-> 4. The Mermaid diagrams will render visually in the preview.
->
-> Alternatively, use **`Ctrl + K`**, then **`V`** to open the preview to the side.
-
-------------------------------------------------------------------------
-
 # Kube-InsightAI-Agentv2.0
 
 **An AI-powered Kubernetes troubleshooting assistant that combines
@@ -20,12 +7,17 @@ investigation, and evidence-based root-cause analysis.**
 Kube-InsightAI helps users ask Kubernetes and DevOps questions through a
 web interface. The FastAPI backend routes requests into specialized
 workflows: Kubernetes documentation retrieval, live cluster queries
-through a Model Context Protocol (MCP) server, general responses, and
-remediation proposals.
+through a Model Context Protocol (MCP) server, general responses,
+investigation and remediation proposals.
 
-> **Safety boundary:** Remediation requests produce proposals only. The
-> documented remediation-proposal workflow does not execute Kubernetes
-> changes.
+> **Safety boundary:** Remediation requests produce proposals and
+> recommendations only. The documented remediation workflow does not
+> execute Kubernetes changes.
+
+> **Mermaid diagrams in VS Code:** Install the **Markdown Preview
+> Mermaid Support** extension, open `README.md`, and press
+> `Ctrl + Shift + V`. To preview beside the editor, press `Ctrl + K`,
+> then `V`.
 
 ------------------------------------------------------------------------
 
@@ -37,11 +29,12 @@ remediation proposals.
 -   [Request Workflow](#request-workflow)
 -   [Technology Stack](#technology-stack)
 -   [Repository Structure](#repository-structure)
--   [LLM Configuration](#llm-configuration)
+-   [Master LLM Configuration](#master-llm-configuration)
 -   [RAG and Knowledge Retrieval](#rag-and-knowledge-retrieval)
 -   [MCP and Live Kubernetes
     Investigation](#mcp-and-live-kubernetes-investigation)
--   [Observability and Monitoring](#observability-and-monitoring)
+-   [Observability, Grafana and
+    Monitoring](#observability-grafana-and-monitoring)
 -   [Remediation Safety](#remediation-safety)
 -   [Running Locally](#running-locally)
 -   [Kubernetes Deployment](#kubernetes-deployment)
@@ -98,14 +91,20 @@ appropriate response path.
     documentation-focused answers.
 -   **MCP integration** for retrieving live Kubernetes information
     through a dedicated server.
+-   **Dynamic Master LLM Configuration** supporting multiple providers
+    through LangChain's `ChatOpenAI` interface and OpenAI-compatible
+    APIs.
+-   **Admin LLM Configuration UI** for selecting providers, models, API
+    credentials, base URLs, authentication headers, and temperature.
+-   **Encrypted credential storage** using Fernet encryption before
+    persisting LLM configuration in the application database.
+-   **LLM connection testing** to validate provider configuration.
 -   **Prometheus-based observability** for LLM requests, agent runs,
     LangGraph nodes, RAG retrievals, and MCP tool executions.
 -   **Grafana Cloud dashboards** for visualizing application and
     retrieval/tool-level metrics.
 -   **Evidence-based RCA** that distinguishes confirmed evidence, likely
     causes, possible contributing factors, and uncertainty.
--   **LLM integration** through LangChain's `ChatOpenAI` interface,
-    configured for Gemini 2.5 Flash through LLMFoundry.
 -   **Remediation proposals** that clearly state that no Kubernetes
     operation was executed.
 -   **FastAPI backend** with separate main, authentication,
@@ -128,9 +127,10 @@ flowchart TB
     ROUTES[API Routers<br/>Main · Authentication · Admin · Remediation]
     GRAPH[LangGraph Workflow]
 
-    LLM[LangChain ChatOpenAI]
-    FOUNDRY[LLMFoundry OpenAI-Compatible Endpoint]
-    GEMINI[Gemini 2.5 Flash]
+    LLM[Dynamic Master LLM]
+    CONFIG[LLM Configuration Service]
+    DB[(Application Database)]
+    PROVIDER[Configured LLM Provider]
 
     RETRIEVER[LangChain Retriever]
     SOP[(Kubernetes SOP Knowledge Base)]
@@ -141,15 +141,15 @@ flowchart TB
     K8SAPI[Kubernetes API Server]
     RESOURCES[Pods · Logs · Events · Deployments · Services]
 
-    DB[(Application Database)]
-
     USER --> UI --> API
     API --> ROUTES
     ROUTES --> GRAPH
     API <--> DB
 
     GRAPH --> LLM
-    LLM --> FOUNDRY --> GEMINI
+    LLM --> CONFIG
+    CONFIG <--> DB
+    LLM --> PROVIDER
 
     GRAPH --> RETRIEVER
     SOP --> RETRIEVER
@@ -195,13 +195,11 @@ implementation. It is not a general-purpose classifier model. The
 graph's MCP branch proceeds to RCA when `investigation_intent` is true;
 ordinary MCP requests can end after the MCP workflow.
 
-------------------------------------------------------------------------
-
 ## Request Workflow
 
 1.  **Receive a request:** The user interacts with the web frontend,
     which sends requests to the FastAPI backend.
-2.  **Analyze the question:** The main graph invokes the configured chat
+2.  **Analyze the question:** The main graph invokes the active chat
     model to create a short analysis of the question.
 3.  **Route by intent:** The router selects the Kubernetes
     documentation, MCP, general-response, or remediation-proposal path.
@@ -232,7 +230,14 @@ verification steps.
 
   LLM integration                     LangChain `ChatOpenAI`
 
-  Configured model                    Gemini 2.5 Flash through LLMFoundry
+  LLM configuration                   Database-backed Master LLM
+                                      Configuration
+
+  Supported LLM providers             OpenAI, NVIDIA, DeepSeek, Hugging Face,
+                                      OpenRouter, Ollama/vLLM, LLMFoundry,
+                                      custom OpenAI-compatible APIs
+
+  Credential encryption               Fernet
 
   Retrieval                           LangChain retriever imported by the
                                       main graph
@@ -258,6 +263,8 @@ verification steps.
   CI/CD                               Jenkins pipeline (`Jenkinsfile`)
 
   Testing                             pytest and API/security test scripts
+
+  Monitoring                          Prometheus and Grafana Cloud
   ---------------------------------------------------------------------------
 
 ------------------------------------------------------------------------
@@ -283,7 +290,9 @@ Kube-InsightAI-Agentv2.0/
 │   │   ├── graph.py
 │   │   └── state.py
 │   ├── llm/
-│   │   └── llm.py
+│   │   ├── llm.py
+│   │   ├── crypto.py
+│   │   └── config_service.py
 │   ├── mcp/
 │   │   ├── remediation.py
 │   │   ├── client.py
@@ -301,6 +310,7 @@ Kube-InsightAI-Agentv2.0/
 │   ├── dashboard/
 │   │   ├── dashboard.html
 │   │   ├── dashboard.css
+│   │   ├── dashboard.js
 │   │   └── auth.js
 │   └── nginx.conf
 ├── kubernetes-manifests/
@@ -365,45 +375,156 @@ sites.
 
 ------------------------------------------------------------------------
 
-## LLM Configuration
+## Master LLM Configuration
 
-The active LLM helper in `app/llm/llm.py` uses LangChain's `ChatOpenAI`
-interface with an OpenAI-compatible LLMFoundry endpoint.
+Kube-InsightAI uses a dynamically configurable Master LLM to power its
+LangGraph workflows. The active model is created through LangChain's
+`ChatOpenAI` interface, allowing the application to communicate with
+OpenAI and compatible provider APIs.
 
-  Setting                 Current configuration
-  ----------------------- -------------------------------------------------------
-  LangChain class         `ChatOpenAI`
-  Configured model        `models/gemini-2.5-flash`
-  Endpoint                `https://llmfoundry.straive.com/gemini/v1beta/openai`
-  Temperature             `0`
-  Environment variables   `LLMFOUNDRY_TOKEN`, `PROJECT_NAME`
+The implementation is located in `app/llm/`.
 
-Create a local `.env` file using the example below, then fill in your
-own values:
+### Supported providers
 
-``` dotenv
-LLMFOUNDRY_TOKEN=your_token_here
-PROJECT_NAME=your_project_name
+The Master LLM Configuration interface supports the following provider
+choices:
+
+  Provider        Description
+  --------------- -----------------------------------------
+  OpenAI          OpenAI models and API
+  NVIDIA          NVIDIA-hosted model APIs
+  DeepSeek        DeepSeek models and API
+  Hugging Face    Hugging Face inference endpoints
+  OpenRouter      Models available through OpenRouter
+  Ollama / vLLM   Self-hosted OpenAI-compatible endpoints
+  LLMFoundry      LLMFoundry-hosted models
+  Custom          Other OpenAI-compatible APIs
+
+Provider availability and compatibility depend on the provider's API
+endpoint, model identifier, authentication requirements, and supported
+request format.
+
+### Configuration options
+
+Administrators can configure:
+
+-   **Provider:** LLM service provider.
+-   **Model Name:** Model identifier sent to the provider.
+-   **API Token:** Provider authentication credential.
+-   **API Base URL:** Provider API endpoint.
+-   **Authentication Header:** Authentication header format, such as
+    `Authorization: Bearer` or a provider-specific header.
+-   **Temperature:** Model response-generation temperature.
+
+When updating a configuration, the API token can be left blank to retain
+the previously saved credential, where supported by the configuration
+service.
+
+### Administration interface
+
+Navigate to **LLM Configuration** under the **SYSTEM** section of the
+dashboard.
+
+The page provides:
+
+1.  Master LLM Settings.
+2.  Provider and model selection.
+3.  API token and endpoint configuration.
+4.  Authentication header configuration.
+5.  Temperature adjustment.
+6.  Test Connection functionality.
+7.  Save Configuration functionality.
+8.  Active LLM Configuration summary, including provider, model, base
+    URL, temperature, and last-updated information.
+
+Access to the configuration API is restricted to administrators.
+
+### Backend implementation
+
+  -----------------------------------------------------------------------
+  Component                           Responsibility
+  ----------------------------------- -----------------------------------
+  `app/llm/llm.py`                    Creates and provides the configured
+                                      `ChatOpenAI` model; manages
+                                      reusable HTTP clients and LLM
+                                      metrics callbacks
+
+  `app/llm/crypto.py`                 Encrypts and decrypts stored
+                                      credentials using Fernet
+
+  `app/llm/config_service.py`         Reads and persists the active LLM
+                                      configuration
+
+  `LLMConfig` database model          Stores the active configuration and
+                                      encrypted credential data
+
+  `app/api/routes.py`                 Exposes LLM configuration and
+                                      connection-testing endpoints
+
+  FastAPI lifespan                    Initializes application resources
+                                      and closes reusable LLM HTTP
+                                      clients during shutdown
+  -----------------------------------------------------------------------
+
+### API endpoints
+
+  Method   Endpoint            Purpose
+  -------- ------------------- ----------------------------------------
+  `GET`    `/api/llm/config`   Retrieve the active LLM configuration
+  `PUT`    `/api/llm/config`   Create or update the LLM configuration
+  `POST`   `/api/llm/test`     Test the configured LLM connection
+
+These endpoints require administrator authorization. The API should not
+expose plaintext stored credentials when returning configuration
+details.
+
+### Credential security and encryption key
+
+API credentials are encrypted using Fernet before being persisted in the
+application database.
+
+The encryption key is supplied through the `LLM_ENCRYPTION_KEY`
+environment variable.
+
+Generate a Fernet key for a new environment with:
+
+``` bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Do not commit `.env` or real credentials to source control.
+Configure the generated key securely in the local environment or
+deployment Secret. Do not commit the key, API tokens, or other
+credentials to source control.
 
-The helper constructs the API key as `TOKEN:PROJECT`, as required by the
-current configuration. It raises an error when either environment
-variable is missing.
+**Important:** Back up the encryption key securely. Existing encrypted
+credentials cannot be decrypted without the corresponding key. Do not
+casually rotate or replace the key after credentials have been stored;
+plan a controlled credential re-encryption or reconfiguration procedure
+first.
 
-### Provider switching
+### LLM observability
 
-The repository includes:
+The LLM implementation includes request metrics for monitoring model
+activity, including request counts, token usage where available, and
+request duration. Token usage may not be reported by every provider or
+model.
+
+The configured Master LLM is used by the application's LangGraph
+workflows rather than requiring a provider to be hardcoded into the main
+graph.
+
+### Legacy provider-switching scripts
+
+The repository may contain scripts such as:
 
 -   `scripts/switch-to-llmfoundry.sh`
 -   `scripts/switch-to-gemini.sh`
 
-Review these scripts and the deployment configuration before relying on
-a provider switch. In the currently shared `app/llm/llm.py`, the base
-URL points to LLMFoundry; changing Kubernetes Secret values alone does
-not prove that the application switches to Google's direct Gemini
-endpoint.
+Treat these as legacy or environment-specific utilities. The
+dashboard-backed Master LLM Configuration is the primary provider
+configuration mechanism in the current implementation. Review a script
+before running it, and do not assume it updates the database-backed
+active configuration.
 
 ------------------------------------------------------------------------
 
@@ -421,7 +542,7 @@ flowchart LR
     DOCS[Retrieved SOP Documents]
     FORMAT[Format Document Context]
     PROMPT[Question + Analysis + Context]
-    LLM[Configured Chat Model]
+    LLM[Configured Master LLM]
     A[Markdown Answer]
 
     Q --> R --> DOCS --> FORMAT --> PROMPT --> LLM --> A
@@ -510,29 +631,50 @@ that information to resolve the requested pod or component.
 
 ------------------------------------------------------------------------
 
-
-------------------------------------------------------------------------
-
 ## Observability, Grafana and Monitoring
 
 Kube-InsightAI includes Prometheus instrumentation across the main
-AI-agent execution path. The metrics help make LLM usage, graph execution,
-knowledge retrieval, and live Kubernetes tool calls measurable.
+AI-agent execution path. The metrics help make LLM usage, graph
+execution, knowledge retrieval, and live Kubernetes tool calls
+measurable.
 
 The application exposes its Prometheus metrics through the `/metrics`
-endpoint. Prometheus can scrape the application metrics, and the collected
-data can be visualized in Grafana. The current monitoring setup also uses
-Grafana Cloud dashboards.
+endpoint. Prometheus can scrape the application metrics, and the
+collected data can be visualized in Grafana. The monitoring setup also
+uses Grafana Cloud dashboards.
 
 ### Observability coverage
 
-| Layer | What is measured | Example Prometheus metrics |
-|---|---|---|
-| LLM | Request counts by model and status, input/output token usage, token-usage-unavailable events, and request duration | `kube_insightai_llm_requests_total`, `kube_insightai_llm_input_tokens_total`, `kube_insightai_llm_output_tokens_total`, `kube_insightai_llm_request_duration_seconds` |
-| Agent | Agent run counts by status, run duration, and errors by error type | `kube_insightai_agent_runs_total`, `kube_insightai_agent_run_duration_seconds`, `kube_insightai_agent_errors_total` |
-| LangGraph | Execution counts, duration, and errors for individual graph nodes | `kube_insightai_agent_node_executions_total`, `kube_insightai_agent_node_duration_seconds`, `kube_insightai_agent_node_errors_total` |
-| RAG | Retrieval outcomes, retrieval duration, number of retrieved documents, and retrieval/processing errors | `kube_insightai_rag_retrievals_total`, `kube_insightai_rag_retrieval_duration_seconds`, `kube_insightai_rag_documents_retrieved`, `kube_insightai_rag_errors_total` |
-| MCP | Tool invocation counts by server/tool/status, invocation duration, and errors | `kube_insightai_mcp_tool_calls_total`, `kube_insightai_mcp_tool_duration_seconds`, `kube_insightai_mcp_tool_errors_total` |
+  ----------------------------------------------------------------------------------------------------
+  Layer                   What is measured          Example Prometheus metrics
+  ----------------------- ------------------------- --------------------------------------------------
+  LLM                     Request counts by model   `kube_insightai_llm_requests_total`,
+                          and status, input/output  `kube_insightai_llm_input_tokens_total`,
+                          token usage,              `kube_insightai_llm_output_tokens_total`,
+                          token-usage-unavailable   `kube_insightai_llm_request_duration_seconds`
+                          events, and request       
+                          duration                  
+
+  Agent                   Agent run counts by       `kube_insightai_agent_runs_total`,
+                          status, run duration, and `kube_insightai_agent_run_duration_seconds`,
+                          errors by error type      `kube_insightai_agent_errors_total`
+
+  LangGraph               Execution counts,         `kube_insightai_agent_node_executions_total`,
+                          duration, and errors for  `kube_insightai_agent_node_duration_seconds`,
+                          individual graph nodes    `kube_insightai_agent_node_errors_total`
+
+  RAG                     Retrieval outcomes,       `kube_insightai_rag_retrievals_total`,
+                          retrieval duration,       `kube_insightai_rag_retrieval_duration_seconds`,
+                          number of retrieved       `kube_insightai_rag_documents_retrieved`,
+                          documents, and            `kube_insightai_rag_errors_total`
+                          retrieval/processing      
+                          errors                    
+
+  MCP                     Tool invocation counts by `kube_insightai_mcp_tool_calls_total`,
+                          server/tool/status,       `kube_insightai_mcp_tool_duration_seconds`,
+                          invocation duration, and  `kube_insightai_mcp_tool_errors_total`
+                          errors                    
+  ----------------------------------------------------------------------------------------------------
 
 The LangGraph node metrics identify activity in the instrumented nodes,
 including `analyze`, `router`, `retrieve_context`, `kubernetes`, `mcp`,
@@ -545,7 +687,7 @@ than only the remote tool's internal processing time.
 
 ### Monitoring architecture
 
-```mermaid
+``` mermaid
 flowchart LR
     APP[Kube-InsightAI FastAPI Agent]
     METRICS["/metrics endpoint"]
@@ -558,6 +700,7 @@ flowchart LR
     PROM -->|Remote write| CLOUD
     CLOUD --> DASH
 ```
+
 ------------------------------------------------------------------------
 
 ## Remediation Safety
@@ -569,16 +712,20 @@ Kube-InsightAI currently has two distinct remediation-related behaviors:
     namespace, and reason. It explicitly states that no Kubernetes
     operation was executed.
 2.  **Evidence-based remediation request:** When the request explicitly
-    asks for a remediation based on live evidence, the router sends it
+    asks for remediation based on live evidence, the router sends it
     through MCP investigation and RCA so recommendations can be based on
     collected evidence.
 
-The RCA prompt directs the model to: - Avoid inventing resource state,
-events, logs, timestamps, or configuration. - Distinguish confirmed
-evidence from likely causes and possible contributing factors. - State a
-confidence level and explain uncertainty. - Prioritize targeted
-diagnostics and low-risk checks before disruptive changes. - Flag risky
-operations and provide manual verification steps.
+The RCA prompt directs the model to:
+
+-   Avoid inventing resource state, events, logs, timestamps, or
+    configuration.
+-   Distinguish confirmed evidence from likely causes and possible
+    contributing factors.
+-   State a confidence level and explain uncertainty.
+-   Prioritize targeted diagnostics and low-risk checks before
+    disruptive changes.
+-   Flag risky operations and provide manual verification steps.
 
 **No automatic remediation execution is established by the reviewed
 graph code.** Any future execution feature should include explicit
@@ -632,18 +779,29 @@ component.
 ### 4. Configure environment variables
 
 Create `.env` from `.env.example` if it contains the settings for your
-current environment. Ensure at least the required LLM variables are
-configured:
+current environment.
+
+The Master LLM credential encryption key must be available to the
+backend:
 
 ``` dotenv
-LLMFOUNDRY_TOKEN=your_token_here
-PROJECT_NAME=your_project_name
+LLM_ENCRYPTION_KEY=your_fernet_encryption_key
 ```
 
-Also configure any database, MCP endpoint, authentication, and
-application settings required by your local environment. Use the actual
-variable names expected by the code; do not assume this example lists
-every required setting.
+Generate a key with:
+
+``` bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Also configure the database, authentication, MCP endpoint, and other
+application settings required by your local environment. The LLM
+provider, model, token, base URL, authentication header, and temperature
+are configured through the administrator dashboard after the application
+is running.
+
+Do not commit `.env`, encryption keys, API tokens, or real credentials
+to source control.
 
 ### 5. Start the API
 
@@ -705,8 +863,8 @@ Before deploying:
 1.  Review image names and tags in the manifests.
 2.  Confirm the namespace and Service names match the application
     configuration.
-3.  Create or update Kubernetes Secrets for LLM credentials and other
-    sensitive configuration.
+3.  Create or update Kubernetes Secrets for database credentials,
+    `LLM_ENCRYPTION_KEY`, and other sensitive configuration.
 4.  Verify ServiceAccount bindings and RBAC permissions grant only the
     required access.
 5.  Confirm storage configuration matches your cluster's available
@@ -768,9 +926,11 @@ tests fail. Run tests before building and publishing deployment images.
 
 ## Security Notes
 
--   Keep `.env`, API tokens, passwords, and Kubernetes Secret values out
-    of Git.
+-   Keep `.env`, API tokens, passwords, encryption keys, and Kubernetes
+    Secret values out of Git.
 -   Use `.env.example` for placeholder values only.
+-   Protect `LLM_ENCRYPTION_KEY` and retain a secure backup. Losing the
+    key can make previously encrypted LLM credentials unusable.
 -   Restrict Kubernetes access through least-privilege RBAC and a
     dedicated ServiceAccount.
 -   Review the exact permissions granted to the agent and MCP server
@@ -789,21 +949,26 @@ tests fail. Run tests before building and publishing deployment images.
 
 ## Troubleshooting
 
-### LLM provider configuration error
+### LLM configuration or connection failure
 
-If the application reports that `LLMFOUNDRY_TOKEN` or `PROJECT_NAME` is
-not configured:
+1.  Confirm that the application database is reachable.
+2.  Verify that `LLM_ENCRYPTION_KEY` is configured in the backend
+    environment.
+3.  Confirm that the selected provider, model name, and API Base URL are
+    correct.
+4.  Verify that the provider API token is valid and has the required
+    permissions.
+5.  Use the dashboard's **Test Connection** function.
+6.  Inspect backend logs for provider, network, TLS, or authentication
+    errors.
 
-1.  Check that the variables exist in the environment loaded by the
-    running process.
-2.  Verify `.env` is located where `load_dotenv()` can find it, or
-    inject the variables through your deployment configuration.
-3.  Confirm the Kubernetes Secret keys match the environment variable
-    names expected by the application.
-4.  Restart or roll out the application after changing environment
-    variables or Secret references, as appropriate.
+If encrypted credentials cannot be decrypted, verify that the
+application is using the same Fernet encryption key that was used to
+encrypt them. Do not replace the key casually after credentials have
+been stored.
 
-Do not paste tokens into logs, issue trackers, or public repositories.
+Do not paste tokens or encryption keys into logs, issue trackers, or
+public repositories.
 
 ### MCP connection failure
 
@@ -842,4 +1007,10 @@ information, events, and logs.
 4.  Check that the MCP server's Kubernetes identity has permission to
     list or inspect the resource.
 
------------------------------- END -------------------------------------
+------------------------------------------------------------------------
+
+**Project:** Kube-InsightAI-Agent v2.0\
+**Documentation:** This README describes the documented application
+architecture and configuration. Verify implementation details against
+the current source code and deployment manifests before applying
+operational changes.
