@@ -88,6 +88,10 @@
             <a href="#" class="nav-item" data-page="settings">
                 <span>⚙</span> Settings
             </a>
+
+            <a href="#" class="nav-item" data-page="llm-config">
+                <span>✦</span> LLM Configuration
+            </a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -1047,6 +1051,129 @@
 
                 <div id="remediationList"></div>
             </div>
+        </section>
+
+        <!-- LLM CONFIGURATION PAGE -->
+        <section id="llmConfigPage" class="page-view hidden">
+
+            <div class="page-header">
+                <div>
+                    <h2>LLM Configuration</h2>
+                    <p>Manage the AI provider and language model used across Kube-InsightAI.</p>
+                </div>
+            </div>
+
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>Master LLM Settings</h3>
+                    <span id="llmConfigStatus" class="status-badge">Not configured</span>
+                </div>
+
+                <form id="llmConfigForm">
+
+                    <div class="form-group">
+                        <label for="llmProvider">LLM Provider</label>
+                        <select id="llmProvider" name="provider" required>
+                            <option value="">Select provider</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="nvidia">NVIDIA</option>
+                            <option value="deepseek">DeepSeek</option>
+                            <option value="huggingface">Hugging Face</option>
+                            <option value="openrouter">OpenRouter</option>
+                            <option value="ollama">Ollama / vLLM</option>
+                            <option value="llmfoundry">LLMFoundry</option>
+                            <option value="custom">Custom OpenAI-Compatible</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llmModel">Model Name</label>
+                        <input
+                            type="text"
+                            id="llmModel"
+                            name="model"
+                            placeholder="e.g. gpt-4o, models/gemini-2.5-flash"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llmApiToken">API Token</label>
+                        <input
+                            type="password"
+                            id="llmApiToken"
+                            name="api_token"
+                            placeholder="Enter API token (leave blank to retain saved token)"
+                            autocomplete="new-password"
+                        >
+                        <small>Credentials are encrypted before being stored.</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llmBaseUrl">API Base URL</label>
+                        <input
+                            type="url"
+                            id="llmBaseUrl"
+                            name="base_url"
+                            placeholder="https://api.example.com/v1"
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llmAuthHeader">Authentication Header</label>
+                        <input
+                            type="text"
+                            id="llmAuthHeader"
+                            name="auth_header"
+                            value="Authorization: Bearer"
+                            placeholder="Authorization: Bearer"
+                        >
+                        <small>Example: Authorization: Bearer or X-API-Key:</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llmTemperature">
+                            Temperature: <span id="llmTemperatureValue">0.1</span>
+                        </label>
+                        <input
+                            type="range"
+                            id="llmTemperature"
+                            name="temperature"
+                            min="0"
+                            max="2"
+                            step="0.1"
+                            value="0.1"
+                        >
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="button" id="testLlmConnectionBtn">
+                            Test Connection
+                        </button>
+
+                        <button type="submit" id="saveLlmConfigBtn">
+                            Save Configuration
+                        </button>
+                    </div>
+
+                    <div id="llmConfigMessage" role="status" aria-live="polite"></div>
+
+                </form>
+            </div>
+
+            <div class="settings-card">
+                <h3>Active LLM Configuration</h3>
+                <p>Current master model information.</p>
+
+                <div class="config-summary">
+                    <p><strong>Provider:</strong> <span id="activeLlmProvider">Not configured</span></p>
+                    <p><strong>Model:</strong> <span id="activeLlmModel">Not configured</span></p>
+                    <p><strong>Base URL:</strong> <span id="activeLlmBaseUrl">Not configured</span></p>
+                    <p><strong>Temperature:</strong> <span id="activeLlmTemperature">-</span></p>
+                    <p><strong>Last Updated:</strong> <span id="activeLlmUpdated">-</span></p>
+                </div>
+            </div>
+
         </section>
 
         </section>

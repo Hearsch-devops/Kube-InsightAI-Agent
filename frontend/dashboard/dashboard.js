@@ -139,6 +139,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     const secondaryTitle = document.getElementById("secondaryTitle");
     const clustersPage = document.getElementById("clustersPage");
     const settingsPage = document.getElementById("settingsPage");
+    const llmConfigPage = document.getElementById("llmConfigPage");
+    const llmConfigNavItem = document.querySelector(
+        '.nav-item[data-page="llm-config"]'
+    );
     const placeholderPage = document.getElementById("placeholderPage");
     const remediationPage = document.getElementById("remediationPage");
     const historyPage = document.getElementById("historyPage");
@@ -337,6 +341,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showQuery();
             } else if (page === "settings") {
                 showSettings();
+            } else if (page === "llm-config") {
+                showLLMConfig();
             } else {
                 showPlaceholder(
                     page.charAt(0).toUpperCase() + page.slice(1)
@@ -1270,6 +1276,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         recommendationsPage.classList.add("hidden");
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1280,6 +1287,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
     } 
     
     function showHistory() {
@@ -1297,6 +1305,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         secondaryTitle.textContent = "Investigation History";
         remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
 
         loadInvestigationHistory();
     }
@@ -1565,7 +1574,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
-
+        llmConfigPage.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
 
@@ -1596,6 +1605,271 @@ document.addEventListener("DOMContentLoaded", async () => {
             passwordUpdateStatus.textContent = "";
         }
     }
+
+
+    // ==========================================
+    // MASTER LLM CONFIGURATION
+    // ==========================================
+
+    function configureLLMConfigAccess() {
+        const user = window.KubeAuth.getUser();
+        const isAdmin = user?.role === "admin";
+
+        llmConfigNavItem?.classList.toggle("hidden", !isAdmin);
+
+        if (!isAdmin) {
+            llmConfigPage?.classList.add("hidden");
+        }
+
+        return isAdmin;
+    }
+
+    function showLLMConfig() {
+        if (!configureLLMConfigAccess()) {
+            showOverview();
+            return;
+        }
+
+        dashboardView.classList.add("hidden");
+        secondaryView.classList.remove("hidden");
+
+        clustersPage.classList.add("hidden");
+        logsPage.classList.add("hidden");
+        recommendationsPage.classList.add("hidden");
+        historyPage.classList.add("hidden");
+        placeholderPage.classList.add("hidden");
+        queryPage.classList.add("hidden");
+        settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+
+        llmConfigPage.classList.remove("hidden");
+        secondaryTitle.textContent = "LLM Configuration";
+
+        loadLLMConfig();
+    }
+
+    function setLLMConfigMessage(message, isError = false) {
+        const element = document.getElementById("llmConfigMessage");
+
+        if (!element) return;
+
+        element.textContent = message;
+        element.classList.toggle("error", isError);
+    }
+
+    function renderActiveLLMConfig(config) {
+        document.getElementById("activeLlmProvider").textContent =
+            config.provider || "Not configured";
+
+        document.getElementById("activeLlmModel").textContent =
+            config.model || "Not configured";
+
+        document.getElementById("activeLlmBaseUrl").textContent =
+            config.base_url || "Default provider endpoint";
+
+        document.getElementById("activeLlmTemperature").textContent =
+            config.temperature ?? "-";
+
+        document.getElementById("activeLlmUpdated").textContent =
+            config.updated_at
+                ? new Date(config.updated_at).toLocaleString()
+                : "-";
+
+        document.getElementById("llmConfigStatus").textContent =
+            config.configured === false
+                ? "Not configured"
+                : "Configuration saved";
+    }
+
+    async function loadLLMConfig() {
+        if (!configureLLMConfigAccess()) return;
+
+        setLLMConfigMessage("Loading LLM configuration...");
+
+        try {
+            const response = await window.KubeAuth.apiFetch(
+                "/api/llm/config"
+            );
+
+            const data = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || `Unable to load configuration (HTTP ${response.status}).`
+                );
+            }
+
+            const config = data.config || data;
+
+            document.getElementById("llmProvider").value =
+                config.provider || "";
+
+            document.getElementById("llmModel").value =
+                config.model || "";
+
+            // Never populate or display the saved API token.
+            document.getElementById("llmApiToken").value = "";
+
+            document.getElementById("llmBaseUrl").value =
+                config.base_url || "";
+
+            document.getElementById("llmAuthHeader").value =
+                config.auth_header || "Authorization: Bearer";
+
+            const temperature = Number(config.temperature ?? 0.1);
+
+            document.getElementById("llmTemperature").value =
+                temperature;
+
+            document.getElementById("llmTemperatureValue").textContent =
+                temperature.toFixed(1);
+
+            renderActiveLLMConfig(config);
+
+            setLLMConfigMessage(
+                config.configured === false
+                    ? "No active LLM configuration found."
+                    : "Configuration loaded successfully."
+            );
+
+        } catch (error) {
+            console.error("Failed to load LLM configuration:", error);
+            setLLMConfigMessage(error.message, true);
+        }
+    }
+
+    // Update temperature display.
+    document.getElementById("llmTemperature")
+        ?.addEventListener("input", event => {
+            document.getElementById("llmTemperatureValue").textContent =
+                Number(event.target.value).toFixed(1);
+        });
+
+    // Test the currently saved LLM connection.
+    document.getElementById("testLlmConnectionBtn")
+        ?.addEventListener("click", async () => {
+            if (!configureLLMConfigAccess()) return;
+
+            const button = document.getElementById("testLlmConnectionBtn");
+
+            button.disabled = true;
+            button.textContent = "Testing...";
+            setLLMConfigMessage("Testing the active LLM connection...");
+
+            try {
+                const response = await window.KubeAuth.apiFetch(
+                    "/api/llm/test",
+                    { method: "POST" }
+                );
+
+                const result = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.detail ||
+                        `Connection test failed (HTTP ${response.status}).`
+                    );
+                }
+
+                setLLMConfigMessage(
+                    result.message || "LLM connection successful."
+                );
+
+            } catch (error) {
+                console.error("LLM connection test failed:", error);
+                setLLMConfigMessage(error.message, true);
+
+            } finally {
+                button.disabled = false;
+                button.textContent = "Test Connection";
+            }
+        });
+
+    // Save Master LLM configuration.
+    document.getElementById("llmConfigForm")
+        ?.addEventListener("submit", async event => {
+            event.preventDefault();
+
+            if (!configureLLMConfigAccess()) return;
+
+            const saveButton = document.getElementById("saveLlmConfigBtn");
+
+            const payload = {
+                provider: document.getElementById("llmProvider").value,
+                model: document.getElementById("llmModel").value.trim(),
+                base_url: document.getElementById("llmBaseUrl").value.trim(),
+                auth_header: document.getElementById("llmAuthHeader").value.trim(),
+                temperature: Number(
+                    document.getElementById("llmTemperature").value
+                )
+            };
+
+            const apiToken =
+                document.getElementById("llmApiToken").value;
+
+            // Only send a token when the administrator enters a new one.
+            if (apiToken) {
+                payload.api_token = apiToken;
+            }
+
+            if (!payload.provider || !payload.model) {
+                setLLMConfigMessage(
+                    "Provider and model name are required.",
+                    true
+                );
+                return;
+            }
+
+            saveButton.disabled = true;
+            saveButton.textContent = "Saving...";
+            setLLMConfigMessage("Saving LLM configuration...");
+
+            try {
+                const response = await window.KubeAuth.apiFetch(
+                    "/api/llm/config",
+                    {
+                        method: "PUT",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(payload)
+                    }
+                );
+
+                const result = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.detail ||
+                        `Failed to save configuration (HTTP ${response.status}).`
+                    );
+                }
+
+                document.getElementById("llmApiToken").value = "";
+
+                const config = result.config || result;
+
+                renderActiveLLMConfig({
+                    ...payload,
+                    ...config
+                });
+
+                setLLMConfigMessage(
+                    result.message || "LLM configuration saved successfully."
+                );
+
+            } catch (error) {
+                console.error("Failed to save LLM configuration:", error);
+                setLLMConfigMessage(error.message, true);
+
+            } finally {
+                saveButton.disabled = false;
+                saveButton.textContent = "Save Configuration";
+            }
+        });
+
+    // Configure administrator-only navigation.
+    configureLLMConfigAccess();
 
     // Open the Add User form
     addUserButton.addEventListener("click", () => {
@@ -1855,6 +2129,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         recommendationsPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
 
         loadRecommendations();
     }
@@ -1897,6 +2172,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
 
         loadClustersPage();
     }
@@ -1909,6 +2185,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
     }
 
     function showPlaceholder(title) {
@@ -1917,6 +2194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         clustersPage.classList.add("hidden");
         placeholderPage.classList.remove("hidden");
         logsPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
 
         secondaryTitle.textContent = title;
@@ -2791,6 +3069,7 @@ async function showRemediations() {
     queryPage.classList.add("hidden");
     settingsPage.classList.add("hidden");
     historyPage.classList.add("hidden");
+    llmConfigPage.classList.add("hidden");
 
     remediationPage.classList.remove("hidden");
 
