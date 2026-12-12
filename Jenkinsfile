@@ -3,12 +3,12 @@ pipeline {
     agent any
 
     environment {
-        IMAGE_NAME     = "95337/kube-insightaiv2-agent"
-        FRONTEND_IMAGE = "95337/kube-insightaiv2-frontend"
-        MCP_IMAGE      = "95337/kube-insightaiv2-mcp-server"
-        EXECUTION_IMAGE= "95337/kube-insightaiv2-execution-image"
-        IMAGE_TAG      = "${BUILD_NUMBER}"
-        PROJECT_NAME   = "kube-insight-ai"
+        IMAGE_NAME      = "95337/kube-insightaiv2-agent"
+        FRONTEND_IMAGE  = "95337/kube-insightaiv2-frontend"
+        MCP_IMAGE       = "95337/kube-insightaiv2-mcp-server"
+        EXECUTION_IMAGE = "95337/kube-insightaiv2-execution-image"
+        IMAGE_TAG       = "${BUILD_NUMBER}"
+        PROJECT_NAME    = "kube-insight-ai"
     }
 
     stages {
@@ -36,7 +36,6 @@ pipeline {
             }
         }
 
-
         stage('Test') {
             steps {
                 echo 'Running tests...'
@@ -56,7 +55,6 @@ pipeline {
                 '''
             }
         }
-
 
         stage('Build RAG Knowledge Base') {
             steps {
@@ -211,66 +209,86 @@ pipeline {
             steps {
                 echo 'Deploying Kube-InsightAI V2 to Kubernetes...'
 
-                    // Replace image placeholders.
+                // Replace image placeholders and create namespace.
+                sh '''
+                    set -eu
+
+                    sed -i "s|BUILD_TAG|${IMAGE_TAG}|g" \
+                        kubernetes-manifests/agent.yaml \
+                        kubernetes-manifests/frontend.yaml \
+                        kubernetes-manifests/mcp.yaml \
+                        kubernetes-manifests/execution-service.yaml
+
+                    kubectl apply -f kubernetes-manifests/namespace.yaml
+                '''
+
+                // Create Executor authentication Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'executor_token',
+                        variable: 'EXECUTOR_TOKEN'
+                    )
+                ]) {
                     sh '''
+                        set +x
                         set -eu
 
-                        sed -i "s|BUILD_TAG|${IMAGE_TAG}|g" \
-                            kubernetes-manifests/agent.yaml \
-                            kubernetes-manifests/frontend.yaml \
-                            kubernetes-manifests/mcp.yaml \
-                            kubernetes-manifests/execution-service.yaml
-
-                        # Create namespace.
-                        kubectl apply -f kubernetes-manifests/namespace.yaml
-                    '''
-
-                    // Create Executor authentication Secret.
-                    withCredentials([
-                        string(
-                            credentialsId: 'executor_token',
-                            variable: 'EXECUTOR_TOKEN'
-                        )
-                    ]) {
-                        sh '''
-                            set -eu
-
+                        printf '%s' "$EXECUTOR_TOKEN" | \
                             kubectl create secret generic kube-insightaiv2-executor-auth \
                                 -n kube-insightaiv2 \
-                                --from-literal=EXECUTOR_TOKEN="$EXECUTOR_TOKEN" \
+                                --from-file=EXECUTOR_TOKEN=/dev/stdin \
                                 --dry-run=client -o yaml | kubectl apply -f -
-                        '''
-                    }
+                    '''
+                }
 
-                    // Deploy application resources.
+                // Create LLM encryption Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'LLM_ENCRYPTION_KEY',
+                        variable: 'LLM_ENCRYPTION_KEY'
+                    )
+                ]) {
                     sh '''
+                        set +x
                         set -eu
 
-                        # Apply ServiceAccount and RBAC permissions.
-                        kubectl apply -f kubernetes-manifests/kube-insightai-rbac.yaml
-
-                        # Deploy MCP.
-                        kubectl apply -f kubernetes-manifests/mcp.yaml
-
-                        # Deploy Executor.
-                        kubectl apply -f kubernetes-manifests/execution-service.yaml
-
-                        # Deploy Agent.
-                        kubectl apply -f kubernetes-manifests/agent.yaml
-
-                        # Deploy Frontend.
-                        kubectl apply -f kubernetes-manifests/frontend.yaml
-
-                        # Wait for rollouts.
-                        kubectl rollout status deployment/kube-insightaiv2-executor \
-                            -n kube-insightaiv2 --timeout=180s
-
-                        kubectl rollout status deployment/kube-insightaiv2-agent \
-                            -n kube-insightaiv2 --timeout=180s
-
-                        kubectl rollout status deployment/kube-insightaiv2-frontend \
-                            -n kube-insightaiv2 --timeout=180s
+                        printf '%s' "$LLM_ENCRYPTION_KEY" | \
+                            kubectl create secret generic kube-insightai-llm-encryption \
+                                -n kube-insightaiv2 \
+                                --from-file=LLM_ENCRYPTION_KEY=/dev/stdin \
+                                --dry-run=client -o yaml | kubectl apply -f -
                     '''
+                }
+
+                // Deploy application resources.
+                sh '''
+                    set -eu
+
+                    # Apply ServiceAccount and RBAC permissions.
+                    kubectl apply -f kubernetes-manifests/kube-insightai-rbac.yaml
+
+                    # Deploy MCP.
+                    kubectl apply -f kubernetes-manifests/mcp.yaml
+
+                    # Deploy Executor.
+                    kubectl apply -f kubernetes-manifests/execution-service.yaml
+
+                    # Deploy Agent.
+                    kubectl apply -f kubernetes-manifests/agent.yaml
+
+                    # Deploy Frontend.
+                    kubectl apply -f kubernetes-manifests/frontend.yaml
+
+                    # Wait for rollouts.
+                    kubectl rollout status deployment/kube-insightaiv2-executor \
+                        -n kube-insightaiv2 --timeout=180s
+
+                    kubectl rollout status deployment/kube-insightaiv2-agent \
+                        -n kube-insightaiv2 --timeout=180s
+
+                    kubectl rollout status deployment/kube-insightaiv2-frontend \
+                        -n kube-insightaiv2 --timeout=180s
+                '''
             }
         }
     }

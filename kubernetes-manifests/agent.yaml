@@ -44,12 +44,6 @@ spec:
                   name: kube-insightai-llm
                   key: PROJECT_NAME
 
-            - name: AUTH_SECRET_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: kube-insightai-auth
-                  key: AUTH_SECRET_KEY
-
             - name: DB_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -73,7 +67,19 @@ spec:
                 secretKeyRef:
                   name: kube-insightaiv2-executor-auth
                   key: EXECUTOR_TOKEN
-                  
+
+            - name: LLM_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-llm-encryption
+                  key: LLM_ENCRYPTION_KEY
+
+            - name: AUTH_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-auth
+                  key: AUTH_SECRET_KEY
+
           resources:
             requests:
               cpu: 200m

@@ -133,15 +133,10 @@ agent_tools = [
 # LLM
 # =========================================================
 
-llm = get_chat_model()
-
-llm_with_tools = llm.bind_tools(agent_tools)
-
-# =========================================================
-# LLM Node
-# =========================================================
-
 async def call_llm(state: AgentState):
+
+    llm = get_chat_model()
+    llm_with_tools = llm.bind_tools(agent_tools)
 
     response = await llm_with_tools.ainvoke(
         state["messages"]

@@ -194,6 +194,47 @@ class InvestigationHistory(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
+class LLMConfig(Base):
+    __tablename__ = "llm_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    provider: Mapped[str] = mapped_column(
+        String(50), nullable=False
+    )
+
+    model: Mapped[str] = mapped_column(
+        String(255), nullable=False
+    )
+
+    base_url: Mapped[str] = mapped_column(
+        Text, nullable=False, default=""
+    )
+
+    encrypted_api_token: Mapped[str] = mapped_column(
+        Text, nullable=False, default=""
+    )
+
+    auth_header: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="Authorization: Bearer",
+    )
+
+    temperature: Mapped[float] = mapped_column(
+        nullable=False, default=0.1
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+    )
 
 def init_db() -> None:
     """Create tables and safely migrate existing PostgreSQL remediation proposals."""
