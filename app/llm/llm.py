@@ -1,6 +1,7 @@
 
 import os
 import time
+from threading import Lock
 from typing import Any
 
 from dotenv import load_dotenv
@@ -23,10 +24,13 @@ MODEL = "models/gemini-2.5-flash"
 
 
 class LLMMetricsCallback(BaseCallbackHandler):
-    """Collect Prometheus metrics for LLM requests."""
+    """Collect Prometheus metrics for a specific LLM model."""
 
-    def __init__(self):
-        self.request_start_times = {}
+    def __init__(self, model_name: str):
+        super().__init__()
+        self.model_name = model_name
+        self.request_start_times: dict[str, float] = {}
+        self._lock = Lock()
 
     def on_chat_model_start(
         self,
@@ -36,7 +40,12 @@ class LLMMetricsCallback(BaseCallbackHandler):
         run_id,
         **kwargs: Any,
     ) -> None:
-        self.request_start_times[str(run_id)] = time.time()
+        with self._lock:
+            self.request_start_times[str(run_id)] = time.monotonic()
+
+    def _finish_request(self, run_id) -> float | None:
+        with self._lock:
+            return self.request_start_times.pop(str(run_id), None)
 
     def on_llm_end(
         self,
@@ -45,10 +54,8 @@ class LLMMetricsCallback(BaseCallbackHandler):
         run_id,
         **kwargs: Any,
     ) -> None:
-        run_key = str(run_id)
-        start_time = self.request_start_times.pop(run_key, None)
-
-        model_name = getattr(self, "_current_model", MODEL)
+        start_time = self._finish_request(run_id)
+        model_name = self.model_name
 
         LLM_REQUESTS.labels(
             model=model_name,
@@ -58,13 +65,15 @@ class LLMMetricsCallback(BaseCallbackHandler):
         if start_time is not None:
             LLM_REQUEST_DURATION.labels(
                 model=model_name,
-            ).observe(time.time() - start_time)
+            ).observe(time.monotonic() - start_time)
 
         usage = response.llm_output or {}
         token_usage = usage.get("token_usage", {})
 
         if not token_usage and response.generations:
-            generation_info = response.generations[0][0].generation_info or {}
+            generation_info = (
+                response.generations[0][0].generation_info or {}
+            )
             token_usage = generation_info.get("token_usage", {})
 
         input_tokens = token_usage.get("prompt_tokens")
@@ -91,10 +100,8 @@ class LLMMetricsCallback(BaseCallbackHandler):
         run_id,
         **kwargs: Any,
     ) -> None:
-        run_key = str(run_id)
-        start_time = self.request_start_times.pop(run_key, None)
-
-        model_name = getattr(self, "_current_model", MODEL)
+        start_time = self._finish_request(run_id)
+        model_name = self.model_name
 
         LLM_REQUESTS.labels(
             model=model_name,
@@ -104,10 +111,7 @@ class LLMMetricsCallback(BaseCallbackHandler):
         if start_time is not None:
             LLM_REQUEST_DURATION.labels(
                 model=model_name,
-            ).observe(time.time() - start_time)
-
-
-llm_metrics_callback = LLMMetricsCallback()
+            ).observe(time.monotonic() - start_time)
 
 
 def get_chat_model() -> ChatOpenAI:
@@ -134,17 +138,17 @@ def get_chat_model() -> ChatOpenAI:
                 "A base URL is required for the custom provider."
             )
 
+        metrics_callback = LLMMetricsCallback(model_name=model)
+
         model_kwargs = {
             "model": model,
             "api_key": api_token,
             "temperature": temperature,
-            "callbacks": [llm_metrics_callback],
+            "callbacks": [metrics_callback],
         }
 
         if base_url:
             model_kwargs["base_url"] = base_url
-
-        llm_metrics_callback._current_model = model
 
         return ChatOpenAI(**model_kwargs)
 
@@ -159,18 +163,16 @@ def get_chat_model() -> ChatOpenAI:
         )
 
     if not project:
-        raise ValueError(
-            "PROJECT_NAME is not configured."
-        )
+        raise ValueError("PROJECT_NAME is not configured.")
 
-    llm_metrics_callback._current_model = MODEL
+    metrics_callback = LLMMetricsCallback(model_name=MODEL)
 
     return ChatOpenAI(
         model=MODEL,
         base_url=BASE_URL,
         api_key=f"{token}:{project}",
         temperature=0,
-        callbacks=[llm_metrics_callback],
+        callbacks=[metrics_callback],
     )
 
 
