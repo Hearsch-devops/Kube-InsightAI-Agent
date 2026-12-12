@@ -3,6 +3,7 @@ import os
 import time
 from threading import Lock
 from typing import Any
+import re
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
@@ -140,11 +141,17 @@ def get_chat_model() -> ChatOpenAI:
 
         metrics_callback = LLMMetricsCallback(model_name=model)
 
+        auth_header = config.get(
+            "auth_header",
+            "Authorization: Bearer",
+        )
+
         model_kwargs = {
             "model": model,
             "api_key": api_token,
             "temperature": temperature,
             "callbacks": [metrics_callback],
+            "default_headers": _build_auth_headers(auth_header, api_token),
         }
 
         if base_url:
@@ -175,6 +182,28 @@ def get_chat_model() -> ChatOpenAI:
         callbacks=[metrics_callback],
     )
 
+def _build_auth_headers(auth_header: str, api_token: str) -> dict[str, str]:
+    """Build the configured authentication header."""
+
+    auth_header = (auth_header or "Authorization: Bearer").strip()
+
+    if ":" in auth_header:
+        header_name, scheme = auth_header.split(":", 1)
+        header_name = header_name.strip()
+        scheme = scheme.strip()
+    else:
+        header_name = auth_header
+        scheme = ""
+
+    if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", header_name):
+        raise ValueError("Invalid authentication header name.")
+
+    if "\r" in scheme or "\n" in scheme:
+        raise ValueError("Invalid authentication header value.")
+
+    header_value = f"{scheme} {api_token}" if scheme else api_token
+
+    return {header_name: header_value}
 
 def get_llm_response(message: str) -> str:
     """Generate a text response using the active Master LLM."""
