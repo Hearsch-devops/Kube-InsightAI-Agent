@@ -43,6 +43,15 @@ class ChatResponse(BaseModel):
     error_message: str | None = None
     remediation_proposal: dict | None = None
 
+
+class LLMConfigUpdateRequest(BaseModel):
+    provider: str = Field(..., min_length=1, max_length=50)
+    model: str = Field(..., min_length=1, max_length=255)
+    api_token: str | None = None
+    base_url: str = ""
+    auth_header: str = "Authorization: Bearer"
+    temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+
 # ============================================================
 # Investigation History API
 # ============================================================
@@ -909,5 +918,126 @@ async def get_recommendations(
         raise HTTPException(
             status_code=502,
             detail="Unable to collect Kubernetes data for recommendations.",
+        )
+
+
+# ============================================================
+# Master LLM Configuration API
+# ============================================================
+
+def require_llm_admin(current_user: User) -> None:
+    """Restrict Master LLM configuration to administrators."""
+
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only administrators can manage Master LLM configuration.",
+        )
+
+
+@router.get("/llm/config")
+async def get_master_llm_config(
+    current_user: User = Depends(get_current_user),
+):
+    """Return safe metadata for the active Master LLM configuration."""
+
+    require_llm_admin(current_user)
+
+    from app.llm.config_service import get_llm_config_summary
+
+    config = get_llm_config_summary()
+
+    return {
+        "configured": config is not None,
+        "config": config,
+    }
+
+
+@router.put("/llm/config")
+async def update_master_llm_config(
+    request: LLMConfigUpdateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Create or update the active Master LLM configuration."""
+
+    require_llm_admin(current_user)
+
+    from app.llm.config_service import (
+        save_llm_config,
+        LLMConfigError,
+    )
+
+    try:
+        config = save_llm_config(
+            provider=request.provider,
+            model=request.model,
+            api_token=request.api_token,
+            base_url=request.base_url,
+            auth_header=request.auth_header,
+            temperature=request.temperature,
+        )
+
+        return {
+            "message": "Master LLM configuration saved successfully.",
+            "config": config,
+        }
+
+    except LLMConfigError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except Exception:
+        logger.exception("Failed to save Master LLM configuration")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save Master LLM configuration.",
+        )
+
+
+@router.post("/llm/test")
+async def test_master_llm_connection(
+    current_user: User = Depends(get_current_user),
+):
+    """Test the active Master LLM connection."""
+
+    require_llm_admin(current_user)
+
+    try:
+        from app.llm.config_service import get_active_llm_config
+        from app.llm.llm import get_chat_model
+
+        config = get_active_llm_config()
+
+        if not config:
+            raise HTTPException(
+                status_code=404,
+                detail="No Master LLM configuration has been saved.",
+            )
+
+        llm = get_chat_model()
+
+        response = await llm.ainvoke(
+            "Reply with exactly: connection successful"
+        )
+
+        return {
+            "success": True,
+            "provider": config["provider"],
+            "model": config["model"],
+            "message": "Master LLM connection successful.",
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Master LLM connection test failed")
+
+        raise HTTPException(
+            status_code=502,
+            detail="Master LLM connection test failed. Check provider settings and credentials.",
         )
 
