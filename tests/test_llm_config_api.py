@@ -244,7 +244,7 @@ async def test_connection_test_returns_502_on_provider_error(
     )
 
     with pytest.raises(HTTPException) as exc:
-        await test_master_llm_connection(
+        await master_llm_connection_endpoint(
             current_user=admin_user
         )
 
@@ -256,7 +256,7 @@ async def test_non_admin_cannot_test_master_llm_connection(
     regular_user,
 ):
     with pytest.raises(HTTPException) as exc:
-        await test_master_llm_connection(
+        await master_llm_connection_endpoint(
             current_user=regular_user
         )
 
