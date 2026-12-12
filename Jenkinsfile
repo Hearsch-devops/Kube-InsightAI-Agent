@@ -1,3 +1,4 @@
+
 pipeline {
 
     agent any
@@ -151,6 +152,7 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set +x
                         set -eu
 
                         echo "$DOCKER_PASS" | docker login \
@@ -222,6 +224,90 @@ pipeline {
                     kubectl apply -f kubernetes-manifests/namespace.yaml
                 '''
 
+                // Create/update LLM credentials Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'llmfoundry_token',
+                        variable: 'LLMFOUNDRY_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        umask 077
+
+                        SECRET_DIR=$(mktemp -d)
+                        trap 'rm -rf "$SECRET_DIR"' EXIT
+
+                        printf '%s' "$LLMFOUNDRY_TOKEN" \
+                            > "$SECRET_DIR/LLMFOUNDRY_TOKEN"
+
+                        kubectl create secret generic kube-insightai-llm \
+                            -n kube-insightaiv2 \
+                            --from-file=LLMFOUNDRY_TOKEN="$SECRET_DIR/LLMFOUNDRY_TOKEN" \
+                            --from-literal=PROJECT_NAME="$PROJECT_NAME" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+                    '''
+                }
+
+                // Create/update database application credentials Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'DB_USERNAME_APP',
+                        variable: 'DB_USERNAME_APP'
+                    ),
+                    string(
+                        credentialsId: 'DB_PASSWORD_APP',
+                        variable: 'DB_PASSWORD_APP'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        umask 077
+
+                        SECRET_DIR=$(mktemp -d)
+                        trap 'rm -rf "$SECRET_DIR"' EXIT
+
+                        printf '%s' "$DB_USERNAME_APP" \
+                            > "$SECRET_DIR/DB_USERNAME"
+
+                        printf '%s' "$DB_PASSWORD_APP" \
+                            > "$SECRET_DIR/DB_PASSWORD"
+
+                        kubectl create secret generic kube-insightai-db-credentials \
+                            -n kube-insightaiv2 \
+                            --from-file=DB_USERNAME="$SECRET_DIR/DB_USERNAME" \
+                            --from-file=DB_PASSWORD="$SECRET_DIR/DB_PASSWORD" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+                    '''
+                }
+
+                // Create/update application authentication Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'AUTH_SECRET_KEY',
+                        variable: 'AUTH_SECRET_KEY'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        umask 077
+
+                        SECRET_DIR=$(mktemp -d)
+                        trap 'rm -rf "$SECRET_DIR"' EXIT
+
+                        printf '%s' "$AUTH_SECRET_KEY" \
+                            > "$SECRET_DIR/AUTH_SECRET_KEY"
+
+                        kubectl create secret generic kube-insightai-auth \
+                            -n kube-insightaiv2 \
+                            --from-file=AUTH_SECRET_KEY="$SECRET_DIR/AUTH_SECRET_KEY" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+                    '''
+                }
+
                 // Create Executor authentication Secret.
                 withCredentials([
                     string(
@@ -232,6 +318,7 @@ pipeline {
                     sh '''
                         set +x
                         set -eu
+                        umask 077
 
                         printf '%s' "$EXECUTOR_TOKEN" | \
                             kubectl create secret generic kube-insightaiv2-executor-auth \
@@ -251,6 +338,7 @@ pipeline {
                     sh '''
                         set +x
                         set -eu
+                        umask 077
 
                         printf '%s' "$LLM_ENCRYPTION_KEY" | \
                             kubectl create secret generic kube-insightai-llm-encryption \
