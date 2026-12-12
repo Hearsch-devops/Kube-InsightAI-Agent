@@ -4,6 +4,9 @@ import time
 from threading import Lock
 from typing import Any
 import re
+import httpx
+
+from app.llm.auth import LLMAuth
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
@@ -139,19 +142,28 @@ def get_chat_model() -> ChatOpenAI:
                 "A base URL is required for the custom provider."
             )
 
-        metrics_callback = LLMMetricsCallback(model_name=model)
-
         auth_header = config.get(
             "auth_header",
             "Authorization: Bearer",
         )
+
+        auth_headers = _build_auth_headers(
+            auth_header,
+            api_token,
+        )
+
+        header_name, header_value = next(iter(auth_headers.items()))
+        auth = LLMAuth(header_name, header_value)
+
+        metrics_callback = LLMMetricsCallback(model_name=model)
 
         model_kwargs = {
             "model": model,
             "api_key": api_token,
             "temperature": temperature,
             "callbacks": [metrics_callback],
-            "default_headers": _build_auth_headers(auth_header, api_token),
+            "http_client": httpx.Client(auth=auth),
+            "http_async_client": httpx.AsyncClient(auth=auth),
         }
 
         if base_url:
