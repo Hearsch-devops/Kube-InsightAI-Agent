@@ -208,7 +208,7 @@ async def test_connection_test_fails_when_config_missing(
     )
 
     with pytest.raises(HTTPException) as exc:
-        await test_master_llm_connection(
+        await master_llm_connection_endpoint(
             current_user=admin_user
         )
 
