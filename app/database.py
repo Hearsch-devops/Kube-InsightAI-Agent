@@ -12,9 +12,11 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    UniqueConstraint,
+    Index,
     text,
-    UniqueConstraint
 )
+
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -235,6 +237,18 @@ class LLMConfig(Base):
         default=utc_now,
         onupdate=utc_now,
     )
+
+    __table_args__ = (
+        Index(
+            "uq_llm_config_single_active",
+            "is_active",
+            unique=True,
+            postgresql_where=text("is_active IS TRUE"),
+            sqlite_where=text("is_active = 1"),
+        ),
+    )
+
+
 
 def init_db() -> None:
     """Create tables and safely migrate existing PostgreSQL remediation proposals."""

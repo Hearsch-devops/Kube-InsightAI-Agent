@@ -4,7 +4,11 @@ from typing import Any
 from sqlalchemy import select
 
 from app.database import LLMConfig, SessionLocal
-from app.llm.crypto import encrypt_api_token, decrypt_api_token
+from app.llm.crypto import (
+    encrypt_api_token,
+    decrypt_api_token,
+    LLMEncryptionError,
+)
 
 
 class LLMConfigError(Exception):
@@ -91,6 +95,12 @@ def save_llm_config(
             "is_active": config.is_active,
             "updated_at": config.updated_at,
         }
+
+    except LLMEncryptionError as exc:
+        db.rollback()
+        raise LLMConfigError(
+            "Unable to process the API token. Check the encryption configuration."
+        ) from exc
 
     except Exception:
         db.rollback()
