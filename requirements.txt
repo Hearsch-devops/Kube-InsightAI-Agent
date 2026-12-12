@@ -19,3 +19,4 @@ psycopg[binary]==3.3.6
 prometheus-client==0.26.0
 kubernetes==34.1.0
 cryptography>=45.0.0
+pytest-asyncio==26.2.2

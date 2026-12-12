@@ -9,7 +9,7 @@ from app.api.routes import (
     LLMConfigUpdateRequest,
     get_master_llm_config,
     update_master_llm_config,
-    test_master_llm_connection,
+    test_master_llm_connection as master_llm_connection_endpoint,
 )
 
 
@@ -185,7 +185,7 @@ async def test_admin_can_test_master_llm_connection(
         lambda: mock_llm,
     )
 
-    result = await test_master_llm_connection(
+    result = await master_llm_connection_endpoint(
         current_user=admin_user
     )
 
