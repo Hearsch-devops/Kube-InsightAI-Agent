@@ -253,11 +253,11 @@ pipeline {
                 // Create/update database application credentials Secret.
                 withCredentials([
                     string(
-                        credentialsId: 'DB_USERNAME_APP',
+                        credentialsId: 'kube-insightai-db-credentials-db_username',
                         variable: 'DB_USERNAME_APP'
                     ),
                     string(
-                        credentialsId: 'DB_PASSWORD_APP',
+                        credentialsId: 'kube-insightai-db-credentials-db_password',
                         variable: 'DB_PASSWORD_APP'
                     )
                 ]) {
