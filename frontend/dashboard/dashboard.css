@@ -2772,3 +2772,217 @@ button:disabled { cursor: not-allowed; opacity: .5; }
         flex: 1;
     }
 }
+
+/* ==========================================
+   LLM CONFIGURATION PAGE
+   ========================================== */
+
+#llmConfigPage {
+    width: 100%;
+    color: #f1f5f9;
+    padding-bottom: 24px;
+}
+
+#llmConfigPage .page-header {
+    margin-bottom: 24px;
+}
+
+#llmConfigPage .page-header h2 {
+    color: #f8fafc;
+    margin-bottom: 8px;
+}
+
+#llmConfigPage .page-header p {
+    color: #94a3b8;
+    margin: 0;
+}
+
+#llmConfigPage .settings-card {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 24px;
+    margin-bottom: 20px;
+    background: #0f172a;
+    border: 1px solid #26334d;
+    border-radius: 14px;
+}
+
+#llmConfigPage .settings-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+#llmConfigPage .settings-card h3 {
+    color: #f1f5f9;
+    font-size: 18px;
+    margin: 0 0 10px;
+}
+
+#llmConfigPage .settings-card-header h3 {
+    margin: 0;
+}
+
+#llmConfigPage .status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid #475569;
+    color: #cbd5e1;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#llmConfigPage #llmConfigForm {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+#llmConfigPage .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#llmConfigPage .form-group label {
+    color: #e2e8f0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#llmConfigPage .form-group input:not([type="range"]),
+#llmConfigPage .form-group select {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    background: #0b1325;
+    color: #f1f5f9;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#llmConfigPage .form-group input::placeholder {
+    color: #64748b;
+}
+
+#llmConfigPage .form-group input:focus,
+#llmConfigPage .form-group select:focus {
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
+}
+
+#llmConfigPage .form-group select {
+    cursor: pointer;
+}
+
+#llmConfigPage .form-group small {
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#llmConfigPage #llmTemperature {
+    width: 100%;
+    accent-color: #8b5cf6;
+    cursor: pointer;
+}
+
+#llmConfigPage #llmTemperatureValue {
+    color: #a78bfa;
+    font-weight: 700;
+}
+
+#llmConfigPage .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+#llmConfigPage .form-actions button {
+    min-height: 42px;
+    padding: 10px 20px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: #6255e7;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+#llmConfigPage #testLlmConnectionBtn {
+    background: #1e293b;
+    border-color: #475569;
+    color: #e2e8f0;
+}
+
+#llmConfigPage #testLlmConnectionBtn:hover {
+    background: #334155;
+}
+
+#llmConfigPage #saveLlmConfigBtn:hover {
+    background: #5145cd;
+}
+
+#llmConfigPage .form-actions button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+#llmConfigPage #llmConfigMessage {
+    min-height: 20px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+#llmConfigPage .config-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+}
+
+#llmConfigPage .config-summary p {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 14px;
+    background: #0b1325;
+    border: 1px solid #26334d;
+    border-radius: 8px;
+    color: #cbd5e1;
+    overflow-wrap: anywhere;
+}
+
+#llmConfigPage .config-summary strong {
+    color: #a78bfa;
+}
+
+@media (max-width: 640px) {
+    #llmConfigPage .settings-card {
+        padding: 16px;
+    }
+
+    #llmConfigPage .config-summary {
+        grid-template-columns: 1fr;
+    }
+
+    #llmConfigPage .form-actions {
+        flex-direction: column;
+    }
+
+    #llmConfigPage .form-actions button {
+        width: 100%;
+    }
+}
