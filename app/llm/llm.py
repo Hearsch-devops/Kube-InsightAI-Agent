@@ -2,7 +2,6 @@
 import os
 import time
 from typing import Any
-from uuid import UUID
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
@@ -19,119 +18,165 @@ from app.monitoring.llm_metrics import (
 
 load_dotenv()
 
-TOKEN = os.getenv("LLMFOUNDRY_TOKEN")
-PROJECT = os.getenv("PROJECT_NAME")
-
 BASE_URL = "https://llmfoundry.straive.com/gemini/v1beta/openai"
 MODEL = "models/gemini-2.5-flash"
 
 
 class LLMMetricsCallback(BaseCallbackHandler):
-    """Record LLM request metrics from LangChain callbacks."""
+    """Collect Prometheus metrics for LLM requests."""
 
-    def __init__(self) -> None:
-        self._start_times: dict[str, float] = {}
+    def __init__(self):
+        self.request_start_times = {}
 
     def on_chat_model_start(
         self,
         serialized: dict[str, Any],
-        messages: list[list[Any]],
+        messages: list,
         *,
-        run_id: UUID,
+        run_id,
         **kwargs: Any,
     ) -> None:
-        self._start_times[str(run_id)] = time.perf_counter()
+        self.request_start_times[str(run_id)] = time.time()
 
     def on_llm_end(
         self,
         response: LLMResult,
         *,
-        run_id: UUID,
+        run_id,
         **kwargs: Any,
     ) -> None:
-        model = MODEL
         run_key = str(run_id)
+        start_time = self.request_start_times.pop(run_key, None)
 
-        start = self._start_times.pop(run_key, None)
-        if start is not None:
-            LLM_REQUEST_DURATION.labels(model=model).observe(
-                time.perf_counter() - start
-            )
+        model_name = getattr(self, "_current_model", MODEL)
 
-        LLM_REQUESTS.labels(model=model, status="success").inc()
+        LLM_REQUESTS.labels(
+            model=model_name,
+            status="success",
+        ).inc()
 
-        usage = None
+        if start_time is not None:
+            LLM_REQUEST_DURATION.labels(
+                model=model_name,
+            ).observe(time.time() - start_time)
 
-        # OpenAI-compatible token usage, when returned by the provider.
-        if response.llm_output:
-            usage = response.llm_output.get("token_usage")
+        usage = response.llm_output or {}
+        token_usage = usage.get("token_usage", {})
 
-        input_tokens = None
-        output_tokens = None
+        if not token_usage and response.generations:
+            generation_info = response.generations[0][0].generation_info or {}
+            token_usage = generation_info.get("token_usage", {})
 
-        if isinstance(usage, dict):
-            input_tokens = usage.get("prompt_tokens")
-            output_tokens = usage.get("completion_tokens")
+        input_tokens = token_usage.get("prompt_tokens")
+        output_tokens = token_usage.get("completion_tokens")
 
-        # Some LangChain messages expose normalized usage metadata instead.
         if input_tokens is None or output_tokens is None:
-            for generation_list in response.generations:
-                for generation in generation_list:
-                    message = getattr(generation, "message", None)
-                    metadata = getattr(message, "usage_metadata", None)
-                    if metadata:
-                        input_tokens = metadata.get("input_tokens", input_tokens)
-                        output_tokens = metadata.get("output_tokens", output_tokens)
-                        break
-                if input_tokens is not None and output_tokens is not None:
-                    break
+            LLM_TOKEN_USAGE_UNAVAILABLE.labels(
+                model=model_name,
+            ).inc()
+            return
 
-        if input_tokens is not None and output_tokens is not None:
-            LLM_INPUT_TOKENS.labels(model=model).inc(int(input_tokens))
-            LLM_OUTPUT_TOKENS.labels(model=model).inc(int(output_tokens))
-        else:
-            LLM_TOKEN_USAGE_UNAVAILABLE.labels(model=model).inc()
+        LLM_INPUT_TOKENS.labels(
+            model=model_name,
+        ).inc(input_tokens)
+
+        LLM_OUTPUT_TOKENS.labels(
+            model=model_name,
+        ).inc(output_tokens)
 
     def on_llm_error(
         self,
         error: BaseException,
         *,
-        run_id: UUID,
+        run_id,
         **kwargs: Any,
     ) -> None:
-        model = MODEL
-        start = self._start_times.pop(str(run_id), None)
+        run_key = str(run_id)
+        start_time = self.request_start_times.pop(run_key, None)
 
-        if start is not None:
-            LLM_REQUEST_DURATION.labels(model=model).observe(
-                time.perf_counter() - start
-            )
+        model_name = getattr(self, "_current_model", MODEL)
 
-        LLM_REQUESTS.labels(model=model, status="error").inc()
+        LLM_REQUESTS.labels(
+            model=model_name,
+            status="error",
+        ).inc()
+
+        if start_time is not None:
+            LLM_REQUEST_DURATION.labels(
+                model=model_name,
+            ).observe(time.time() - start_time)
 
 
 llm_metrics_callback = LLMMetricsCallback()
 
 
 def get_chat_model() -> ChatOpenAI:
-    """Create the LangChain chat model connected to LLMFoundry."""
-    if not TOKEN:
-        raise ValueError("LLMFOUNDRY_TOKEN is not configured")
-    if not PROJECT:
-        raise ValueError("PROJECT_NAME is not configured")
+    """Build the LangChain chat model from the active Master LLM config."""
+
+    from app.llm.config_service import get_active_llm_config
+
+    config = get_active_llm_config()
+
+    if config:
+        provider = config["provider"]
+        model = config["model"]
+        api_token = config["api_token"]
+        base_url = config["base_url"]
+        temperature = config["temperature"]
+
+        if not api_token:
+            raise ValueError(
+                "The active Master LLM configuration has no API token."
+            )
+
+        if provider == "custom" and not base_url:
+            raise ValueError(
+                "A base URL is required for the custom provider."
+            )
+
+        model_kwargs = {
+            "model": model,
+            "api_key": api_token,
+            "temperature": temperature,
+            "callbacks": [llm_metrics_callback],
+        }
+
+        if base_url:
+            model_kwargs["base_url"] = base_url
+
+        llm_metrics_callback._current_model = model
+
+        return ChatOpenAI(**model_kwargs)
+
+    # Backward-compatible fallback to existing Gemini/LLMFoundry setup.
+    token = os.getenv("LLMFOUNDRY_TOKEN")
+    project = os.getenv("PROJECT_NAME")
+
+    if not token:
+        raise ValueError(
+            "No Master LLM configuration exists and "
+            "LLMFOUNDRY_TOKEN is not configured."
+        )
+
+    if not project:
+        raise ValueError(
+            "PROJECT_NAME is not configured."
+        )
+
+    llm_metrics_callback._current_model = MODEL
 
     return ChatOpenAI(
         model=MODEL,
         base_url=BASE_URL,
-        api_key=f"{TOKEN}:{PROJECT}",
+        api_key=f"{token}:{project}",
         temperature=0,
         callbacks=[llm_metrics_callback],
     )
 
 
 def get_llm_response(message: str) -> str:
-    """Call the configured LLM and return its response content."""
+    """Generate a text response using the active Master LLM."""
+
     llm = get_chat_model()
     response = llm.invoke(message)
     return response.content
-
