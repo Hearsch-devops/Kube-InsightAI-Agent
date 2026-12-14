@@ -12,98 +12,132 @@
 <body>
 
 <!-- Authentication / Login -->
-<section id="loginView" class="login-view">
-    <div class="login-card">
-        <div class="login-brand-icon">⌁</div>
+<section id="loginView" class="login-view kvi-login-view">
+    <div class="kvi-login-background">
+        <div class="kvi-login-glow kvi-login-glow-blue"></div>
+        <div class="kvi-login-glow kvi-login-glow-purple"></div>
+    </div>
 
-        <span class="login-eyebrow">KUBE-INSIGHTAI • V2.0</span>
-        <h1>Welcome back</h1>
-        <p class="login-description">
-            Sign in to monitor, troubleshoot, and optimize your Kubernetes cluster.
-        </p>
+    <div class="login-card kvi-login-card">
 
-        <form id="loginForm">
-            <label for="loginUsername">Username</label>
-            <input
-                type="text"
-                id="loginUsername"
-                name="username"
-                placeholder="Enter your username"
-                autocomplete="username"
-                required
-            />
+        <div class="kvi-login-brand">
+            <div class="login-brand-icon kvi-login-brand-icon">
+                <span>⌁</span>
+            </div>
+            <span class="login-eyebrow">KUBE-INSIGHTAI <span>V2.0</span></span>
+        </div>
 
-            <label for="loginPassword">Password</label>
-            <input
-                type="password"
-                id="loginPassword"
-                name="password"
-                placeholder="Enter your password"
-                autocomplete="current-password"
-                required
-            />
+        <div class="kvi-login-heading">
+            <span class="kvi-login-label">KUBERNETES INTELLIGENCE PLATFORM</span>
+            <h1>Welcome back</h1>
+            <p class="login-description">
+                Sign in to monitor, troubleshoot, and optimize your Kubernetes environment.
+            </p>
+        </div>
+
+        <form id="loginForm" class="kvi-login-form">
+
+            <div class="kvi-login-field">
+                <label for="loginUsername">Username</label>
+                <input
+                    type="text"
+                    id="loginUsername"
+                    name="username"
+                    placeholder="Enter your username"
+                    autocomplete="username"
+                    required
+                />
+            </div>
+
+            <div class="kvi-login-field">
+                <label for="loginPassword">Password</label>
+                <input
+                    type="password"
+                    id="loginPassword"
+                    name="password"
+                    placeholder="Enter your password"
+                    autocomplete="current-password"
+                    required
+                />
+            </div>
 
             <p id="loginError" class="login-error hidden" role="alert"></p>
 
-            <button type="submit" id="loginButton" class="login-submit">
-                Sign in
+            <button type="submit" id="loginButton" class="login-submit kvi-login-submit">
+                <span>Sign in to your workspace</span>
+                <span class="kvi-login-submit-arrow">→</span>
             </button>
         </form>
 
+        <div class="kvi-login-divider"></div>
+
         <p class="login-footer">
+            <span class="kvi-login-security-icon">◆</span>
             Secure access to your Kubernetes environment
         </p>
+
     </div>
+
+    <div class="kvi-login-version">KUBE-INSIGHTAI · V2.0</div>
 </section>
 
 <div class="app-shell hidden">
-
     <!-- Sidebar -->
-    <aside class="sidebar">
-        <div class="brand">
-            <div class="brand-icon">⌁</div>
-            <div>
-                <h2>Kube-InsightAI</h2>
-                <span>V2.0 • BETA</span>
-            </div>
-        </div>
+    <aside class="sidebar kvi-sidebar">
 
-        <nav class="sidebar-nav">
-            <p class="nav-label">WORKSPACE</p>
-
-            <a href="#" class="nav-item active" data-page="overview">
-                <span>▦</span> Dashboard
-            </a>
-
-            <a href="#" class="nav-item" data-page="clusters">
-                <span>▤</span> Clusters
-            </a>
-
-            <a href="#" class="nav-item" data-page="query">
-                <span>▱</span> Query
-            </a>
-
-            <p class="nav-label">SYSTEM</p>
-
-            <a href="#" class="nav-item" data-page="settings">
-                <span>⚙</span> Settings
-            </a>
-
-            <a href="#" class="nav-item" data-page="llm-config">
-                <span>✦</span> LLM Configuration
-            </a>
-        </nav>
-
-        <div class="sidebar-bottom">
-            <div class="connection-status">
-                <span class="status-dot"></span>
-                <div>
-                    <strong>Local Cluster</strong>
-                    <small>Connection: Live</small>
+            <div class="brand kvi-brand">
+                <div class="brand-icon kvi-brand-icon">⌁</div>
+                <div class="kvi-brand-text">
+                    <h2>Kube-InsightAI</h2>
+                    <span>V2.0 <span class="kvi-brand-separator">•</span> BETA</span>
                 </div>
             </div>
-            <div class="version">Kube-InsightAI V2.0</div>
-        </div>
+
+            <nav class="sidebar-nav kvi-sidebar-nav">
+                <p class="nav-label">WORKSPACE</p>
+
+                <a href="#" class="nav-item active" data-page="overview">
+                    <span class="kvi-nav-icon">▦</span>
+                    <span class="kvi-nav-text">Dashboard</span>
+                </a>
+
+                <a href="#" class="nav-item" data-page="clusters">
+                    <span class="kvi-nav-icon">▤</span>
+                    <span class="kvi-nav-text">Clusters</span>
+                </a>
+
+                <a href="#" class="nav-item" data-page="query">
+                    <span class="kvi-nav-icon">▱</span>
+                    <span class="kvi-nav-text">Query</span>
+                </a>
+
+                <p class="nav-label">SYSTEM</p>
+
+                <a href="#" class="nav-item" data-page="settings">
+                    <span class="kvi-nav-icon">⚙</span>
+                    <span class="kvi-nav-text">Settings</span>
+                </a>
+
+                <a href="#" class="nav-item" data-page="llm-config">
+                    <span class="kvi-nav-icon">✦</span>
+                    <span class="kvi-nav-text">LLM Configuration</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-bottom kvi-sidebar-bottom">
+                <div class="connection-status kvi-connection-status">
+                    <span class="status-dot"></span>
+                    <div>
+                        <strong>Local Cluster</strong>
+                        <small>Connection: Live</small>
+                    </div>
+                </div>
+
+                <div class="version kvi-sidebar-version">
+                    Kube-InsightAI V2.0
+                </div>
+            </div>
+
     </aside>
 
     <!-- Main Content -->
@@ -394,226 +428,292 @@
         <section id="secondaryView" class="page-view hidden">
 
         <!-- Clusters Page -->
-        <section id="clustersPage" class="page-view hidden">
+        <!-- CLUSTERS PAGE — PEARL WHITE V2.0 -->
+        <section id="clustersPage" class="page-view hidden kvi-clusters-page">
 
-            <div class="panel">
-            <div class="panel-header">
+            <!-- Page Introduction -->
+            <div class="kvi-clusters-intro">
                 <div>
-                <h2>Cluster Inventory</h2>
-                <p>Live Kubernetes resources retrieved through MCP</p>
+                    <span class="section-eyebrow">KUBERNETES INFRASTRUCTURE</span>
+                    <h2>Cluster Inventory</h2>
+                    <p>Explore live Kubernetes resources across your cluster.</p>
                 </div>
 
-                <button class="primary-button" id="refreshClusters">
-                ↻ Refresh
-                </button>
-            </div>
-
-            <div class="cluster-summary-grid">
-                <div class="panel">
-                <p>Nodes Ready</p>
-                <h2 id="clustersNodesReady">--</h2>
-                </div>
-
-                <div class="panel">
-                <p>Pods</p>
-                <h2 id="clustersPodCount">--</h2>
-                </div>
-
-                <div class="panel">
-                <p>Deployments</p>
-                <h2 id="clustersDeploymentCount">--</h2>
-                </div>
-
-                <div class="panel">
-                <p>Services</p>
-                <h2 id="clustersServiceCount">--</h2>
+                <div class="kvi-clusters-live-badge">
+                    <span></span> Live Cluster Data
                 </div>
             </div>
-            </div>
 
-            <div class="panel">
-            <div class="panel-header">
-                <h2>Namespace Resources</h2>
+            <!-- Cluster Summary -->
+            <section class="panel kvi-clusters-summary-panel">
 
-                <select id="clustersNamespaceSelector">
-                <option value="">Loading namespaces...</option>
-                </select>
-            </div>
+                <div class="kvi-clusters-section-heading">
+                    <div>
+                        <span class="section-eyebrow">CLUSTER OVERVIEW</span>
+                        <h3>Infrastructure Summary</h3>
+                        <p>Current resource counts retrieved through MCP.</p>
+                    </div>
 
-            <p id="clustersStatus" role="status">
-                Select a namespace to load its resources.
-            </p>
-            </div>
+                    <button class="primary-button" id="refreshClusters">
+                        ↻ Refresh
+                    </button>
+                </div>
 
-            <div class="panel">
-            <h2>Pods</h2>
-            <div class="table-container">
-                <table>
-                <thead>
-                    <tr>
-                    <th>Name</th>
-                    <th>Status</th>
-                    <th>Ready</th>
-                    <th>Restarts</th>
-                    </tr>
-                </thead>
-                <tbody id="clustersPodsTable">
-                    <tr><td colspan="4">No data loaded.</td></tr>
-                </tbody>
-                </table>
-            </div>
-            </div>
+                <div class="cluster-summary-grid kvi-clusters-summary-grid">
 
-            <div class="panel">
-            <h2>Deployments</h2>
-            <div class="table-container">
-                <table>
-                <thead>
-                    <tr>
-                    <th>Name</th>
-                    <th>Ready</th>
-                    <th>Desired</th>
-                    </tr>
-                </thead>
-                <tbody id="clustersDeploymentsTable">
-                    <tr><td colspan="3">No data loaded.</td></tr>
-                </tbody>
-                </table>
-            </div>
-            </div>
+                    <div class="panel kvi-cluster-stat-card">
+                        <span class="kvi-cluster-stat-icon">◈</span>
+                        <p>Nodes Ready</p>
+                        <h2 id="clustersNodesReady">--</h2>
+                    </div>
 
-            <div class="panel">
-            <h2>Services</h2>
-            <div class="table-container">
-                <table>
-                <thead>
-                    <tr>
-                    <th>Name</th>
-                    <th>Type</th>
-                    <th>Cluster IP</th>
-                    </tr>
-                </thead>
-                <tbody id="clustersServicesTable">
-                    <tr><td colspan="3">No data loaded.</td></tr>
-                </tbody>
-                </table>
-            </div>
-            </div>
+                    <div class="panel kvi-cluster-stat-card">
+                        <span class="kvi-cluster-stat-icon">▦</span>
+                        <p>Pods</p>
+                        <h2 id="clustersPodCount">--</h2>
+                    </div>
+
+                    <div class="panel kvi-cluster-stat-card">
+                        <span class="kvi-cluster-stat-icon">◇</span>
+                        <p>Deployments</p>
+                        <h2 id="clustersDeploymentCount">--</h2>
+                    </div>
+
+                    <div class="panel kvi-cluster-stat-card">
+                        <span class="kvi-cluster-stat-icon">⇄</span>
+                        <p>Services</p>
+                        <h2 id="clustersServiceCount">--</h2>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- Namespace Selection -->
+            <section class="panel kvi-clusters-namespace-panel">
+
+                <div class="kvi-clusters-section-heading">
+                    <div>
+                        <span class="section-eyebrow">RESOURCE EXPLORER</span>
+                        <h3>Namespace Resources</h3>
+                        <p>Select a namespace to inspect its Kubernetes resources.</p>
+                    </div>
+
+                    <span class="kvi-clusters-namespace-icon">⌘</span>
+                </div>
+
+                <div class="kvi-clusters-namespace-control">
+                    <label for="clustersNamespaceSelector">Kubernetes Namespace</label>
+
+                    <select id="clustersNamespaceSelector">
+                        <option value="">Loading namespaces...</option>
+                    </select>
+                </div>
+
+                <p id="clustersStatus" role="status">
+                    Select a namespace to load its resources.
+                </p>
+
+            </section>
+
+            <!-- Pods -->
+            <section class="panel kvi-clusters-resource-panel">
+
+                <div class="kvi-clusters-resource-heading">
+                    <div>
+                        <span class="kvi-clusters-resource-icon">▦</span>
+                        <div>
+                            <h3>Pods</h3>
+                            <p>Pod status, readiness and restart information.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-container kvi-clusters-table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Status</th>
+                                <th>Ready</th>
+                                <th>Restarts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clustersPodsTable">
+                            <tr><td colspan="4">No data loaded.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </section>
+
+            <!-- Deployments -->
+            <section class="panel kvi-clusters-resource-panel">
+
+                <div class="kvi-clusters-resource-heading">
+                    <div>
+                        <span class="kvi-clusters-resource-icon">◇</span>
+                        <div>
+                            <h3>Deployments</h3>
+                            <p>Deployment readiness and desired replica counts.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-container kvi-clusters-table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Ready</th>
+                                <th>Desired</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clustersDeploymentsTable">
+                            <tr><td colspan="3">No data loaded.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </section>
+
+            <!-- Services -->
+            <section class="panel kvi-clusters-resource-panel">
+
+                <div class="kvi-clusters-resource-heading">
+                    <div>
+                        <span class="kvi-clusters-resource-icon">⇄</span>
+                        <div>
+                            <h3>Services</h3>
+                            <p>Service types and cluster IP information.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-container kvi-clusters-table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Type</th>
+                                <th>Cluster IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clustersServicesTable">
+                            <tr><td colspan="3">No data loaded.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </section>
 
             <button class="primary-button" id="backToOverview">
-            ← Back to Overview
+                ← Back to Overview
             </button>
 
         </section>
-        
+
         <!-- Logs Explorer Page -->
-        <section id="logsPage" class="page-view hidden">
+        <!-- LOGS EXPLORER — PEARL WHITE V2.0 -->
+        <section id="logsPage" class="page-view hidden kvi-logs-page">
 
-            <!-- Logs Header -->
-            <div class="panel logs-header">
-                <div class="panel-header">
-                    <div>
-                        <h2>Logs Explorer</h2>
-                        <p>View and filter Kubernetes pod logs to troubleshoot issues</p>
-                    </div>
-
-                    <div class="logs-live-status">
-                        <span class="logs-live-indicator"></span>
-                        <span id="logsLiveStatus">Ready</span>
-                        <span id="logsLastRefreshed">Not refreshed yet</span>
-                    </div>
+            <div class="kvi-logs-intro">
+                <div>
+                    <span class="section-eyebrow">KUBERNETES OBSERVABILITY</span>
+                    <h2>Logs Explorer</h2>
+                    <p>Investigate container activity, identify errors and troubleshoot Kubernetes workloads.</p>
+                </div>
+                <div class="kvi-logs-live-badge">
+                    <span class="kvi-logs-live-dot"></span>
+                    <span id="logsLiveStatus">Ready</span>
+                    <span class="kvi-logs-updated" id="logsLastRefreshed">Not refreshed yet</span>
                 </div>
             </div>
 
-            <!-- Resource Selectors -->
-            <div class="panel">
-                <div class="logs-resource-grid">
+            <!-- Resource selection -->
+            <section class="panel kvi-logs-panel">
+                <div class="kvi-logs-section-heading">
+                    <div>
+                        <span class="section-eyebrow">RESOURCE SELECTION</span>
+                        <h3>Choose Kubernetes workload</h3>
+                        <p>Select the namespace, pod and container to inspect.</p>
+                    </div>
+                    <span class="kvi-logs-section-icon">⌘</span>
+                </div>
 
-                    <div class="logs-field">
+                <div class="logs-resource-grid kvi-logs-resource-grid">
+                    <div class="logs-field kvi-logs-field">
                         <label for="logsNamespace">Namespace</label>
                         <select id="logsNamespace">
                             <option value="">Loading namespaces...</option>
                         </select>
                     </div>
 
-                    <div class="logs-field">
+                    <div class="logs-field kvi-logs-field">
                         <label for="logsPod">Pod</label>
                         <select id="logsPod" disabled>
                             <option value="">Select a namespace first</option>
                         </select>
                     </div>
 
-                    <div class="logs-field">
+                    <div class="logs-field kvi-logs-field">
                         <label for="logsContainer">Container</label>
                         <select id="logsContainer" disabled>
                             <option value="">Select a pod first</option>
                         </select>
                     </div>
-
                 </div>
-            </div>
+            </section>
 
-            <!-- Time Range and Refresh Controls -->
-            <div class="logs-controls-grid">
+            <!-- Time controls -->
+            <div class="logs-controls-grid kvi-logs-controls-grid">
 
-                <!-- Absolute Time Range -->
-                <div class="panel logs-time-panel">
-                    <h3>Absolute time range</h3>
-
-                    <div class="logs-time-fields">
-                        <div class="logs-field">
-                            <label for="logsFrom">From</label>
-                            <input
-                                type="datetime-local"
-                                id="logsFrom"
-                                step="1"
-                            >
+                <section class="panel logs-time-panel kvi-logs-panel">
+                    <div class="kvi-logs-section-heading">
+                        <div>
+                            <span class="section-eyebrow">TIME FILTER</span>
+                            <h3>Absolute time range</h3>
+                            <p>Define the exact period for your log query.</p>
                         </div>
+                        <span class="kvi-logs-section-icon">◷</span>
+                    </div>
 
-                        <div class="logs-field">
+                    <div class="logs-time-fields kvi-logs-time-fields">
+                        <div class="logs-field kvi-logs-field">
+                            <label for="logsFrom">From</label>
+                            <input type="datetime-local" id="logsFrom" step="1">
+                        </div>
+                        <div class="logs-field kvi-logs-field">
                             <label for="logsTo">To</label>
-                            <input
-                                type="datetime-local"
-                                id="logsTo"
-                                step="1"
-                            >
+                            <input type="datetime-local" id="logsTo" step="1">
                         </div>
                     </div>
 
-                    <div class="logs-time-actions">
-                        <button
-                            type="button"
-                            class="secondary-button"
-                            id="logsCopyRange"
-                            title="Copy time range"
-                            aria-label="Copy time range"
-                        >▢</button>
-
-                        <button
-                            type="button"
-                            class="secondary-button"
-                            id="logsPasteRange"
-                            title="Paste time range"
-                            aria-label="Paste time range"
-                        >▤</button>
-
-                        <button
-                            type="button"
-                            class="primary-button"
-                            id="logsApplyRange"
-                        >Apply time range</button>
+                    <div class="logs-time-actions kvi-logs-time-actions">
+                        <button type="button" class="secondary-button" id="logsCopyRange"
+                            title="Copy time range" aria-label="Copy time range">▢</button>
+                        <button type="button" class="secondary-button" id="logsPasteRange"
+                            title="Paste time range" aria-label="Paste time range">▤</button>
+                        <button type="button" class="primary-button" id="logsApplyRange">
+                            Apply time range
+                        </button>
                     </div>
 
                     <p id="logsRangeStatus" class="logs-muted" role="status">
                         Select a time range to query logs.
                     </p>
-                </div>
+                </section>
 
-                <!-- Quick Ranges -->
-                <div class="panel logs-quick-panel">
-                    <h3>Quick ranges</h3>
+                <section class="panel logs-quick-panel kvi-logs-panel">
+                    <div class="kvi-logs-section-heading">
+                        <div>
+                            <span class="section-eyebrow">QUICK FILTERS</span>
+                            <h3>Quick ranges</h3>
+                            <p>Choose a recent time window.</p>
+                        </div>
+                        <span class="kvi-logs-section-icon">◴</span>
+                    </div>
 
-                    <div class="logs-quick-ranges">
+                    <div class="logs-quick-ranges kvi-logs-quick-ranges">
                         <button type="button" class="logs-range-button" data-range="5m">5m</button>
                         <button type="button" class="logs-range-button" data-range="15m">15m</button>
                         <button type="button" class="logs-range-button" data-range="30m">30m</button>
@@ -623,18 +723,23 @@
                         <button type="button" class="logs-range-button" data-range="12h">12h</button>
                         <button type="button" class="logs-range-button" data-range="24h">24h</button>
                     </div>
-                </div>
+                </section>
 
-                <!-- Auto Refresh -->
-                <div class="panel logs-auto-panel">
-                    <h3>Auto-refresh</h3>
+                <section class="panel logs-auto-panel kvi-logs-panel">
+                    <div class="kvi-logs-section-heading">
+                        <div>
+                            <span class="section-eyebrow">LIVE MONITORING</span>
+                            <h3>Auto-refresh</h3>
+                            <p>Keep log results updated automatically.</p>
+                        </div>
+                        <span class="kvi-logs-section-icon">↻</span>
+                    </div>
 
-                    <div class="logs-auto-controls">
+                    <div class="logs-auto-controls kvi-logs-auto-controls">
                         <label class="logs-switch" for="logsAutoRefresh">
                             <input type="checkbox" id="logsAutoRefresh">
                             <span class="logs-switch-slider"></span>
                         </label>
-
                         <select id="logsRefreshInterval" aria-label="Auto-refresh interval">
                             <option value="5">5 seconds</option>
                             <option value="10" selected>10 seconds</option>
@@ -646,24 +751,28 @@
                     <p class="logs-muted">
                         Refresh logs automatically using the selected time range.
                     </p>
-                </div>
-
+                </section>
             </div>
 
-            <!-- Search and Actions -->
-            <div class="panel">
-                <div class="logs-search-grid">
+            <!-- Search and filtering -->
+            <section class="panel kvi-logs-panel">
+                <div class="kvi-logs-section-heading">
+                    <div>
+                        <span class="section-eyebrow">LOG ANALYSIS</span>
+                        <h3>Search and filter</h3>
+                        <p>Find relevant messages and narrow results by severity.</p>
+                    </div>
+                    <span class="kvi-logs-section-icon">⌕</span>
+                </div>
 
-                    <div class="logs-field">
+                <div class="logs-search-grid kvi-logs-search-grid">
+                    <div class="logs-field kvi-logs-field">
                         <label for="logsSearch">Search logs</label>
-                        <input
-                            type="search"
-                            id="logsSearch"
-                            placeholder="Search logs (e.g. error, warning, connection)"
-                        >
+                        <input type="search" id="logsSearch"
+                            placeholder="Search errors, warnings, connections...">
                     </div>
 
-                    <div class="logs-field">
+                    <div class="logs-field kvi-logs-field">
                         <label for="logsLevel">Log level</label>
                         <select id="logsLevel">
                             <option value="all">All levels</option>
@@ -674,31 +783,26 @@
                         </select>
                     </div>
 
-                    <div class="logs-action-buttons">
-                        <button
-                            type="button"
-                            class="primary-button"
-                            id="logsRefreshButton"
-                        >↻ Refresh logs</button>
-
-                        <button
-                            type="button"
-                            class="secondary-button"
-                            id="logsDownloadButton"
-                        >⇩ Download</button>
+                    <div class="logs-action-buttons kvi-logs-action-buttons">
+                        <button type="button" class="primary-button" id="logsRefreshButton">
+                            ↻ Refresh logs
+                        </button>
+                        <button type="button" class="secondary-button" id="logsDownloadButton">
+                            ⇩ Download
+                        </button>
                     </div>
-
                 </div>
-            </div>
+            </section>
 
-            <!-- Log Entries -->
-            <div class="panel logs-entries-panel">
-
-                <div class="panel-header">
-                    <h3>Log entries</h3>
-                    <span id="logsEntryCount" class="logs-muted">
-                        No logs loaded
-                    </span>
+            <!-- Log results -->
+            <section class="panel logs-entries-panel kvi-logs-panel kvi-logs-results">
+                <div class="kvi-logs-results-heading">
+                    <div>
+                        <span class="section-eyebrow">QUERY RESULTS</span>
+                        <h3>Log entries</h3>
+                        <p>Container output for the selected workload and time range.</p>
+                    </div>
+                    <span id="logsEntryCount" class="logs-muted">No logs loaded</span>
                 </div>
 
                 <div id="logsLoading" class="logs-message hidden" role="status">
@@ -723,35 +827,60 @@
                         <tbody id="logsTableBody"></tbody>
                     </table>
                 </div>
-
-            </div>
+            </section>
 
         </section>
 
         <!-- History Page -->
-        <section id="historyPage" class="hidden">
-            <div class="panel">
-                <div class="panel-header">
+        <!-- INVESTIGATION HISTORY — PEARL WHITE V2.0 -->
+        <section id="historyPage" class="page-view hidden kvi-history-page">
+
+            <div class="kvi-history-intro">
+                <div>
+                    <span class="section-eyebrow">AI INVESTIGATION RECORDS</span>
                     <h2>Investigation History</h2>
-                    <button id="refreshHistory" type="button">
-                        ↻ Refresh
+                    <p>Review, search and revisit previous Kubernetes AI investigations.</p>
+                </div>
+
+                <div class="kvi-history-intro-icon">◷</div>
+            </div>
+
+            <section class="panel kvi-history-panel">
+
+                <div class="kvi-history-heading">
+                    <div>
+                        <span class="section-eyebrow">ACTIVITY ARCHIVE</span>
+                        <h3>Previous Investigations</h3>
+                        <p>Your recorded investigation activity and results.</p>
+                    </div>
+
+                    <button id="refreshHistory" type="button" class="primary-button">
+                        ↻ Refresh History
                     </button>
                 </div>
 
-                <p id="historyStatus">
-                    Previous AI investigations will appear here.
-                </p>
+                <div class="kvi-history-status" role="status">
+                    <span class="kvi-history-status-icon">ⓘ</span>
+                    <p id="historyStatus">
+                        Previous AI investigations will appear here.
+                    </p>
+                </div>
 
-                <input
-                    id="historySearch"
-                    type="search"
-                    placeholder="Search previous investigations..."
-                />
+                <div class="kvi-history-search">
+                    <span class="kvi-history-search-icon">⌕</span>
+                    <input
+                        id="historySearch"
+                        type="search"
+                        placeholder="Search previous investigations..."
+                        aria-label="Search previous investigations"
+                    />
+                </div>
 
-                <div id="historyList">
+                <div class="kvi-history-list" id="historyList">
                     <p>No investigation history loaded yet.</p>
                 </div>
-            </div>
+
+            </section>
         </section>
 
         <!-- Recommendations Page -->
@@ -813,93 +942,217 @@
         </section>
 
         <!-- Query Page -->
-        <section id="queryPage" class="page-view hidden">
+        <section id="queryPage" class="page-view hidden kvi-query-page">
 
-            <div class="panel query-hero">
-                <div class="placeholder-icon">✦</div>
-                <h2>Ask Kube-InsightAI</h2>
-                <p>
-                    Ask questions about Kubernetes resources, cluster health,
-                    troubleshooting, and operational best practices.
-                </p>
+            <!-- AI Workspace Hero -->
+            <section class="kvi-query-hero">
+                <div class="kvi-query-hero-content">
+                    <span class="kvi-query-kicker">
+                        <span class="kvi-query-sparkle">✦</span>
+                        KUBE-INSIGHTAI INTELLIGENCE
+                    </span>
 
-                <div class="query-suggestions">
-                    <button type="button" class="query-suggestion"
-                        data-query="Explain the current Kubernetes cluster health.">
-                        Explain my cluster health
-                    </button>
+                    <h2>Ask anything about your Kubernetes cluster.</h2>
 
-                    <button type="button" class="query-suggestion"
-                        data-query="How can I troubleshoot a pod that is not starting?">
-                        Troubleshoot a failing pod
-                    </button>
+                    <p>
+                        Investigate cluster health, troubleshoot workloads,
+                        understand Kubernetes events and get operational guidance
+                        using AI-powered assistance.
+                    </p>
 
-                    <button type="button" class="query-suggestion"
-                        data-query="Explain Kubernetes CrashLoopBackOff and how to diagnose it.">
-                        Explain CrashLoopBackOff
-                    </button>
-                </div>
-            </div>
-
-            <div class="panel query-workspace">
-                <form id="queryForm">
-                    <label for="queryInput">Your question</label>
-
-                    <textarea
-                        id="queryInput"
-                        rows="4"
-                        placeholder="Ask a Kubernetes question..."
-                        required
-                    ></textarea>
-
-                    <div class="query-actions">
-                        <span id="queryStatus" role="status">
-                            Ready to help
-                        </span>
-
-                        <button type="submit" class="primary-button"
-                            id="querySubmitButton">
-                            ✦ Ask AI
-                        </button>
+                    <div class="kvi-query-capabilities">
+                        <span><i>✦</i> Cluster insights</span>
+                        <span><i>⌕</i> Troubleshooting</span>
+                        <span><i>⌁</i> Operational guidance</span>
                     </div>
-                </form>
-            </div>
-
-            <div class="panel query-answer-panel hidden" id="queryAnswerPanel">
-                <div class="panel-header">
-                    <h2>AI Response</h2>
-                    <span id="queryRoute"></span>
                 </div>
 
-                <div id="queryAnswer" class="query-answer"></div>
+                <div class="kvi-query-hero-art" aria-hidden="true">
+                    <div class="kvi-query-orbit kvi-query-orbit-outer"></div>
+                    <div class="kvi-query-orbit kvi-query-orbit-inner"></div>
+                    <div class="kvi-query-core">
+                        <span>✦</span>
+                    </div>
+                    <div class="kvi-query-orbit-dot kvi-query-dot-one"></div>
+                    <div class="kvi-query-orbit-dot kvi-query-dot-two"></div>
+                    <div class="kvi-query-orbit-dot kvi-query-dot-three"></div>
+                </div>
+            </section>
 
-                <div id="querySourcesSection" class="hidden">
-                    <h3>Sources</h3>
-                    <ul id="querySources"></ul>
+            <!-- Main Query Workspace -->
+            <div class="kvi-query-layout">
+
+                <div class="kvi-query-main">
+
+                    <!-- Question Input -->
+                    <section class="panel query-workspace kvi-query-input-panel">
+                        <div class="kvi-query-panel-heading">
+                            <div>
+                                <span class="section-eyebrow">AI INVESTIGATION</span>
+                                <h2>What would you like to know?</h2>
+                                <p>Enter a question about your Kubernetes environment.</p>
+                            </div>
+                            <span class="kvi-query-ai-badge">✦ AI Powered</span>
+                        </div>
+
+                        <form id="queryForm">
+                            <label for="queryInput">Your question</label>
+
+                            <textarea
+                                id="queryInput"
+                                rows="5"
+                                placeholder="Example: Why are my pods restarting, and how can I troubleshoot them?"
+                                required
+                            ></textarea>
+
+                            <div class="query-actions kvi-query-submit-row">
+                                <span id="queryStatus" role="status">
+                                    Ready to help
+                                </span>
+
+                                <button
+                                    type="submit"
+                                    class="primary-button"
+                                    id="querySubmitButton"
+                                >
+                                    <span>✦</span> Ask Kube-InsightAI
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <!-- AI Response -->
+                    <section
+                        class="panel query-answer-panel hidden kvi-query-answer-panel"
+                        id="queryAnswerPanel"
+                    >
+                        <div class="panel-header kvi-query-answer-header">
+                            <div>
+                                <span class="section-eyebrow">INTELLIGENCE RESULT</span>
+                                <h2>AI Response</h2>
+                            </div>
+                            <span id="queryRoute"></span>
+                        </div>
+
+                        <div id="queryAnswer" class="query-answer"></div>
+
+                        <div id="querySourcesSection" class="hidden kvi-query-sources">
+                            <h3>Sources</h3>
+                            <ul id="querySources"></ul>
+                        </div>
+
+                        <div id="queryError" class="hidden" role="alert"></div>
+                    </section>
+
                 </div>
 
-                <div id="queryError" class="hidden" role="alert"></div>
+                <!-- Suggested Questions -->
+                <aside class="kvi-query-sidebar">
+                    <section class="panel kvi-query-suggestions-panel">
+                        <div class="kvi-query-panel-heading">
+                            <div>
+                                <span class="section-eyebrow">GET STARTED</span>
+                                <h2>Suggested investigations</h2>
+                            </div>
+                        </div>
+
+                        <p class="kvi-query-sidebar-description">
+                            Select a question to start exploring your Kubernetes environment.
+                        </p>
+
+                        <div class="query-suggestions kvi-query-suggestions">
+
+                            <button
+                                type="button"
+                                class="query-suggestion"
+                                data-query="Explain the current Kubernetes cluster health."
+                            >
+                                <span class="kvi-suggestion-icon">◉</span>
+                                <span>
+                                    <strong>Cluster health</strong>
+                                    <small>Understand your current cluster status.</small>
+                                </span>
+                                <b>→</b>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="query-suggestion"
+                                data-query="How can I troubleshoot a pod that is not starting?"
+                            >
+                                <span class="kvi-suggestion-icon">⌕</span>
+                                <span>
+                                    <strong>Failing pods</strong>
+                                    <small>Investigate pod startup problems.</small>
+                                </span>
+                                <b>→</b>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="query-suggestion"
+                                data-query="Explain Kubernetes CrashLoopBackOff and how to diagnose it."
+                            >
+                                <span class="kvi-suggestion-icon">⌁</span>
+                                <span>
+                                    <strong>CrashLoopBackOff</strong>
+                                    <small>Learn how to diagnose restart loops.</small>
+                                </span>
+                                <b>→</b>
+                            </button>
+
+                        </div>
+                    </section>
+                </aside>
+
             </div>
 
-            <button type="button" class="primary-button"
-                id="backFromQuery">
+            <button
+                type="button"
+                class="primary-button kvi-query-back-button"
+                id="backFromQuery"
+            >
                 ← Back to Overview
             </button>
 
         </section>
 
         <!-- Settings Page -->
-        <section id="settingsPage" class="page-view hidden">
-            <div class="panel">
+        <section id="settingsPage" class="page-view hidden kvi-settings-page">
+
+            <!-- Settings Introduction -->
+            <div class="kvi-settings-intro">
+                <div>
+                    <span class="section-eyebrow">ADMINISTRATION CENTER</span>
+                    <h2>Settings & Access Management</h2>
+                    <p>Manage user accounts, permissions and account security.</p>
+                </div>
+                <span class="kvi-settings-security-badge">
+                    <span class="status-dot"></span> Access Controls
+                </span>
+            </div>
+
+            <!-- User Management -->
+            <section class="panel kvi-settings-users-panel">
+
                 <div class="panel-header settings-users-header">
                     <div>
+                        <span class="section-eyebrow">IDENTITY MANAGEMENT</span>
                         <h2>User Management</h2>
                         <p>Manage access to Kube-InsightAI</p>
                     </div>
 
                     <button id="addUserButton" type="button">
-                        + Add User
+                        <span>＋</span> Add User
                     </button>
+                </div>
+
+                <div class="kvi-settings-table-heading">
+                    <div>
+                        <h3>Registered Users</h3>
+                        <p>Review account roles and access status.</p>
+                    </div>
+                    <span class="kvi-settings-table-icon">♙</span>
                 </div>
 
                 <p id="usersStatus" role="status">
@@ -923,15 +1176,22 @@
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </section>
 
             <!-- Add User Form -->
-            <div id="addUserPanel" class="panel hidden">
-                <div class="panel-header">
-                    <h2>Add User</h2>
+            <section id="addUserPanel" class="panel hidden kvi-settings-form-panel">
+
+                <div class="kvi-settings-form-heading">
+                    <div class="kvi-settings-form-icon">＋</div>
+                    <div>
+                        <span class="section-eyebrow">NEW ACCOUNT</span>
+                        <h2>Add User</h2>
+                        <p>Create a new Kube-InsightAI account.</p>
+                    </div>
                 </div>
 
-                <form id="addUserForm">
+                <form id="addUserForm" class="kvi-settings-form">
+
                     <div class="settings-form-field">
                         <label for="newUsername">Username</label>
                         <input
@@ -965,42 +1225,46 @@
                             <option value="user">Standard User</option>
                             <option value="approver">Approver</option>
                             <option value="admin">Admin</option>
-
                         </select>
                     </div>
 
                     <p id="addUserStatus" role="status" aria-live="polite"></p>
 
                     <div class="settings-form-actions">
-                        <button type="submit" id="saveUserButton">Create User</button>
-                        <button type="button" id="cancelAddUserButton">Cancel</button>
+                        <button type="submit" id="saveUserButton">
+                            Create User
+                        </button>
+                        <button type="button" id="cancelAddUserButton">
+                            Cancel
+                        </button>
                     </div>
+
                 </form>
-            </div>
+            </section>
 
             <!-- Password Management — Admin Only -->
-            <div id="passwordManagementPanel" class="panel hidden">
-                <div class="panel-header">
+            <section id="passwordManagementPanel" class="panel hidden kvi-settings-password-panel">
+
+                <div class="kvi-settings-form-heading">
+                    <div class="kvi-settings-form-icon kvi-password-icon">♙</div>
                     <div>
+                        <span class="section-eyebrow">ACCOUNT SECURITY</span>
                         <h2>Password Management</h2>
-                        <p>Reset passwords for registered users</p>
+                        <p>Reset passwords for registered users.</p>
                     </div>
                 </div>
 
-                <form id="adminPasswordForm">
+                <form id="adminPasswordForm" class="kvi-settings-form">
+
                     <div class="form-group">
-                        <label for="passwordUserSelect">
-                            Select User
-                        </label>
+                        <label for="passwordUserSelect">Select User</label>
                         <select id="passwordUserSelect" required>
                             <option value="">Select a user</option>
                         </select>
                     </div>
 
                     <div class="form-group">
-                        <label for="adminNewPassword">
-                            New Password
-                        </label>
+                        <label for="adminNewPassword">New Password</label>
                         <input
                             type="password"
                             id="adminNewPassword"
@@ -1011,9 +1275,7 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="adminConfirmPassword">
-                            Confirm New Password
-                        </label>
+                        <label for="adminConfirmPassword">Confirm New Password</label>
                         <input
                             type="password"
                             id="adminConfirmPassword"
@@ -1028,8 +1290,10 @@
                     </button>
 
                     <p id="passwordUpdateStatus" role="status"></p>
+
                 </form>
-            </div>
+            </section>
+
         </section>
 
         <!-- Placeholder for Query, Settings, etc. -->
@@ -1045,20 +1309,61 @@
         </section>
 
         <!-- Remediation Approvals Page -->
-        <section id="remediationPage" class="page-view hidden">
-            <div class="panel">
-                <div class="panel-header">
+        <section id="remediationPage" class="page-view hidden kvi-remediation-page">
+
+            <!-- Page Introduction -->
+            <div class="kvi-remediation-intro">
+                <div>
+                    <span class="section-eyebrow">KUBERNETES OPERATIONS</span>
+                    <h2>Remediation Center</h2>
+                    <p>Review proposed cluster changes and control their execution.</p>
+                </div>
+
+                <div class="kvi-remediation-security">
+                    <span class="kvi-remediation-security-dot"></span>
+                    Human Approval Required
+                </div>
+            </div>
+
+            <!-- Remediation Workspace -->
+            <div class="panel kvi-remediation-panel">
+
+                <div class="kvi-remediation-header">
                     <div>
+                        <span class="section-eyebrow">CHANGE CONTROL</span>
                         <h2>Remediation Approvals</h2>
-                        <p>Review, approve, reject, and explicitly execute Kubernetes remediation proposals.</p>
+                        <p>
+                            Review, approve, reject, and explicitly execute
+                            Kubernetes remediation proposals.
+                        </p>
                     </div>
+
                     <button
                         type="button"
                         class="primary-button"
                         id="refreshRemediations"
                     >
-                        ↻ Refresh
+                        <span>↻</span> Refresh
                     </button>
+                </div>
+
+                <div class="kvi-remediation-info">
+                    <div class="kvi-remediation-info-icon">◇</div>
+                    <div>
+                        <strong>Review before execution</strong>
+                        <p>
+                            Proposed actions require your review.
+                            Approval and execution remain separate operations.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="kvi-remediation-list-heading">
+                    <div>
+                        <h3>Pending & Recent Proposals</h3>
+                        <p>Available remediation proposals and their current states.</p>
+                    </div>
+                    <span class="kvi-remediation-list-icon">⚙</span>
                 </div>
 
                 <p id="remediationStatus" role="status">
@@ -1066,128 +1371,213 @@
                 </p>
 
                 <div id="remediationList"></div>
+
             </div>
+
         </section>
 
+
         <!-- LLM CONFIGURATION PAGE -->
-        <section id="llmConfigPage" class="page-view hidden">
+        <section id="llmConfigPage" class="page-view hidden kvi-llm-page">
 
-            <div class="page-header">
+            <!-- Page Introduction -->
+            <div class="kvi-llm-intro">
                 <div>
+                    <span class="section-eyebrow">AI PLATFORM SETTINGS</span>
                     <h2>LLM Configuration</h2>
-                    <p>Manage the AI provider and language model used across Kube-InsightAI.</p>
+                    <p>Configure the intelligence engine powering Kube-InsightAI.</p>
+                </div>
+
+                <div class="kvi-llm-intro-badge">
+                    <span></span> AI Provider Management
                 </div>
             </div>
 
-            <div class="settings-card">
-                <div class="settings-card-header">
-                    <h3>Master LLM Settings</h3>
-                    <span id="llmConfigStatus" class="status-badge">Not configured</span>
+            <!-- Configuration Workspace -->
+            <div class="kvi-llm-layout">
+
+                <!-- Master Configuration -->
+                <div class="settings-card kvi-llm-config-card">
+
+                    <div class="kvi-llm-card-heading">
+                        <div class="kvi-llm-heading-icon">✦</div>
+                        <div>
+                            <span class="section-eyebrow">PROVIDER SETTINGS</span>
+                            <h3>Master LLM Settings</h3>
+                            <p>Choose and configure your AI model provider.</p>
+                        </div>
+
+                        <span id="llmConfigStatus" class="status-badge">
+                            Not configured
+                        </span>
+                    </div>
+
+                    <form id="llmConfigForm" class="kvi-llm-form">
+
+                        <div class="form-group">
+                            <label for="llmProvider">LLM Provider</label>
+                            <select id="llmProvider" name="provider" required>
+                                <option value="">Select provider</option>
+                                <option value="openai">OpenAI</option>
+                                <option value="nvidia">NVIDIA</option>
+                                <option value="deepseek">DeepSeek</option>
+                                <option value="huggingface">Hugging Face</option>
+                                <option value="openrouter">OpenRouter</option>
+                                <option value="ollama">Ollama / vLLM</option>
+                                <option value="llmfoundry">LLMFoundry</option>
+                                <option value="custom">Custom OpenAI-Compatible</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="llmModel">Model Name</label>
+                            <input
+                                type="text"
+                                id="llmModel"
+                                name="model"
+                                placeholder="e.g. gpt-4o, models/gemini-2.5-flash"
+                                required
+                            >
+                        </div>
+
+                        <div class="kvi-llm-form-divider">
+                            <span>API CREDENTIALS & CONNECTION</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="llmApiToken">API Token</label>
+                            <input
+                                type="password"
+                                id="llmApiToken"
+                                name="api_token"
+                                placeholder="Enter API token (leave blank to retain saved token)"
+                                autocomplete="new-password"
+                            >
+                            <small>Credentials are encrypted before being stored.</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="llmBaseUrl">API Base URL</label>
+                            <input
+                                type="url"
+                                id="llmBaseUrl"
+                                name="base_url"
+                                placeholder="https://api.example.com/v1"
+                            >
+                        </div>
+
+                        <div class="form-group kvi-llm-full-width">
+                            <label for="llmAuthHeader">Authentication Header</label>
+                            <input
+                                type="text"
+                                id="llmAuthHeader"
+                                name="auth_header"
+                                value="Authorization: Bearer"
+                                placeholder="Authorization: Bearer"
+                            >
+                            <small>Example: Authorization: Bearer or X-API-Key:</small>
+                        </div>
+
+                        <div class="kvi-llm-temperature-panel kvi-llm-full-width">
+                            <div class="kvi-llm-temperature-heading">
+                                <div>
+                                    <label for="llmTemperature">Model Temperature</label>
+                                    <p>Control response creativity and randomness.</p>
+                                </div>
+                                <span class="kvi-llm-temperature-value">
+                                    <span id="llmTemperatureValue">0.1</span>
+                                </span>
+                            </div>
+
+                            <input
+                                type="range"
+                                id="llmTemperature"
+                                name="temperature"
+                                min="0"
+                                max="2"
+                                step="0.1"
+                                value="0.1"
+                            >
+                            <div class="kvi-llm-temperature-scale">
+                                <span>Precise · 0.0</span>
+                                <span>Balanced · 1.0</span>
+                                <span>Creative · 2.0</span>
+                            </div>
+                        </div>
+
+                        <div class="form-actions kvi-llm-actions kvi-llm-full-width">
+                            <button type="button" id="testLlmConnectionBtn">
+                                Test Connection
+                            </button>
+
+                            <button type="submit" id="saveLlmConfigBtn">
+                                Save Configuration
+                            </button>
+                        </div>
+
+                        <div
+                            id="llmConfigMessage"
+                            class="kvi-llm-message kvi-llm-full-width"
+                            role="status"
+                            aria-live="polite"
+                        ></div>
+
+                    </form>
                 </div>
 
-                <form id="llmConfigForm">
+                <!-- Active Configuration -->
+                <aside class="settings-card kvi-llm-summary-card">
 
-                    <div class="form-group">
-                        <label for="llmProvider">LLM Provider</label>
-                        <select id="llmProvider" name="provider" required>
-                            <option value="">Select provider</option>
-                            <option value="openai">OpenAI</option>
-                            <option value="nvidia">NVIDIA</option>
-                            <option value="deepseek">DeepSeek</option>
-                            <option value="huggingface">Hugging Face</option>
-                            <option value="openrouter">OpenRouter</option>
-                            <option value="ollama">Ollama / vLLM</option>
-                            <option value="llmfoundry">LLMFoundry</option>
-                            <option value="custom">Custom OpenAI-Compatible</option>
-                        </select>
+                    <div class="kvi-llm-summary-heading">
+                        <div class="kvi-llm-summary-icon">◈</div>
+                        <div>
+                            <span class="section-eyebrow">CURRENT STATUS</span>
+                            <h3>Active Configuration</h3>
+                            <p>Current master model information.</p>
+                        </div>
                     </div>
 
-                    <div class="form-group">
-                        <label for="llmModel">Model Name</label>
-                        <input
-                            type="text"
-                            id="llmModel"
-                            name="model"
-                            placeholder="e.g. gpt-4o, models/gemini-2.5-flash"
-                            required
-                        >
+                    <div class="kvi-llm-summary-status">
+                        <span class="kvi-llm-summary-status-dot"></span>
+                        Configuration Overview
                     </div>
 
-                    <div class="form-group">
-                        <label for="llmApiToken">API Token</label>
-                        <input
-                            type="password"
-                            id="llmApiToken"
-                            name="api_token"
-                            placeholder="Enter API token (leave blank to retain saved token)"
-                            autocomplete="new-password"
-                        >
-                        <small>Credentials are encrypted before being stored.</small>
+                    <div class="config-summary kvi-llm-summary-details">
+
+                        <div>
+                            <span>Provider</span>
+                            <strong id="activeLlmProvider">Not configured</strong>
+                        </div>
+
+                        <div>
+                            <span>Model</span>
+                            <strong id="activeLlmModel">Not configured</strong>
+                        </div>
+
+                        <div>
+                            <span>Base URL</span>
+                            <strong id="activeLlmBaseUrl">Not configured</strong>
+                        </div>
+
+                        <div>
+                            <span>Temperature</span>
+                            <strong id="activeLlmTemperature">-</strong>
+                        </div>
+
+                        <div>
+                            <span>Last Updated</span>
+                            <strong id="activeLlmUpdated">-</strong>
+                        </div>
+
                     </div>
 
-                    <div class="form-group">
-                        <label for="llmBaseUrl">API Base URL</label>
-                        <input
-                            type="url"
-                            id="llmBaseUrl"
-                            name="base_url"
-                            placeholder="https://api.example.com/v1"
-                        >
+                    <div class="kvi-llm-security-note">
+                        <span>♧</span>
+                        <p>API credentials are managed securely. Sensitive tokens are not displayed in this summary.</p>
                     </div>
 
-                    <div class="form-group">
-                        <label for="llmAuthHeader">Authentication Header</label>
-                        <input
-                            type="text"
-                            id="llmAuthHeader"
-                            name="auth_header"
-                            value="Authorization: Bearer"
-                            placeholder="Authorization: Bearer"
-                        >
-                        <small>Example: Authorization: Bearer or X-API-Key:</small>
-                    </div>
+                </aside>
 
-                    <div class="form-group">
-                        <label for="llmTemperature">
-                            Temperature: <span id="llmTemperatureValue">0.1</span>
-                        </label>
-                        <input
-                            type="range"
-                            id="llmTemperature"
-                            name="temperature"
-                            min="0"
-                            max="2"
-                            step="0.1"
-                            value="0.1"
-                        >
-                    </div>
-
-                    <div class="form-actions">
-                        <button type="button" id="testLlmConnectionBtn">
-                            Test Connection
-                        </button>
-
-                        <button type="submit" id="saveLlmConfigBtn">
-                            Save Configuration
-                        </button>
-                    </div>
-
-                    <div id="llmConfigMessage" role="status" aria-live="polite"></div>
-
-                </form>
-            </div>
-
-            <div class="settings-card">
-                <h3>Active LLM Configuration</h3>
-                <p>Current master model information.</p>
-
-                <div class="config-summary">
-                    <p><strong>Provider:</strong> <span id="activeLlmProvider">Not configured</span></p>
-                    <p><strong>Model:</strong> <span id="activeLlmModel">Not configured</span></p>
-                    <p><strong>Base URL:</strong> <span id="activeLlmBaseUrl">Not configured</span></p>
-                    <p><strong>Temperature:</strong> <span id="activeLlmTemperature">-</span></p>
-                    <p><strong>Last Updated:</strong> <span id="activeLlmUpdated">-</span></p>
-                </div>
             </div>
 
         </section>
@@ -1212,55 +1602,76 @@
 
 <!-- AI Assistant Panel -->
 <aside
-    class="assistant-panel"
+    class="assistant-panel kvi-assistant-panel"
     id="assistantPanel"
     aria-label="Kube-InsightAI Assistant"
 >
-    <div class="assistant-header">
-        <div class="assistant-brand">
-            <div class="assistant-avatar">✦</div>
-            <div>
+    <div class="assistant-header kvi-assistant-header">
+
+        <div class="assistant-brand kvi-assistant-brand">
+            <div class="assistant-avatar kvi-assistant-avatar">
+                ✦
+            </div>
+
+            <div class="kvi-assistant-brand-info">
                 <h3>Kube-InsightAI</h3>
-                <span><i></i> Assistant • V2.0</span>
+                <span class="kvi-assistant-status">
+                    <i></i>
+                    AI Assistant · V2.0
+                </span>
             </div>
         </div>
 
         <button
             id="closeAssistant"
-            class="close-button"
+            class="close-button kvi-assistant-close"
+            type="button"
             aria-label="Close assistant"
         >
             ×
         </button>
     </div>
 
-    <div class="assistant-messages" id="assistantMessages">
-        <div class="assistant-message assistant-bot-message">
+    <div class="assistant-messages kvi-assistant-messages" id="assistantMessages">
+        <div class="assistant-message assistant-bot-message kvi-assistant-welcome">
+            <div class="kvi-assistant-welcome-icon">✦</div>
             <strong>Hello! I'm Kube-InsightAI.</strong>
             <p>
-                Ask about your Kubernetes cluster...
+                Your Kubernetes intelligence assistant. Ask me about cluster
+                health, workloads, resources, events, and troubleshooting.
             </p>
+            <span class="kvi-assistant-welcome-hint">
+                How can I help you today?
+            </span>
         </div>
     </div>
 
     <!-- Assistant Input -->
-    <form class="assistant-input-area" id="assistantForm">
-        <input
-            type="text"
-            id="assistantInput"
-            placeholder="Ask about your cluster..."
-            autocomplete="off"
-            required
-        />
-        <button
-            type="submit"
-            id="assistantSendButton"
-            aria-label="Send message"
-        >
-            ↑
-        </button>
+    <form class="assistant-input-area kvi-assistant-input-area" id="assistantForm">
+        <div class="kvi-assistant-input-wrap">
+            <input
+                type="text"
+                id="assistantInput"
+                placeholder="Ask about your Kubernetes cluster..."
+                autocomplete="off"
+                required
+            />
+
+            <button
+                type="submit"
+                id="assistantSendButton"
+                aria-label="Send message"
+            >
+                ↑
+            </button>
+        </div>
+
+        <p class="kvi-assistant-disclaimer">
+            AI-generated responses may require verification.
+        </p>
     </form>
 </aside>
+
 <!-- Dashboard CSS -->
 <link rel="stylesheet" href="dashboard.css">
 <link rel="stylesheet" href="dashboard-pearl-v2.css">
