@@ -2456,3 +2456,154 @@ table tbody tr:hover {
     }
 }
 
+
+/* =========================================================
+   PEARL V2 — SIDEBAR & NAVIGATION
+   ========================================================= */
+
+/* Sidebar */
+.sidebar {
+    background: linear-gradient(
+        180deg,
+        #ffffff 0%,
+        #f5f8ff 100%
+    ) !important;
+    border-right: 1px solid #e3eaf4 !important;
+    box-shadow: 4px 0 20px rgba(42, 62, 98, 0.035);
+    color: #34445c !important;
+}
+
+/* Brand */
+.sidebar .brand {
+    color: #263750 !important;
+}
+
+.sidebar .brand > div:last-child {
+    color: #263750 !important;
+}
+
+/* Navigation spacing */
+.sidebar-nav {
+    padding: 26px 12px !important;
+}
+
+.nav-item {
+    color: #687990 !important;
+    background: transparent !important;
+    border-radius: 11px !important;
+    margin-bottom: 5px;
+    transition:
+        background 0.2s ease,
+        color 0.2s ease,
+        transform 0.2s ease;
+}
+
+.nav-item span {
+    color: inherit !important;
+}
+
+.nav-item:hover {
+    background: #edf3ff !important;
+    color: #3975df !important;
+    transform: translateX(2px);
+}
+
+.nav-item.active {
+    background: linear-gradient(
+        110deg,
+        #e8f0ff,
+        #f0edff
+    ) !important;
+    color: #326ed5 !important;
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 #5488ef;
+}
+
+.nav-item.active span {
+    color: #477ff0 !important;
+}
+
+/* Sidebar footer */
+.sidebar-bottom {
+    border-top: 1px solid #e8edf5;
+    color: #8290a4 !important;
+}
+
+/* Page navigation tabs */
+.page-tabs {
+    background: rgba(255, 255, 255, 0.82) !important;
+    border: 1px solid #e4eaf3 !important;
+    border-radius: 14px !important;
+    padding: 6px !important;
+    box-shadow: 0 4px 15px rgba(42, 62, 98, 0.035);
+    gap: 5px;
+}
+
+.page-tab {
+    background: transparent !important;
+    color: #718098 !important;
+    border: 1px solid transparent !important;
+    border-radius: 9px !important;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.page-tab:hover {
+    background: #edf3ff !important;
+    color: #3975df !important;
+}
+
+.page-tab.active {
+    background: linear-gradient(
+        110deg,
+        #e8f0ff,
+        #f0edff
+    ) !important;
+    color: #326ed5 !important;
+    border-color: #dce6fb !important;
+    box-shadow: 0 2px 7px rgba(65, 105, 180, 0.07);
+}
+
+/* Export tab retains its distinct appearance */
+.page-tabs #exportButton {
+    background: linear-gradient(
+        135deg,
+        #397cf0,
+        #7667e9
+    ) !important;
+    color: #ffffff !important;
+    border: none !important;
+}
+
+/* Keyboard accessibility */
+.nav-item:focus-visible,
+.page-tab:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.25);
+    outline-offset: 2px;
+}
+
+/* Responsive navigation */
+@media (max-width: 1200px) {
+    .sidebar {
+        box-shadow: 3px 0 15px rgba(42, 62, 98, 0.045);
+    }
+}
+
+@media (max-width: 800px) {
+    .page-tabs {
+        background: #ffffff !important;
+        overflow-x: auto;
+    }
+
+    .page-tab {
+        white-space: nowrap;
+    }
+}
+
+@media (max-width: 500px) {
+    .page-tabs {
+        border-radius: 11px !important;
+        padding: 4px !important;
+    }
+}
+
