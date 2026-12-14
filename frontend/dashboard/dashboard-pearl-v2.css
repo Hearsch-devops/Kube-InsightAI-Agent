@@ -700,3 +700,106 @@ table tbody tr:hover {
     color: #2864d7 !important;
     border: 1px solid rgba(59, 130, 246, 0.18);
 }
+
+
+/* ==========================================
+   PEARL V2 — HEALTH GAUGE & ALERT REFINEMENT
+   ========================================== */
+
+/* Health gauge: electric blue and lavender */
+#dashboardView .health-ring {
+    background: conic-gradient(
+        from 0deg,
+        #3678f6 0deg,
+        #8065ed 130deg,
+        #b18af5 263deg,
+        #e7edf7 263deg,
+        #e7edf7 360deg
+    ) !important;
+    box-shadow: 0 8px 28px rgba(59, 130, 246, 0.12);
+}
+
+/* Inner gauge surface */
+#dashboardView .health-ring::before {
+    background: #ffffff !important;
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
+}
+
+/* Health score */
+#dashboardView .health-ring-inner strong {
+    color: #3975e8 !important;
+}
+
+#dashboardView .health-ring-inner span {
+    color: #7b879b !important;
+}
+
+/* Healthy status badge */
+#dashboardView .health-label {
+    color: #159b75 !important;
+    background: rgba(16, 185, 129, 0.07);
+    border: 1px solid rgba(16, 185, 129, 0.25) !important;
+    border-radius: 20px;
+    font-weight: 600;
+}
+
+/* Alert progress tracks */
+#dashboardView .health-panel .alert-track {
+    background: #e8edf5 !important;
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    height: 8px;
+    border-radius: 20px;
+}
+
+/* Alert progress fill */
+#dashboardView .health-panel .alert-fill {
+    background: linear-gradient(
+        90deg,
+        #3978f6,
+        #9464ed
+    ) !important;
+    border-radius: 20px;
+}
+
+/* Critical alert color */
+#dashboardView .health-panel .alert-title.critical {
+    color: #e66b79 !important;
+}
+
+/* Warning alert color */
+#dashboardView .health-panel .alert-title.warning {
+    color: #d69a28 !important;
+}
+
+
+/* ==========================================
+   PEARL V2 — MAIN DASHBOARD HEADER
+   ========================================== */
+
+.main-content > .topbar h1 {
+    font-family: 'Inter', sans-serif !important;
+    font-size: clamp(28px, 2.2vw, 34px) !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -1.2px !important;
+    color: #202d43 !important;
+    margin: 10px 0 8px !important;
+}
+
+.main-content > .topbar .subtitle {
+    font-family: 'Inter', sans-serif !important;
+    font-size: 15px !important;
+    font-weight: 400 !important;
+    line-height: 1.6 !important;
+    letter-spacing: 0 !important;
+    color: #718096 !important;
+    margin-top: 0 !important;
+}
+
+.main-content > .topbar .breadcrumb {
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 11px !important;
+    font-weight: 500 !important;
+    letter-spacing: 2px !important;
+    color: #8492aa !important;
+}
