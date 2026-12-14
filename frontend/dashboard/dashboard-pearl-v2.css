@@ -1427,3 +1427,1032 @@ table tbody tr:hover {
     }
 }
 
+
+/* =========================================================
+   PEARL V2 — CLUSTERS PAGE
+   ========================================================= */
+
+#clustersPage {
+    width: 100%;
+    color: #263449 !important;
+}
+
+/* Main cluster panel */
+#clustersPage > .panel {
+    background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.98),
+        rgba(246, 249, 255, 0.96)
+    ) !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 8px 26px rgba(42, 62, 98, 0.06) !important;
+    color: #263449 !important;
+}
+
+/* Panel heading */
+#clustersPage .panel-header {
+    border-bottom: 1px solid #e9eef6 !important;
+    padding-bottom: 16px;
+}
+
+#clustersPage .panel-header h2 {
+    color: #24334b !important;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+#clustersPage .panel-header p {
+    color: #78869b !important;
+}
+
+/* Summary cards */
+#clustersPage .cluster-summary-grid > .panel {
+    background: linear-gradient(
+        145deg,
+        #ffffff,
+        #f3f7ff
+    ) !important;
+    border: 1px solid #e2eaf6 !important;
+    border-radius: 17px !important;
+    box-shadow: 0 6px 18px rgba(48, 76, 125, 0.055) !important;
+    color: #263449 !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#clustersPage .cluster-summary-grid > .panel:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(48, 76, 125, 0.09) !important;
+}
+
+#clustersPage .cluster-summary-grid p {
+    color: #78869b !important;
+}
+
+#clustersPage .cluster-summary-grid h2 {
+    color: #326fe0 !important;
+    font-weight: 750;
+}
+
+/* Resource sections */
+#clustersPage .resource-section {
+    color: #263449 !important;
+}
+
+#clustersPage .resource-section h2 {
+    color: #283750 !important;
+    font-weight: 700;
+}
+
+/* Resource tables */
+#clustersPage .table-container {
+    background: #ffffff !important;
+    border: 1px solid #e3eaf4 !important;
+    border-radius: 15px !important;
+    box-shadow: 0 5px 18px rgba(42, 62, 98, 0.045);
+    overflow-x: auto;
+}
+
+#clustersPage .table-container table {
+    background: #ffffff !important;
+    color: #34445c !important;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+#clustersPage .table-container th,
+#clustersPage .table-container td {
+    border-color: #e9eef5 !important;
+}
+
+#clustersPage .table-container th {
+    background: #f2f6fc !important;
+    color: #52637c !important;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+}
+
+#clustersPage .table-container td {
+    background: #ffffff !important;
+    color: #46566e !important;
+}
+
+#clustersPage .table-container tbody tr:nth-child(even) td {
+    background: #f9fbff !important;
+}
+
+#clustersPage .table-container tbody tr:hover td {
+    background: #eef5ff !important;
+}
+
+#clustersPage .table-container tr:last-child td {
+    border-bottom: none !important;
+}
+
+/* Namespace and resource selectors */
+#clustersPage select {
+    background-color: #ffffff !important;
+    color: #34445c !important;
+    border: 1px solid #d7e1ef !important;
+    border-radius: 10px !important;
+    min-height: 40px;
+}
+
+#clustersPage select:focus {
+    border-color: #6395f5 !important;
+    box-shadow: 0 0 0 3px rgba(69, 126, 238, 0.12) !important;
+    outline: none;
+}
+
+#clustersPage select option {
+    background: #ffffff;
+    color: #34445c;
+}
+
+/* Keyboard accessibility */
+#clustersPage button:focus-visible,
+#clustersPage select:focus-visible {
+    outline: 3px solid rgba(74, 130, 239, 0.28);
+    outline-offset: 2px;
+}
+
+/* Responsive tables */
+@media (max-width: 800px) {
+    #clustersPage .cluster-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #clustersPage .table-container {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 500px) {
+    #clustersPage .cluster-summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    #clustersPage > .panel {
+        padding: 16px !important;
+        border-radius: 16px !important;
+    }
+
+    #clustersPage .table-container {
+        border-radius: 12px !important;
+    }
+}
+
+
+/* =========================================================
+   PEARL V2 — LOGS EXPLORER
+   ========================================================= */
+
+#logsPage {
+    --logs-surface: #ffffff;
+    --logs-input: #f8faff;
+    --logs-border: #e2e9f3;
+    --logs-muted: #77869b;
+    --logs-purple: #477ff0;
+    --logs-purple-light: #8b9ff5;
+
+    color: #293950 !important;
+}
+
+#logsPage .panel {
+    background: linear-gradient(145deg, #ffffff, #f7f9fe) !important;
+    border: 1px solid #e3eaf4 !important;
+    border-radius: 19px !important;
+    box-shadow: 0 7px 24px rgba(42, 62, 98, 0.055) !important;
+    color: #293950 !important;
+}
+
+#logsPage h2,
+#logsPage h3 {
+    color: #273750 !important;
+    font-weight: 700;
+}
+
+#logsPage p,
+#logsPage .logs-muted,
+#logsPage .logs-live-status {
+    color: #78879c !important;
+}
+
+#logsPage .panel-header {
+    border-bottom: 1px solid #e9eef5 !important;
+}
+
+#logsPage .logs-live-indicator {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.10);
+}
+
+/* Filter fields */
+#logsPage .logs-field label {
+    color: #50617a !important;
+    font-weight: 600;
+}
+
+#logsPage input:not([type="checkbox"]),
+#logsPage select {
+    background: #f8faff !important;
+    color: #34445c !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 10px !important;
+}
+
+#logsPage input::placeholder {
+    color: #9aa7b9 !important;
+}
+
+#logsPage input:focus,
+#logsPage select:focus {
+    background: #ffffff !important;
+    border-color: #6595f4 !important;
+    box-shadow: 0 0 0 3px rgba(71, 127, 240, 0.12) !important;
+    outline: none;
+}
+
+#logsPage select:disabled,
+#logsPage input:disabled {
+    background: #edf1f7 !important;
+    color: #9aa5b5 !important;
+    opacity: 0.75;
+}
+
+/* Time range panel */
+#logsPage .logs-time-panel {
+    background: linear-gradient(145deg, #ffffff, #f5f8fe) !important;
+    border: 1px solid #e3eaf4 !important;
+    border-radius: 16px !important;
+}
+
+/* Buttons */
+#logsPage .primary-button,
+#logsPage .secondary-button,
+#logsPage .logs-range-button {
+    border-radius: 10px !important;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+#logsPage .primary-button {
+    background: linear-gradient(135deg, #397cf0, #7667e9) !important;
+    border: 1px solid transparent !important;
+    color: #ffffff !important;
+    box-shadow: 0 5px 13px rgba(71, 110, 224, 0.18);
+}
+
+#logsPage .primary-button:hover:not(:disabled) {
+    filter: brightness(1.05);
+    transform: translateY(-1px);
+}
+
+#logsPage .secondary-button,
+#logsPage .logs-range-button {
+    background: #ffffff !important;
+    color: #52637c !important;
+    border: 1px solid #dce5f0 !important;
+}
+
+#logsPage .secondary-button:hover:not(:disabled),
+#logsPage .logs-range-button:hover {
+    background: #eff5ff !important;
+    border-color: #91b3f5 !important;
+    color: #356fd6 !important;
+}
+
+#logsPage .logs-range-button.active {
+    background: #eaf1ff !important;
+    border-color: #8aaff6 !important;
+    color: #326bd1 !important;
+    font-weight: 700;
+}
+
+#logsPage button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Auto-refresh switch */
+#logsPage .logs-switch-slider {
+    background: #d5deeb !important;
+}
+
+#logsPage .logs-switch input:checked + .logs-switch-slider {
+    background: #477ff0 !important;
+}
+
+#logsPage .logs-switch-slider::before {
+    background: #ffffff !important;
+    box-shadow: 0 1px 4px rgba(30, 50, 80, 0.2);
+}
+
+/* Log entries */
+#logsPage .logs-entries-panel > .panel-header {
+    border-bottom: 1px solid #e5ebf3 !important;
+}
+
+#logsPage .logs-table-container {
+    background: #ffffff !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 14px !important;
+    overflow-x: auto;
+}
+
+#logsPage .logs-table {
+    background: #ffffff !important;
+    color: #40516a !important;
+}
+
+#logsPage .logs-table th,
+#logsPage .logs-table td {
+    border-color: #e9eef5 !important;
+}
+
+#logsPage .logs-table th {
+    background: #f2f6fc !important;
+    color: #586981 !important;
+    font-weight: 700;
+}
+
+#logsPage .logs-table td {
+    color: #46566e !important;
+}
+
+#logsPage .logs-table tbody tr:nth-child(even) {
+    background: #f9fbff !important;
+}
+
+#logsPage .logs-table tbody tr:hover {
+    background: #eef5ff !important;
+}
+
+#logsPage .logs-message {
+    color: #52637b !important;
+}
+
+#logsPage .logs-error {
+    color: #d04459 !important;
+}
+
+/* Log severity badges */
+#logsPage .logs-level-info {
+    background: #eaf2ff !important;
+    color: #3472d9 !important;
+    border: 1px solid #cfe0ff;
+}
+
+#logsPage .logs-level-warn {
+    background: #fff7e6 !important;
+    color: #a96b12 !important;
+    border: 1px solid #f4dfad;
+}
+
+#logsPage .logs-level-error {
+    background: #fff0f1 !important;
+    color: #d04459 !important;
+    border: 1px solid #f6cbd1;
+}
+
+#logsPage .logs-level-debug {
+    background: #f0edff !important;
+    color: #7658c9 !important;
+    border: 1px solid #ded5ff;
+}
+
+/* Accessibility */
+#logsPage button:focus-visible,
+#logsPage input:focus-visible,
+#logsPage select:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.22);
+    outline-offset: 2px;
+}
+
+
+/* =========================================================
+   PEARL V2 — RECOMMENDATIONS PAGE
+   ========================================================= */
+
+#recommendationsPage {
+    width: 100%;
+    color: #293950 !important;
+}
+
+/* Main panels */
+#recommendationsPage .panel {
+    background: linear-gradient(145deg, #ffffff, #f7f9fe) !important;
+    border: 1px solid #e3eaf4 !important;
+    border-radius: 19px !important;
+    box-shadow: 0 7px 24px rgba(42, 62, 98, 0.055) !important;
+    color: #34445c !important;
+}
+
+#recommendationsPage .panel-header {
+    border-bottom: 1px solid #e9eef5 !important;
+}
+
+#recommendationsPage .panel-header h2 {
+    color: #273750 !important;
+    font-weight: 700;
+}
+
+#recommendationsPage .panel-header p {
+    color: #78879c !important;
+}
+
+/* Summary cards */
+#recommendationsPage > .logs-resource-grid .panel {
+    background: linear-gradient(145deg, #ffffff, #f3f7ff) !important;
+    border: 1px solid #e1e9f5 !important;
+    border-radius: 16px !important;
+    box-shadow: 0 5px 18px rgba(42, 62, 98, 0.05) !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#recommendationsPage > .logs-resource-grid .panel:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 22px rgba(42, 62, 98, 0.09) !important;
+}
+
+#recommendationsPage > .logs-resource-grid .panel p {
+    color: #78879c !important;
+}
+
+#recommendationsPage > .logs-resource-grid .panel h2 {
+    color: #3977e5 !important;
+    font-weight: 750;
+}
+
+/* Severity and namespace filters */
+#recommendationsPage #recommendationSeverity,
+#recommendationsPage #recommendationNamespace {
+    background: #f8faff !important;
+    color: #34445c !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 10px !important;
+    min-height: 42px;
+}
+
+#recommendationsPage #recommendationSeverity:focus,
+#recommendationsPage #recommendationNamespace:focus {
+    background: #ffffff !important;
+    border-color: #6595f4 !important;
+    box-shadow: 0 0 0 3px rgba(71, 127, 240, 0.12) !important;
+    outline: none;
+}
+
+#recommendationsPage #recommendationSeverity option,
+#recommendationsPage #recommendationNamespace option {
+    background: #ffffff;
+    color: #34445c;
+}
+
+#recommendationsPage #recommendationsStatus {
+    color: #78879c !important;
+}
+
+/* Recommendation cards */
+#recommendationsPage .recommendation-card {
+    background: linear-gradient(145deg, #ffffff, #f9fbff) !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 16px !important;
+    box-shadow: 0 5px 18px rgba(42, 62, 98, 0.045) !important;
+    color: #34445c !important;
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+#recommendationsPage .recommendation-card:hover {
+    box-shadow: 0 9px 24px rgba(42, 62, 98, 0.08) !important;
+}
+
+#recommendationsPage .recommendation-card .panel-header {
+    border-bottom: 1px solid #edf1f7 !important;
+}
+
+#recommendationsPage .recommendation-card .panel-header strong {
+    color: #293950 !important;
+}
+
+#recommendationsPage .recommendation-card .panel-header p,
+#recommendationsPage .recommendation-card > p {
+    color: #74839a !important;
+}
+
+/* Severity badges — preserve existing severity classes */
+#recommendationsPage .recommendation-severity {
+    border-radius: 20px !important;
+    font-weight: 700;
+    padding: 5px 11px;
+}
+
+#recommendationsPage .recommendation-severity.critical,
+#recommendationsPage .recommendation-severity.high {
+    background: #fff0f1 !important;
+    border: 1px solid #f5cbd1 !important;
+    color: #cf4057 !important;
+}
+
+#recommendationsPage .recommendation-severity.medium {
+    background: #fff7e7 !important;
+    border: 1px solid #f2dfb4 !important;
+    color: #a96c16 !important;
+}
+
+#recommendationsPage .recommendation-severity.low {
+    background: #eaf7ef !important;
+    border: 1px solid #ccebd7 !important;
+    color: #25804b !important;
+}
+
+/* Details and suggested actions */
+#recommendationsPage .recommendation-card details {
+    background: #f8faff !important;
+    border: 1px solid #e6edf6 !important;
+    border-radius: 12px !important;
+    padding: 12px 14px;
+}
+
+#recommendationsPage .recommendation-card summary {
+    color: #426da9 !important;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#recommendationsPage .recommendation-card h4 {
+    color: #34445c !important;
+}
+
+#recommendationsPage .recommendation-card li {
+    color: #64748b !important;
+}
+
+/* Command blocks */
+#recommendationsPage .recommendation-command {
+    background: #f0f4fa !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 12px !important;
+    color: #34445c !important;
+}
+
+#recommendationsPage .recommendation-command code {
+    color: #344f78 !important;
+}
+
+#recommendationsPage .recommendation-command button {
+    background: #e5edfb !important;
+    border: 1px solid #ccdaf2 !important;
+    border-radius: 8px !important;
+    color: #356fd6 !important;
+}
+
+#recommendationsPage .recommendation-command button:hover {
+    background: #dce8fc !important;
+}
+
+/* Filter labels */
+#recommendationsPage .logs-field label {
+    color: #50617a !important;
+    font-weight: 600;
+}
+
+/* Accessibility */
+#recommendationsPage button:focus-visible,
+#recommendationsPage select:focus-visible,
+#recommendationsPage summary:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.24);
+    outline-offset: 2px;
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+    #recommendationsPage .panel {
+        border-radius: 15px !important;
+    }
+
+    #recommendationsPage .recommendation-card {
+        padding: 16px !important;
+    }
+
+    #recommendationsPage > .logs-resource-grid {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
+/* =========================================================
+   PEARL V2 — REMEDIATION APPROVALS
+   ========================================================= */
+
+#remediationPage {
+    width: 100%;
+    color: #293950 !important;
+}
+
+/* Main panel */
+#remediationPage > .panel {
+    background: linear-gradient(145deg, #ffffff, #f7f9fe) !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 8px 26px rgba(42, 62, 98, 0.055) !important;
+    color: #34445c !important;
+}
+
+#remediationPage .panel-header {
+    border-bottom: 1px solid #e9eef5 !important;
+    padding-bottom: 16px;
+}
+
+#remediationPage .panel-header h2 {
+    color: #273750 !important;
+    font-size: 19px;
+    font-weight: 700;
+}
+
+#remediationPage .panel-header p {
+    color: #78879c !important;
+}
+
+/* Refresh button */
+#remediationPage #refreshRemediations {
+    background: linear-gradient(135deg, #397cf0, #7667e9) !important;
+    color: #ffffff !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px !important;
+    font-weight: 600;
+    box-shadow: 0 5px 13px rgba(71, 110, 224, 0.16);
+    transition: all 0.2s ease;
+}
+
+#remediationPage #refreshRemediations:hover:not(:disabled) {
+    filter: brightness(1.05);
+    transform: translateY(-1px);
+}
+
+/* Status and empty/loading messages */
+#remediationPage #remediationStatus {
+    color: #78879c !important;
+    padding: 12px 0;
+}
+
+/* Approval list */
+#remediationPage #remediationList {
+    display: grid;
+    gap: 16px;
+}
+
+/* Remediation cards */
+#remediationPage .remediation-card {
+    background: linear-gradient(145deg, #ffffff, #f8faff) !important;
+    border: 1px solid #e1e9f4 !important;
+    border-radius: 17px !important;
+    box-shadow: 0 5px 18px rgba(42, 62, 98, 0.05) !important;
+    padding: 22px !important;
+    color: #34445c !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#remediationPage .remediation-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 25px rgba(42, 62, 98, 0.09) !important;
+}
+
+#remediationPage .remediation-card h3 {
+    color: #293950 !important;
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+
+#remediationPage .remediation-card p {
+    color: #687990 !important;
+    line-height: 1.65;
+}
+
+#remediationPage .remediation-card p:last-of-type {
+    color: #52647d !important;
+}
+
+/* Approval actions */
+#remediationPage .remediation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 15px;
+    border-top: 1px solid #e9eef5;
+}
+
+#remediationPage .remediation-actions button {
+    min-height: 39px;
+    padding: 9px 16px;
+    border-radius: 9px !important;
+    font-weight: 650;
+    transition: all 0.2s ease;
+}
+
+/* Approve */
+#remediationPage .remediation-actions button:first-child {
+    background: #eaf7ef !important;
+    color: #21804b !important;
+    border: 1px solid #c8e9d5 !important;
+}
+
+#remediationPage .remediation-actions button:first-child:hover:not(:disabled) {
+    background: #d9f1e2 !important;
+    border-color: #9ed7b4 !important;
+}
+
+/* Reject */
+#remediationPage .remediation-actions button:nth-child(2) {
+    background: #fff0f1 !important;
+    color: #ce4057 !important;
+    border: 1px solid #f4cbd1 !important;
+}
+
+#remediationPage .remediation-actions button:nth-child(2):hover:not(:disabled) {
+    background: #ffe2e5 !important;
+    border-color: #edabb5 !important;
+}
+
+/* Button interaction and accessibility */
+#remediationPage .remediation-actions button:active {
+    transform: scale(0.98);
+}
+
+#remediationPage button:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.24);
+    outline-offset: 3px;
+}
+
+#remediationPage button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+    #remediationPage > .panel {
+        padding: 17px !important;
+        border-radius: 16px !important;
+    }
+
+    #remediationPage .remediation-card {
+        padding: 17px !important;
+    }
+
+    #remediationPage .remediation-actions {
+        flex-direction: column;
+    }
+
+    #remediationPage .remediation-actions button {
+        width: 100%;
+    }
+}
+
+
+/* =========================================================
+   PEARL V2 — HISTORY PAGE
+   ========================================================= */
+
+#historyPage {
+    width: 100%;
+    color: #293950 !important;
+}
+
+/* Main panel */
+#historyPage .panel {
+    background: linear-gradient(145deg, #ffffff, #f7f9fe) !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 8px 26px rgba(42, 62, 98, 0.055) !important;
+    color: #34445c !important;
+}
+
+/* Header */
+#historyPage .panel-header {
+    border-bottom: 1px solid #e9eef5 !important;
+    padding-bottom: 16px;
+}
+
+#historyPage .panel-header h2 {
+    color: #273750 !important;
+    font-size: 19px;
+    font-weight: 700;
+}
+
+/* Status */
+#historyPage #historyStatus {
+    color: #78879c !important;
+}
+
+/* Search */
+#historyPage #historySearch {
+    background: #f8faff !important;
+    color: #34445c !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 10px !important;
+    min-height: 43px;
+}
+
+#historyPage #historySearch::placeholder {
+    color: #9aa7b9 !important;
+}
+
+#historyPage #historySearch:focus {
+    background: #ffffff !important;
+    border-color: #6595f4 !important;
+    box-shadow: 0 0 0 3px rgba(71, 127, 240, 0.12) !important;
+    outline: none;
+}
+
+/* Refresh */
+#historyPage #refreshHistory {
+    background: linear-gradient(135deg, #397cf0, #7667e9) !important;
+    color: #ffffff !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px !important;
+    font-weight: 600;
+    box-shadow: 0 5px 13px rgba(71, 110, 224, 0.16);
+    transition: all 0.2s ease;
+}
+
+#historyPage #refreshHistory:hover:not(:disabled) {
+    filter: brightness(1.05);
+    transform: translateY(-1px);
+}
+
+#historyPage #refreshHistory:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.24);
+    outline-offset: 3px;
+}
+
+#historyPage #refreshHistory:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* History list */
+#historyPage #historyList {
+    display: grid;
+    gap: 15px;
+}
+
+#historyPage #historyList > p {
+    color: #78879c !important;
+    background: #f8faff;
+    border: 1px dashed #dce5f0;
+    border-radius: 13px;
+    padding: 20px;
+}
+
+/* History cards */
+#historyPage .history-card {
+    background: linear-gradient(145deg, #ffffff, #f9fbff) !important;
+    border: 1px solid #e2e9f3 !important;
+    border-radius: 16px !important;
+    box-shadow: 0 5px 18px rgba(42, 62, 98, 0.045) !important;
+    padding: 20px !important;
+    color: #34445c !important;
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+#historyPage .history-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 23px rgba(42, 62, 98, 0.08) !important;
+}
+
+#historyPage .history-question {
+    color: #293950 !important;
+    font-weight: 650;
+    line-height: 1.6;
+}
+
+/* Timestamp and metadata */
+#historyPage .history-timestamp,
+#historyPage .history-metadata {
+    color: #8795a9 !important;
+    font-size: 12px;
+}
+
+/* Response */
+#historyPage .history-response {
+    color: #52637b !important;
+    line-height: 1.7;
+}
+
+/* Expand/collapse control */
+#historyPage .history-toggle {
+    background: #edf3ff !important;
+    color: #356fd6 !important;
+    border: 1px solid #d4e2fa !important;
+    border-radius: 9px !important;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+#historyPage .history-toggle:hover {
+    background: #e1ebff !important;
+    border-color: #a9c4f5 !important;
+}
+
+/* Expanded answer */
+#historyPage .history-answer {
+    background: #f7f9fd !important;
+    border: 1px solid #e6edf6 !important;
+    border-radius: 12px !important;
+    padding: 16px !important;
+    color: #465971 !important;
+}
+
+#historyPage .history-answer li {
+    color: #52637b !important;
+    line-height: 1.65;
+}
+
+/* Keyboard accessibility */
+#historyPage button:focus-visible,
+#historyPage input:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.22);
+    outline-offset: 2px;
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+    #historyPage .panel {
+        padding: 17px !important;
+        border-radius: 16px !important;
+    }
+
+    #historyPage .history-card {
+        padding: 16px !important;
+    }
+
+    #historyPage .history-answer {
+        padding: 12px !important;
+    }
+}
+
+
+/* =========================================================
+   PEARL V2 — DASHBOARD EXPORT BUTTON
+   ========================================================= */
+
+#exportButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    background: linear-gradient(
+        135deg,
+        #397cf0,
+        #7667e9
+    ) !important;
+
+    color: #ffffff !important;
+    border: 1px solid transparent !important;
+    border-radius: 11px !important;
+
+    padding: 10px 17px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+
+    box-shadow: 0 5px 14px rgba(71, 110, 224, 0.19);
+
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease,
+        filter 0.2s ease;
+}
+
+#exportButton:hover {
+    filter: brightness(1.06);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 19px rgba(71, 110, 224, 0.25);
+}
+
+#exportButton:active {
+    transform: translateY(0);
+    box-shadow: 0 3px 8px rgba(71, 110, 224, 0.16);
+}
+
+#exportButton:focus-visible {
+    outline: 3px solid rgba(71, 127, 240, 0.28);
+    outline-offset: 3px;
+}
+
+/* Keep Export visually distinct from regular navigation tabs */
+.page-tabs #exportButton {
+    margin-left: 5px;
+}
+
+@media (max-width: 640px) {
+    #exportButton {
+        padding: 9px 13px;
+        font-size: 12px;
+    }
+}
+
