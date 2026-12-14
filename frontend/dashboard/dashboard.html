@@ -174,20 +174,31 @@
         </div>
 
         <!-- Dashboard Content -->
-        <section id="dashboardView" class="page-view">
+        <section id="dashboardView" class="page-view kvi-overview">
 
-            <!-- Cluster Health -->
-            <section class="panel health-panel">
+            <!-- Overview introduction -->
+            <section class="kvi-overview-intro">
+                <div>
+                    <p class="section-eyebrow">KUBERNETES CONTROL CENTER</p>
+                    <h2>Cluster Overview</h2>
+                    <p>Monitor cluster health, resource utilization and Kubernetes activity.</p>
+                </div>
+                <span class="live-badge">
+                    <span class="status-dot"></span> LIVE DATA
+                </span>
+            </section>
+
+            <!-- Cluster health -->
+            <section class="panel health-panel kvi-health-panel">
                 <div class="panel-heading">
                     <div>
-                        <p class="section-eyebrow">CLUSTER OVERVIEW</p>
+                        <p class="section-eyebrow">CLUSTER STATUS</p>
                         <h2>Cluster Health</h2>
                     </div>
-                    <span class="live-badge"><span class="status-dot"></span> LIVE PREVIEW</span>
+                    <span class="health-label" id="healthLabel">Degraded</span>
                 </div>
 
                 <div class="health-grid">
-
                     <div class="health-score">
                         <div class="health-ring">
                             <div class="health-ring-inner">
@@ -195,7 +206,6 @@
                                 <span>/ 100</span>
                             </div>
                         </div>
-                        <span class="health-label" id="healthLabel">Degraded</span>
                     </div>
 
                     <div class="alert-metrics">
@@ -237,138 +247,144 @@
                                 <b class="danger-text" id="notReadyNodes">0 down</b>
                             </div>
                         </div>
-                        
                         <div class="stat-row">
                             <span>⌁ &nbsp; Version</span>
                             <b class="outline-badge" id="clusterVersion">v1.34.8</b>
                         </div>
-                        
                         <div class="stat-row">
                             <span>◉ &nbsp; CPU Capacity</span>
                             <b id="cpuCapacity">4 cores</b>
                         </div>
-                        
                         <div class="stat-row">
                             <span>▰ &nbsp; Memory Allocatable</span>
                             <b id="memoryAllocatable">9.47 GiB</b>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Kubernetes resource inventory -->
+            <section class="kvi-resource-section">
+                <div class="kvi-section-heading">
+                    <div>
+                        <p class="section-eyebrow">RESOURCE INVENTORY</p>
+                        <h2>Kubernetes Resources</h2>
+                    </div>
+                    <p>Live resource health</p>
+                </div>
+
+                <div class="resource-grid kvi-resource-grid">
+
+                    <div class="resource-card" id="podsResourceCard">
+                        <div class="resource-top">
+                            <div class="resource-icon purple-bg">⬡</div>
+                            <span class="resource-percentage" id="podsPercentage">0%</span>
+                        </div>
+                        <h3>Pods</h3>
+                        <p class="resource-count">
+                            <strong id="podsHealthy">0</strong> /
+                            <span id="podsTotal">0</span> healthy
+                        </p>
+                        <div class="mini-progress">
+                            <div id="podsProgress" style="width:0%"></div>
+                        </div>
+                        <div class="resource-status-list" id="podsList"></div>
+                    </div>
+
+                    <div class="resource-card" id="servicesResourceCard">
+                        <div class="resource-top">
+                            <div class="resource-icon cyan-bg">▤</div>
+                            <span class="resource-percentage" id="servicesPercentage">0%</span>
+                        </div>
+                        <h3>Services</h3>
+                        <p class="resource-count">
+                            <strong id="servicesHealthy">0</strong> /
+                            <span id="servicesTotal">0</span> healthy
+                        </p>
+                        <div class="mini-progress">
+                            <div id="servicesProgress" style="width:0%"></div>
+                        </div>
+                        <div class="resource-status-list" id="servicesList"></div>
+                    </div>
+
+                    <div class="resource-card" id="deploymentsResourceCard">
+                        <div class="resource-top">
+                            <div class="resource-icon blue-bg">☁</div>
+                            <span class="resource-percentage" id="deploymentsPercentage">0%</span>
+                        </div>
+                        <h3>Deployments</h3>
+                        <p class="resource-count">
+                            <strong id="deploymentsHealthy">0</strong> /
+                            <span id="deploymentsTotal">0</span> healthy
+                        </p>
+                        <div class="mini-progress">
+                            <div id="deploymentsProgress" style="width:0%"></div>
+                        </div>
+                        <div class="resource-status-list" id="deploymentsList"></div>
+                    </div>
+
+                    <div class="resource-card" id="ingressesResourceCard">
+                        <div class="resource-top">
+                            <div class="resource-icon pink-bg">◎</div>
+                            <span class="resource-percentage" id="ingressesPercentage">0%</span>
+                        </div>
+                        <h3>Ingresses</h3>
+                        <p class="resource-count">
+                            <strong id="ingressesHealthy">0</strong> /
+                            <span id="ingressesTotal">0</span> healthy
+                        </p>
+                        <div class="mini-progress">
+                            <div id="ingressesProgress" style="width:0%"></div>
+                        </div>
+                        <div class="resource-status-list" id="ingressesList">
+                            <div><span class="status-dot"></span>No Ingress resources found</div>
                         </div>
                     </div>
 
                 </div>
             </section>
 
-            <!-- Resource Cards -->
-            <div class="resource-grid">
+            <!-- Activity and AI assistance -->
+            <div class="bottom-grid kvi-overview-bottom">
 
-                <!-- Pods -->
-                <div class="resource-card" id="podsResourceCard">
-                    <div class="resource-top">
-                        <div class="resource-icon purple-bg">⬡</div>
-                        <span class="resource-percentage" id="podsPercentage">0%</span>
-                    </div>
-                    <h3>Pods</h3>
-                    <p class="resource-count">
-                        <strong id="podsHealthy">0</strong> / <span id="podsTotal">0</span> healthy
-                    </p>
-                    <div class="mini-progress">
-                        <div id="podsProgress" style="width:0%"></div>
-                    </div>
-                    <div class="resource-status-list" id="podsList"></div>
-                </div>
-
-                <!-- Services -->
-                <div class="resource-card" id="servicesResourceCard">
-                    <div class="resource-top" >
-                        <div class="resource-icon cyan-bg">▤</div>
-                        <span class="resource-percentage" id="servicesPercentage">0%</span>
-                    </div>
-                    <h3>Services</h3>
-                    <p class="resource-count">
-                        <strong id="servicesHealthy">0</strong> / <span id="servicesTotal">0</span> healthy
-                    </p>
-                    <div class="mini-progress">
-                        <div id="servicesProgress" style="width:0%"></div>
-                    </div>
-                    <div class="resource-status-list" id="servicesList"></div>
-                </div>
-
-                <!-- Deployments -->
-                <div class="resource-card" id="deploymentsResourceCard">
-                    <div class="resource-top">
-                        <div class="resource-icon blue-bg">☁</div>
-                        <span class="resource-percentage" id="deploymentsPercentage">0%</span>
-                    </div>
-                    <h3>Deployments</h3>
-                    <p class="resource-count">
-                        <strong id="deploymentsHealthy">0</strong> / <span id="deploymentsTotal">0</span> healthy
-                    </p>
-                    <div class="mini-progress">
-                        <div id="deploymentsProgress" style="width:0%"></div>
-                    </div>
-                    <div class="resource-status-list" id="deploymentsList"></div>
-                </div>
-
-                <div class="resource-card" id="ingressesResourceCard">
-                    <div class="resource-top">
-                        <div class="resource-icon pink-bg">◎</div>
-                        <span class="resource-percentage" id="ingressesPercentage">0%</span>
-                    </div>
-                
-                    <h3>Ingresses</h3>
-                
-                    <p class="resource-count">
-                        <strong id="ingressesHealthy">0</strong> /
-                        <span id="ingressesTotal">0</span> healthy
-                    </p>
-                
-                    <div class="mini-progress">
-                        <div id="ingressesProgress" style="width:0%"></div>
-                    </div>
-                
-                    <div class="resource-status-list" id="ingressesList">
-                        <div>
-                            <span class="status-dot"></span>
-                            No Ingress resources found
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Lower Dashboard -->
-            <div class="bottom-grid">
-
-                <section class="panel activity-panel">
+                <section class="panel activity-panel kvi-activity-panel">
                     <div class="section-header">
                         <div>
-                            <p class="section-eyebrow">SYSTEM EVENTS</p>
+                            <p class="section-eyebrow">CLUSTER EVENTS</p>
                             <h2>Recent Activity</h2>
                         </div>
-                
                         <button class="text-button">View all →</button>
                     </div>
-                
-                    <div class="activity-list" id="activityList">
-                    </div>
+                    <div class="activity-list" id="activityList"></div>
                 </section>
 
-                <section class="panel quick-panel">
+                <section class="panel quick-panel kvi-ai-panel">
                     <div class="panel-heading">
                         <div>
-                            <p class="section-eyebrow">AI OPERATIONS</p>
-                            <h2>Quick Actions</h2>
+                            <p class="section-eyebrow">INTELLIGENT KUBERNETES OPERATIONS</p>
+                            <h2>AI Assistance</h2>
+                            <p class="kvi-ai-description">
+                                Ask Kube-InsightAI to investigate issues and understand your cluster.
+                            </p>
                         </div>
                     </div>
 
-                    <button class="quick-action" data-assistant-query="Show me the current critical issues in my cluster">
-                        <span>◉</span> Analyze critical issues <b>→</b>
-                    </button>
-                    <button class="quick-action" data-assistant-query="Why is payment-processor in CrashLoopBackOff?">
-                        <span>⌕</span> Investigate failed pods <b>→</b>
-                    </button>
-                    <button class="quick-action" data-assistant-query="Show me the health of my Kubernetes cluster">
-                        <span>⌁</span> Run health check <b>→</b>
-                    </button>
+                    <div class="kvi-ai-actions">
+                        <button class="quick-action"
+                            data-assistant-query="Show me the current critical issues in my cluster">
+                            <span>◉</span> Analyze critical issues <b>→</b>
+                        </button>
+
+                        <button class="quick-action"
+                            data-assistant-query="Why is payment-processor in CrashLoopBackOff?">
+                            <span>⌕</span> Investigate failed pods <b>→</b>
+                        </button>
+
+                        <button class="quick-action"
+                            data-assistant-query="Show me the health of my Kubernetes cluster">
+                            <span>⌁</span> Run health check <b>→</b>
+                        </button>
+                    </div>
                 </section>
 
             </div>

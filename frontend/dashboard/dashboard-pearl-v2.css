@@ -2607,3 +2607,392 @@ table tbody tr:hover {
     }
 }
 
+
+/* =========================================================
+   KUBE-INSIGHTAI V2.0 — PEARL WHITE OVERVIEW REDESIGN
+   ========================================================= */
+
+.kvi-overview {
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    color: #26344a;
+}
+
+/* Overview introduction */
+.kvi-overview-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 8px 4px 2px;
+}
+
+.kvi-overview-intro h2 {
+    margin: 5px 0 7px;
+    color: #17243b;
+    font-size: 27px;
+    font-weight: 750;
+    letter-spacing: -0.8px;
+}
+
+.kvi-overview-intro > div > p:last-child {
+    margin: 0;
+    color: #8491a5;
+    font-size: 13px;
+}
+
+.kvi-overview-intro .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    color: #16865d;
+    background: #eaf9f2;
+    border: 1px solid #c9efdc;
+    border-radius: 30px;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+}
+
+/* Shared section headings */
+.kvi-overview .section-eyebrow {
+    margin: 0 0 7px;
+    color: #8291a8;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 1.5px;
+}
+
+.kvi-overview .panel-heading h2,
+.kvi-overview .section-header h2,
+.kvi-overview .kvi-section-heading h2 {
+    margin: 0;
+    color: #202e45;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+}
+
+/* Main cluster health panel */
+.kvi-overview .kvi-health-panel {
+    padding: 26px;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 5% 5%, rgba(91, 145, 255, 0.07), transparent 32%),
+        linear-gradient(135deg, #ffffff 0%, #f9fbff 100%);
+    border: 1px solid #e5ebf5;
+    border-radius: 22px;
+    box-shadow: 0 12px 35px rgba(44, 67, 108, 0.055);
+}
+
+.kvi-overview .kvi-health-panel > .panel-heading {
+    margin-bottom: 24px;
+}
+
+.kvi-overview .kvi-health-panel .health-grid {
+    display: grid;
+    grid-template-columns: minmax(175px, 0.75fr) minmax(250px, 1.2fr) minmax(230px, 1fr);
+    align-items: center;
+    gap: 28px;
+}
+
+.kvi-overview .kvi-health-panel .health-score {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.kvi-overview .kvi-health-panel .health-ring {
+    width: 158px;
+    height: 158px;
+}
+
+.kvi-overview .kvi-health-panel .alert-metrics {
+    min-width: 0;
+}
+
+.kvi-overview .kvi-health-panel .cluster-stats {
+    padding: 17px;
+    background: rgba(242, 246, 253, 0.78);
+    border: 1px solid #e8edf6;
+    border-radius: 16px;
+}
+
+.kvi-overview .kvi-health-panel .stat-row {
+    padding: 11px 0;
+    border-bottom: 1px solid #e6ebf3;
+    color: #65748b;
+    font-size: 12px;
+}
+
+.kvi-overview .kvi-health-panel .stat-row:last-child {
+    border-bottom: 0;
+}
+
+.kvi-overview .kvi-health-panel .stat-row b {
+    color: #26364f;
+    font-size: 12px;
+}
+
+/* Resource inventory heading */
+.kvi-section-heading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.kvi-section-heading > p {
+    margin: 0 0 2px;
+    color: #91a0b4;
+    font-size: 12px;
+}
+
+/* Resource cards */
+.kvi-overview .kvi-resource-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 17px;
+}
+
+.kvi-overview .resource-card {
+    min-width: 0;
+    padding: 20px;
+    background: linear-gradient(145deg, #ffffff, #fbfcff);
+    border: 1px solid #e6ebf4;
+    border-radius: 18px;
+    box-shadow: 0 7px 22px rgba(42, 65, 105, 0.045);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.kvi-overview .resource-card:hover {
+    transform: translateY(-3px);
+    border-color: #cbdafa;
+    box-shadow: 0 13px 28px rgba(53, 91, 157, 0.09);
+}
+
+.kvi-overview .resource-card h3 {
+    margin: 17px 0 8px;
+    color: #26364e;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.kvi-overview .resource-count {
+    color: #8794a8;
+    font-size: 12px;
+}
+
+.kvi-overview .resource-count strong {
+    color: #263e63;
+    font-size: 20px;
+    font-weight: 750;
+}
+
+.kvi-overview .resource-percentage {
+    color: #3977e8;
+    font-size: 12px;
+    font-weight: 750;
+}
+
+.kvi-overview .mini-progress {
+    height: 6px;
+    margin: 14px 0;
+    overflow: hidden;
+    background: #edf1f8;
+    border-radius: 20px;
+}
+
+.kvi-overview .mini-progress > div {
+    height: 100%;
+    background: linear-gradient(90deg, #4387f5, #9275ee);
+    border-radius: inherit;
+}
+
+.kvi-overview .resource-status-list {
+    color: #74839a;
+    font-size: 11px;
+}
+
+.kvi-overview .resource-status-list > div {
+    padding: 5px 0;
+    overflow-wrap: anywhere;
+}
+
+/* Activity and AI assistance */
+.kvi-overview .kvi-overview-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+    align-items: stretch;
+    gap: 20px;
+}
+
+.kvi-overview .kvi-activity-panel,
+.kvi-overview .kvi-ai-panel {
+    min-width: 0;
+    padding: 23px;
+    background: linear-gradient(145deg, #ffffff, #fafbff);
+    border: 1px solid #e6ebf4;
+    border-radius: 20px;
+    box-shadow: 0 9px 26px rgba(42, 65, 105, 0.05);
+}
+
+.kvi-overview .kvi-activity-panel .section-header {
+    margin-bottom: 17px;
+}
+
+.kvi-overview .kvi-activity-panel .activity-item {
+    padding: 13px 0;
+    border-bottom: 1px solid #edf0f6;
+}
+
+.kvi-overview .kvi-activity-panel .activity-item:last-child {
+    border-bottom: 0;
+}
+
+.kvi-overview .kvi-activity-panel .activity-item strong {
+    color: #30415c;
+    font-size: 12px;
+}
+
+.kvi-overview .kvi-activity-panel .activity-item p {
+    margin: 5px 0;
+    color: #74839a;
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .kvi-activity-panel .activity-item small {
+    color: #9aa6b8;
+    font-size: 10px;
+}
+
+/* AI Assistance card */
+.kvi-overview .kvi-ai-panel {
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 100% 0%, rgba(153, 130, 255, 0.12), transparent 42%),
+        linear-gradient(145deg, #ffffff, #f7f8ff);
+}
+
+.kvi-overview .kvi-ai-panel .panel-heading {
+    margin-bottom: 20px;
+}
+
+.kvi-overview .kvi-ai-panel .panel-heading h2 {
+    font-size: 21px;
+}
+
+.kvi-ai-description {
+    margin: 9px 0 0;
+    color: #8190a6;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.kvi-ai-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.kvi-overview .kvi-ai-panel .quick-action {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 14px;
+    color: #425573;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid #e6eafa;
+    border-radius: 12px;
+    font-size: 12px;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.kvi-overview .kvi-ai-panel .quick-action:hover {
+    transform: translateX(3px);
+    color: #2869d9;
+    background: #f1f5ff;
+    border-color: #cbdafa;
+}
+
+.kvi-overview .kvi-ai-panel .quick-action > span {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    flex: 0 0 27px;
+    color: #557ce5;
+    background: #edf2ff;
+    border-radius: 9px;
+}
+
+.kvi-overview .kvi-ai-panel .quick-action b {
+    margin-left: auto;
+    color: #8296c4;
+}
+
+/* Responsive layout */
+@media (max-width: 1100px) {
+    .kvi-overview .kvi-health-panel .health-grid {
+        grid-template-columns: minmax(140px, 0.7fr) minmax(220px, 1.3fr);
+    }
+
+    .kvi-overview .kvi-health-panel .cluster-stats {
+        grid-column: 1 / -1;
+    }
+
+    .kvi-overview .kvi-resource-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .kvi-overview .kvi-overview-bottom {
+        grid-template-columns: 1fr;
+    }
+
+    .kvi-overview .kvi-health-panel .health-grid {
+        grid-template-columns: 1fr;
+        gap: 22px;
+    }
+
+    .kvi-overview .kvi-health-panel .cluster-stats {
+        grid-column: auto;
+    }
+
+    .kvi-overview-intro {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 480px) {
+    .kvi-overview .kvi-resource-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .kvi-overview .kvi-health-panel,
+    .kvi-overview .kvi-activity-panel,
+    .kvi-overview .kvi-ai-panel {
+        padding: 17px;
+    }
+
+    .kvi-overview-intro h2 {
+        font-size: 23px;
+    }
+
+    .kvi-section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
