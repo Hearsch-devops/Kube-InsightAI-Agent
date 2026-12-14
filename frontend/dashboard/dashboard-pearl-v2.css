@@ -1,0 +1,613 @@
+/* ==========================================================================
+   KUBE-INSIGHTAI V2.0 — PEARL WHITE / LIGHT SPATIAL GLASS
+   Additive theme override.
+
+   SAFETY:
+   - This is designed to be loaded AFTER the existing dashboard.css.
+   - Keep the original dashboard.css intact; this file overrides presentation.
+   - It does not change IDs, classes, JavaScript hooks, API behavior, or layout
+     structure. If a selector does not exist in the current HTML, it has no
+     effect.
+   ========================================================================== */
+
+/* 1. Design tokens */
+:root {
+    color-scheme: light;
+
+    --bg: #f5f7fb;
+    --bg-primary: #f8fafc;
+    --bg-secondary: #eef2f8;
+    --panel: rgba(255, 255, 255, 0.78);
+    --panel-solid: #ffffff;
+    --panel-hover: rgba(255, 255, 255, 0.94);
+
+    --text: #263247;
+    --text-primary: #1e293b;
+    --text-secondary: #64748b;
+    --text-muted: #94a3b8;
+
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --secondary: #8b5cf6;
+    --secondary-soft: #f5f3ff;
+    --accent: #06b6d4;
+    --accent-soft: #ecfeff;
+
+    --success: #16a34a;
+    --success-soft: #f0fdf4;
+    --warning: #d97706;
+    --warning-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --info: #0284c7;
+    --info-soft: #f0f9ff;
+
+    --border: rgba(148, 163, 184, 0.24);
+    --border-strong: rgba(100, 116, 139, 0.34);
+    --glass-border: rgba(255, 255, 255, 0.82);
+
+    --shadow-sm: 0 2px 8px rgba(31, 48, 78, 0.05);
+    --shadow-md: 0 8px 24px rgba(31, 48, 78, 0.08);
+    --shadow-lg: 0 16px 42px rgba(31, 48, 78, 0.11);
+    --shadow-blue: 0 8px 22px rgba(37, 99, 235, 0.16);
+
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --radius-xl: 26px;
+
+    --transition-fast: 160ms ease;
+    --transition-normal: 220ms ease;
+
+    /* Compatibility aliases for common legacy variable names. */
+    --bg-color: var(--bg);
+    --background: var(--bg);
+    --card-bg: var(--panel);
+    --surface: var(--panel);
+    --surface-color: var(--panel);
+    --text-color: var(--text);
+    --muted: var(--text-secondary);
+    --border-color: var(--border);
+    --accent-color: var(--primary);
+}
+
+/* 2. Global foundation */
+html {
+    min-height: 100%;
+    background: var(--bg);
+    scroll-behavior: smooth;
+}
+
+body {
+    color: var(--text);
+    background:
+        radial-gradient(ellipse at 12% 0%, rgba(191, 219, 254, 0.34), transparent 34%),
+        radial-gradient(ellipse at 92% 12%, rgba(221, 214, 254, 0.28), transparent 32%),
+        linear-gradient(145deg, #fbfcff 0%, #f3f6fb 55%, #f8faff 100%);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    color: var(--text-primary);
+    letter-spacing: -0.025em;
+}
+
+p, label, small {
+    color: inherit;
+}
+
+a {
+    color: var(--primary);
+    text-decoration-color: rgba(37, 99, 235, 0.35);
+    text-underline-offset: 3px;
+}
+
+a:hover {
+    color: var(--primary-hover);
+}
+
+button, input, select, textarea {
+    font: inherit;
+}
+
+button {
+    transition:
+        background-color var(--transition-fast),
+        border-color var(--transition-fast),
+        color var(--transition-fast),
+        box-shadow var(--transition-fast),
+        transform var(--transition-fast);
+}
+
+:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, 0.28);
+    outline-offset: 2px;
+}
+
+/* 3. Main application shell */
+.app-shell {
+    color: var(--text);
+}
+
+.sidebar {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.82);
+    border-right: 1px solid var(--border);
+    box-shadow: 8px 0 28px rgba(31, 48, 78, 0.035);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.sidebar .brand,
+.sidebar .brand h1,
+.sidebar .brand h2,
+.sidebar .brand-name {
+    color: var(--text-primary);
+}
+
+.sidebar .nav-item,
+.sidebar nav a,
+.sidebar nav button {
+    color: #526178;
+    border-radius: 11px;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar .nav-item:hover,
+.sidebar nav a:hover,
+.sidebar nav button:hover {
+    color: var(--primary);
+    background: #eff6ff;
+}
+
+.sidebar .nav-item.active,
+.sidebar nav .active {
+    color: #1d4ed8;
+    background: linear-gradient(100deg, #eaf2ff, #f3f0ff);
+    box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.topbar {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.72);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 4px 18px rgba(31, 48, 78, 0.035);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+}
+
+.topbar h1,
+.topbar h2,
+.topbar h3 {
+    color: var(--text-primary);
+}
+
+/* 4. Shared glass surfaces and dashboard panels */
+.panel,
+.dashboard-card,
+.stat-card,
+.metric-card,
+.resource-card,
+.settings-card,
+.config-card,
+.history-card,
+.recommendation-card,
+.remediation-card,
+.log-panel,
+.query-panel,
+.assistant-panel {
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+.panel:hover,
+.dashboard-card:hover,
+.stat-card:hover,
+.metric-card:hover,
+.resource-card:hover {
+    border-color: rgba(147, 197, 253, 0.65);
+    box-shadow: var(--shadow-lg);
+}
+
+.panel h1, .panel h2, .panel h3, .panel h4,
+.dashboard-card h1, .dashboard-card h2, .dashboard-card h3,
+.stat-card h1, .stat-card h2, .stat-card h3,
+.metric-card h1, .metric-card h2, .metric-card h3 {
+    color: var(--text-primary);
+}
+
+.page-header h1,
+.page-header h2,
+.page-title {
+    color: var(--text-primary);
+}
+
+.page-header p,
+.subtitle,
+.description,
+.muted,
+.text-muted {
+    color: var(--text-secondary);
+}
+
+/* 5. Buttons and action controls */
+button,
+.btn,
+.button,
+.primary-button,
+.secondary-button,
+.action-button {
+    border-radius: 11px;
+}
+
+button:not(:disabled),
+.btn:not(:disabled),
+.button:not(:disabled) {
+    cursor: pointer;
+}
+
+button:disabled,
+.btn:disabled,
+.button:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
+}
+
+button.primary,
+.btn-primary,
+.primary-button,
+button[type="submit"] {
+    color: #ffffff;
+    background: linear-gradient(135deg, #3478f6, #2563eb);
+    border: 1px solid rgba(37, 99, 235, 0.25);
+    box-shadow: 0 5px 14px rgba(37, 99, 235, 0.17);
+}
+
+button.primary:hover,
+.btn-primary:hover,
+.primary-button:hover,
+button[type="submit"]:hover {
+    color: #ffffff;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    box-shadow: var(--shadow-blue);
+    transform: translateY(-1px);
+}
+
+button.secondary,
+.btn-secondary,
+.secondary-button {
+    color: #334155;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid var(--border-strong);
+}
+
+button.secondary:hover,
+.btn-secondary:hover,
+.secondary-button:hover {
+    color: var(--primary);
+    background: var(--primary-soft);
+    border-color: rgba(37, 99, 235, 0.3);
+}
+
+/* 6. Form controls */
+input,
+select,
+textarea {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid #d8e0eb;
+    border-radius: 11px;
+    box-shadow: inset 0 1px 2px rgba(31, 48, 78, 0.025);
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: #94a3b8;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: #7aa7fa;
+    outline: none;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.10);
+}
+
+/* 7. Tables and data grids */
+table {
+    color: var(--text);
+    border-color: var(--border);
+}
+
+thead th,
+table thead th {
+    color: #475569;
+    background: #f1f5fb;
+    border-color: var(--border);
+    font-weight: 650;
+}
+
+tbody td,
+table tbody td {
+    color: #475569;
+    border-color: rgba(148, 163, 184, 0.18);
+}
+
+tbody tr,
+table tbody tr {
+    background: rgba(255, 255, 255, 0.48);
+}
+
+tbody tr:nth-child(even),
+table tbody tr:nth-child(even) {
+    background: rgba(241, 245, 249, 0.62);
+}
+
+tbody tr:hover,
+table tbody tr:hover {
+    background: #eff6ff;
+}
+
+/* 8. Status indicators and badges */
+.badge,
+.status-badge,
+.status-chip,
+.environment-badge,
+.severity-badge {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.status-running,
+.status-healthy,
+.badge-success,
+.severity-low {
+    color: #15803d;
+    background: var(--success-soft);
+    border-color: #bbf7d0;
+}
+
+.status-warning,
+.badge-warning,
+.severity-medium {
+    color: #a16207;
+    background: var(--warning-soft);
+    border-color: #fde68a;
+}
+
+.status-error,
+.status-failed,
+.badge-danger,
+.severity-critical,
+.severity-high {
+    color: #b91c1c;
+    background: var(--danger-soft);
+    border-color: #fecaca;
+}
+
+.status-info,
+.badge-info {
+    color: #0369a1;
+    background: var(--info-soft);
+    border-color: #bae6fd;
+}
+
+/* 9. Dashboard metrics and progress indicators */
+.progress,
+.progress-bar,
+.metric-progress {
+    background: #e8eef7;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.progress-bar > span,
+.progress-fill,
+.metric-progress-fill {
+    border-radius: inherit;
+    background: linear-gradient(90deg, #3b82f6, #22d3ee);
+}
+
+.health-score,
+.health-ring {
+    filter: drop-shadow(0 4px 12px rgba(37, 99, 235, 0.10));
+}
+
+/* 10. Login and authentication surfaces */
+#loginView,
+.login-view {
+    color: var(--text);
+    background:
+        radial-gradient(circle at 15% 12%, rgba(191, 219, 254, 0.42), transparent 32%),
+        radial-gradient(circle at 85% 82%, rgba(221, 214, 254, 0.35), transparent 30%),
+        #f6f8fc;
+}
+
+.login-card,
+.auth-card,
+#loginView .login-card {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+/* 11. Assistant launcher and chat panel */
+.assistant-launcher,
+#assistantLauncher {
+    color: #ffffff;
+    background: linear-gradient(135deg, #4388ff, #2563eb 65%, #8b5cf6);
+    border: 0;
+    box-shadow: 0 10px 26px rgba(37, 99, 235, 0.28);
+}
+
+.assistant-launcher:hover,
+#assistantLauncher:hover {
+    box-shadow: 0 14px 32px rgba(37, 99, 235, 0.34);
+    transform: translateY(-2px);
+}
+
+.assistant-tooltip,
+.assistant-panel {
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: var(--shadow-lg);
+}
+
+.assistant-panel {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+}
+
+.assistant-header {
+    color: var(--text-primary);
+    background: linear-gradient(110deg, #eff6ff, #f5f3ff);
+    border-bottom: 1px solid var(--border);
+}
+
+.assistant-header h3,
+.assistant-header h4 {
+    color: var(--text-primary);
+}
+
+.assistant-message.bot,
+.bot-message,
+.assistant-response {
+    color: var(--text);
+    background: #f1f5fb;
+}
+
+.assistant-message.user,
+.user-message {
+    color: #ffffff;
+    background: linear-gradient(135deg, #3478f6, #2563eb);
+}
+
+/* 12. Logs Explorer */
+#logsPage .panel,
+#logsPage .logs-panel,
+.logs-page .panel {
+    background: var(--panel);
+    border-color: var(--glass-border);
+}
+
+#logsPage .logs-table,
+.logs-page .logs-table {
+    background: rgba(255, 255, 255, 0.7);
+}
+
+#logsPage .severity,
+.logs-page .severity {
+    border-radius: 999px;
+}
+
+/* 13. Recommendations and investigation history */
+#recommendationsPage .recommendation-card,
+.recommendation-card,
+.history-card {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+}
+
+.recommendation-card:hover,
+.history-card:hover {
+    border-color: rgba(147, 197, 253, 0.72);
+    box-shadow: var(--shadow-md);
+}
+
+/* 14. Remediation and LLM configuration */
+#remediationPage .panel,
+#llmConfigPage .panel,
+#llmConfigPage .config-card,
+#llmConfigPage .settings-card {
+    color: var(--text);
+    background: var(--panel);
+    border-color: var(--glass-border);
+}
+
+#llmConfigPage label,
+#remediationPage label {
+    color: #475569;
+}
+
+/* 15. Scrollbars */
+* {
+    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+    background-clip: padding-box;
+}
+
+/* 16. Responsive refinements */
+@media (max-width: 900px) {
+    .panel,
+    .dashboard-card,
+    .stat-card,
+    .metric-card,
+    .resource-card {
+        border-radius: var(--radius-md);
+    }
+}
+
+@media (max-width: 600px) {
+    body {
+        background: #f5f7fb;
+    }
+
+    .panel,
+    .dashboard-card,
+    .stat-card,
+    .metric-card,
+    .resource-card,
+    .settings-card,
+    .config-card {
+        box-shadow: var(--shadow-sm);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+/* 17. Reduced-motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
