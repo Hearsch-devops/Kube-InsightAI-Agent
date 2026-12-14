@@ -611,3 +611,92 @@ table tbody tr:hover {
         transition-duration: 0.01ms !important;
     }
 }
+
+
+/* ==========================================
+   PEARL V2 — CLUSTER HEALTH REFINEMENT
+   ========================================== */
+
+/* CPU and Memory metric cards */
+#dashboardView .health-panel .usage-card {
+    background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.96),
+        rgba(241, 246, 255, 0.88)
+    ) !important;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(51, 65, 85, 0.07);
+    color: #253047 !important;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#dashboardView .health-panel .usage-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(51, 65, 85, 0.11);
+}
+
+#dashboardView .health-panel .usage-card strong {
+    color: #263653 !important;
+    font-weight: 700;
+}
+
+#dashboardView .health-panel .usage-card small {
+    color: #718096 !important;
+}
+
+/* Metric icons */
+#dashboardView .health-panel .usage-icon.purple {
+    color: #8657e8 !important;
+}
+
+#dashboardView .health-panel .usage-icon.cyan {
+    color: #089fc2 !important;
+}
+
+/* Cluster information panel */
+#dashboardView .health-panel .cluster-stats {
+    background: linear-gradient(
+        145deg,
+        rgba(255, 255, 255, 0.97),
+        rgba(243, 247, 255, 0.92)
+    ) !important;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 20px;
+    box-shadow: 0 8px 26px rgba(51, 65, 85, 0.07);
+    color: #263653 !important;
+}
+
+#dashboardView .health-panel .cluster-stats .stat-row {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    color: #64748b !important;
+}
+
+#dashboardView .health-panel .cluster-stats .stat-row:last-child {
+    border-bottom: none;
+}
+
+#dashboardView .health-panel .cluster-stats .stat-row span {
+    color: #64748b !important;
+}
+
+#dashboardView .health-panel .cluster-stats .stat-row b:not(.success-text):not(.danger-text) {
+    color: #263653 !important;
+}
+
+#dashboardView .health-panel .cluster-stats .outline-badge {
+    background: rgba(238, 244, 255, 0.9) !important;
+    border: 1px solid rgba(59, 130, 246, 0.24);
+    color: #3767bd !important;
+}
+
+/* Overview selected tab */
+.page-tab.active {
+    background: linear-gradient(
+        135deg,
+        rgba(59, 130, 246, 0.12),
+        rgba(139, 92, 246, 0.10)
+    ) !important;
+    color: #2864d7 !important;
+    border: 1px solid rgba(59, 130, 246, 0.18);
+}
