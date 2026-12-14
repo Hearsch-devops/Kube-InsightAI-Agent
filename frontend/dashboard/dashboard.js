@@ -290,35 +290,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     const assistantSendButton = document.getElementById("assistantSendButton");
     const assistantMessages = document.getElementById("assistantMessages");
 
-        console.log("Assistant launcher:", assistantLauncher);
-        console.log("Assistant panel:", assistantPanel);
-        console.log("Close button:", closeAssistant);
-
-        if (assistantLauncher && assistantPanel) {
-                assistantLauncher.addEventListener("click", () => {
-                        console.log("Assistant launcher clicked");
-                        assistantPanel.classList.toggle("open");
-                        console.log("Panel classes:", assistantPanel.className);
-                });
-        }
-
-        if (closeAssistant && assistantPanel) {
-                closeAssistant.addEventListener("click", () => {
-                        assistantPanel.classList.remove("open");
-                });
-        }
-
-        const API_URL = "/api/chat";
-
-        // Open the assistant panel
+    // AI Assistant — Open and Close
+    if (assistantLauncher && assistantPanel) {
         assistantLauncher.addEventListener("click", () => {
-                assistantPanel.classList.add("open");
+            assistantPanel.classList.add("open");
         });
+    }
 
-        // Close the assistant panel
+    if (closeAssistant && assistantPanel) {
         closeAssistant.addEventListener("click", () => {
-                assistantPanel.classList.remove("open");
+            assistantPanel.classList.remove("open");
         });
+    }
+
+    const API_URL = "/api/chat";
 
     // Sidebar navigation
     document.querySelectorAll(".nav-item").forEach(item => {

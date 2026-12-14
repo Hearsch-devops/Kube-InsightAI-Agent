@@ -6640,3 +6640,38 @@ table tbody tr:hover {
     }
 }
 
+/* =========================================================
+   V2.0 FIX — PRESERVE HIDDEN STATES
+========================================================= */
+
+.kvi-assistant-panel.hidden {
+    display: none !important;
+}
+
+.kvi-login-view.hidden {
+    display: none !important;
+}
+
+/* =========================================================
+   V2.0 — AI ASSISTANT VISIBILITY FIX
+========================================================= */
+
+.assistant-panel.kvi-assistant-panel {
+    display: flex;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(15px);
+}
+
+.assistant-panel.kvi-assistant-panel.open {
+    display: flex;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.assistant-panel.kvi-assistant-panel.hidden {
+    display: none !important;
+}
