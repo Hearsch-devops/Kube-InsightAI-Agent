@@ -305,19 +305,37 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const API_URL = "/api/chat";
 
-    // Sidebar navigation
-    document.querySelectorAll(".nav-item[data-page]").forEach(item => {
+    // Unified sidebar navigation
+    document.querySelectorAll(".page-tab[data-page], .page-tab[data-tab]").forEach(item => {
         item.addEventListener("click", event => {
             event.preventDefault();
 
-            document.querySelectorAll(".nav-item, .page-tab").forEach(nav => {
+            const page = item.dataset.page;
+            const tab = item.dataset.tab;
+
+            // Prevent standard users from opening remediation.
+            if (tab === "remediation" && !canManageRemediations()) {
+                document.querySelectorAll(".page-tab").forEach(nav => {
+                    nav.classList.remove("active");
+                });
+
+                document.querySelector(
+                    '.page-tab[data-page="overview"]'
+                )?.classList.add("active");
+
+                configureRemediationAccess();
+                showOverview();
+                return;
+            }
+
+            // Clear previous active navigation item.
+            document.querySelectorAll(".page-tab").forEach(nav => {
                 nav.classList.remove("active");
             });
 
             item.classList.add("active");
 
-            const page = item.dataset.page;
-
+            // Workspace, System and AI Intelligence navigation.
             if (page === "overview") {
                 showOverview();
             } else if (page === "clusters") {
@@ -332,10 +350,17 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (assistantPanel) {
                     assistantPanel.classList.add("open");
                 }
-            } else {
-                showPlaceholder(
-                    page.charAt(0).toUpperCase() + page.slice(1)
-                );
+            }
+
+            // Monitoring navigation.
+            else if (tab === "logs") {
+                showLogs();
+            } else if (tab === "recommendations") {
+                showRecommendations();
+            } else if (tab === "history") {
+                showHistory();
+            } else if (tab === "remediation") {
+                showRemediations();
             }
         });
     });
