@@ -7576,3 +7576,14 @@ table tbody tr:hover {
     }
 }
 
+/* Pearl V2 — Consistent Sidebar Section Alignment */
+.app-shell .sidebar .kvi-sidebar-nav > .nav-label {
+    display: block;
+    width: auto;
+    padding: 0 14px !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    text-align: left !important;
+    box-sizing: border-box;
+}
+
