@@ -7629,3 +7629,20 @@ textarea {
     font-size: inherit;
 }
 
+/* Pearl V2 — Main Heading Typography Consistency */
+.app-shell .topbar h1 {
+    font-family: var(--kvi-font-primary) !important;
+}
+
+/* PEARL V2 — CONSISTENT LOGS AND ASSISTANT TYPOGRAPHY */
+
+#logsPage .logs-table td {
+    font-family: var(--kvi-font-primary) !important;
+}
+
+.assistant-bot-message code,
+.assistant-bot-message pre,
+.assistant-bot-message pre code {
+    font-family: "JetBrains Mono", monospace !important;
+}
+
