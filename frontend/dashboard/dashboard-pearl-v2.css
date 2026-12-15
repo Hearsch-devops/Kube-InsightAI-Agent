@@ -7597,3 +7597,35 @@ table tbody tr:hover {
     margin-left: 0 !important;
     transform: none !important;
 }
+
+/* =========================================================
+   PEARL V2 — GLOBAL TYPOGRAPHY SYSTEM
+   ========================================================= */
+
+:root {
+    --kvi-font-primary: 'Inter', sans-serif;
+}
+
+html,
+body,
+button,
+input,
+select,
+textarea {
+    font-family: var(--kvi-font-primary);
+}
+
+.app-shell,
+.app-shell *,
+.kvi-login-container,
+.kvi-login-container * {
+    font-family: var(--kvi-font-primary);
+}
+
+button,
+input,
+select,
+textarea {
+    font-size: inherit;
+}
+
