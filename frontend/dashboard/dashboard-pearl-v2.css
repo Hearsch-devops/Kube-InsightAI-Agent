@@ -2438,18 +2438,12 @@ table tbody tr:hover {
     outline-offset: 3px;
 }
 
-/* Keep Export visually distinct from regular navigation tabs */
-.page-tabs #exportButton {
-    margin-left: 5px;
-}
-
 @media (max-width: 640px) {
     #exportButton {
         padding: 9px 13px;
         font-size: 12px;
     }
 }
-
 
 /* =========================================================
    PEARL V2 — SIDEBAR & NAVIGATION
