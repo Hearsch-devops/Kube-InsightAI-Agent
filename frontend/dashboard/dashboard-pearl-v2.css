@@ -6977,3 +6977,529 @@ table tbody tr:hover {
     }
 }
 
+/* =========================================================
+   PEARL V2 — DASHBOARD HEALTH METRICS TYPOGRAPHY FIX
+   ========================================================= */
+
+.health-grid {
+    display: grid;
+    grid-template-columns: minmax(130px, 0.8fr) minmax(220px, 1.2fr) minmax(220px, 1fr);
+    gap: 22px;
+    align-items: center;
+    min-width: 0;
+}
+
+.health-grid > *,
+.alert-metrics,
+.cluster-stats {
+    min-width: 0;
+}
+
+.health-ring-inner strong {
+    font-size: clamp(25px, 3vw, 34px);
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.alert-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+
+.alert-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.alert-title span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.alert-row > strong {
+    flex: 0 0 auto;
+    font-size: 16px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+}
+
+.usage-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+}
+
+.usage-card {
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.usage-card strong {
+    display: block;
+    font-size: clamp(18px, 2vw, 23px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.usage-card small {
+    display: block;
+    font-size: 11px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.cluster-stats .stat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 0;
+}
+
+.cluster-stats .stat-row > span,
+.cluster-stats .stat-row > b,
+.cluster-stats .stat-row > div {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.cluster-stats .stat-row > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px 10px;
+}
+
+@media (max-width: 900px) {
+    .health-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    }
+
+    .cluster-stats {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 560px) {
+    .health-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cluster-stats {
+        grid-column: auto;
+    }
+}
+
+/* =========================================================
+   PEARL V2 — DASHBOARD RESOURCE CARDS TYPOGRAPHY FIX
+   ========================================================= */
+
+.kvi-resource-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    width: 100%;
+    min-width: 0;
+}
+
+.kvi-resource-grid .resource-card {
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 18px;
+}
+
+.kvi-resource-grid .resource-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.kvi-resource-grid .resource-icon {
+    flex: 0 0 36px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+}
+
+.kvi-resource-grid .resource-percentage {
+    flex: 0 0 auto;
+    font-size: 12px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+
+.kvi-resource-grid .resource-card h3 {
+    margin: 15px 0 8px;
+    font-size: 15px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.kvi-resource-grid .resource-count {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.kvi-resource-grid .resource-count strong,
+.kvi-resource-grid .resource-count span {
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.kvi-resource-grid .resource-status-list {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.kvi-resource-grid .resource-status-list > div {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
+}
+
+.kvi-resource-grid .resource-status-list > div > * {
+    min-width: 0;
+}
+
+@media (max-width: 1000px) {
+    .kvi-resource-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .kvi-resource-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* =========================================================
+   PEARL V2 — DASHBOARD BOTTOM PANELS TYPOGRAPHY FIX
+   ========================================================= */
+
+.kvi-overview-bottom {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
+    min-width: 0;
+}
+
+.kvi-overview-bottom > * {
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.kvi-activity-panel,
+.kvi-ai-panel {
+    min-width: 0;
+    padding: 20px;
+}
+
+.kvi-overview-bottom h2 {
+    font-size: clamp(16px, 1.5vw, 19px);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.kvi-activity-panel .section-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-width: 0;
+}
+
+.kvi-activity-panel .section-header > div {
+    min-width: 0;
+}
+
+.kvi-activity-panel .activity-list {
+    min-width: 0;
+}
+
+.kvi-activity-panel .activity-list > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.kvi-ai-description {
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.kvi-ai-actions {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+.kvi-ai-actions .quick-action {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: left;
+    white-space: normal;
+}
+
+.kvi-ai-actions .quick-action > span {
+    flex: 0 0 auto;
+}
+
+.kvi-ai-actions .quick-action > b {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+@media (max-width: 760px) {
+    .kvi-overview-bottom {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+
+/* =========================================================
+   PEARL V2 — DASHBOARD RESPONSIVE TYPOGRAPHY REFINEMENT
+   ========================================================= */
+
+.kvi-overview .health-grid,
+.kvi-overview .health-grid > *,
+.kvi-overview .alert-metrics,
+.kvi-overview .cluster-stats,
+.kvi-overview .usage-grid,
+.kvi-overview .usage-card,
+.kvi-overview .resource-card,
+.kvi-overview .kvi-overview-bottom > * {
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+/* Health and alert metrics */
+.kvi-overview .health-grid {
+    grid-template-columns: minmax(130px, 0.8fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: center;
+}
+
+.kvi-overview .alert-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.kvi-overview .alert-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.kvi-overview .alert-title span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .alert-row > strong {
+    flex: 0 0 auto;
+    font-size: 16px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+}
+
+.kvi-overview .usage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.kvi-overview .usage-card strong {
+    display: block;
+    font-size: clamp(18px, 2vw, 23px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .usage-card small {
+    display: block;
+    font-size: 11px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .cluster-stats .stat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.kvi-overview .cluster-stats .stat-row > span,
+.kvi-overview .cluster-stats .stat-row > b {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .cluster-stats .stat-row > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px 10px;
+    min-width: 0;
+}
+
+/* Kubernetes resource cards */
+.kvi-overview .resource-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.kvi-overview .resource-card h3 {
+    font-size: 15px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .resource-count {
+    font-size: 11px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .resource-count strong {
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+.kvi-overview .resource-status-list {
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+/* Recent Activity and AI Assistance */
+.kvi-overview .kvi-overview-bottom {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    gap: 18px;
+}
+
+.kvi-overview .kvi-activity-panel .section-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.kvi-overview .activity-item strong {
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .activity-item p {
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .kvi-ai-description {
+    font-size: 12px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.kvi-overview .kvi-ai-actions .quick-action {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    white-space: normal;
+    line-height: 1.5;
+}
+
+.kvi-overview .kvi-ai-actions .quick-action > span,
+.kvi-overview .kvi-ai-actions .quick-action > b {
+    flex: 0 0 auto;
+}
+
+.kvi-overview .kvi-ai-actions .quick-action > b {
+    margin-left: auto;
+}
+
+/* Responsive layout */
+@media (max-width: 1100px) {
+    .kvi-overview .health-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .kvi-overview .cluster-stats {
+        grid-column: 1 / -1;
+    }
+
+    .kvi-overview .resource-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .kvi-overview .health-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kvi-overview .cluster-stats {
+        grid-column: auto;
+    }
+
+    .kvi-overview .kvi-overview-bottom {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 480px) {
+    .kvi-overview .resource-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kvi-overview .health-panel,
+    .kvi-overview .kvi-health-panel,
+    .kvi-overview .kvi-activity-panel,
+    .kvi-overview .kvi-ai-panel {
+        padding: 17px;
+    }
+}
+
