@@ -7646,3 +7646,75 @@ textarea {
     font-family: "JetBrains Mono", monospace !important;
 }
 
+/* =========================================================
+   PEARL V2 — UNIFIED SIDEBAR BUTTON NAVIGATION
+   ========================================================= */
+
+.app-shell .sidebar .kvi-sidebar-nav > button.page-tab {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+
+    width: 100%;
+    min-width: 0;
+    min-height: 43px;
+
+    margin: 4px 0;
+    padding: 9px 12px;
+
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 11px;
+
+    background: transparent;
+    color: #586a84;
+
+    font-family: var(--kvi-font-primary);
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.45;
+
+    text-align: left;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: normal;
+
+    cursor: pointer;
+    appearance: none;
+
+    transition:
+        background 0.2s ease,
+        color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.app-shell .sidebar .kvi-sidebar-nav > button.page-tab:hover {
+    background: #f0f5ff;
+    border-color: #e2eaf9;
+    color: #3975df;
+}
+
+.app-shell .sidebar .kvi-sidebar-nav > button.page-tab.active {
+    background: linear-gradient(105deg, #eaf2ff, #f2efff);
+    border-color: #dce7ff;
+    color: #326ed5;
+    box-shadow: 0 4px 12px rgba(76, 111, 194, 0.07);
+}
+
+.app-shell .sidebar .kvi-sidebar-nav > button.page-tab .kvi-nav-icon {
+    flex: 0 0 27px;
+}
+
+.app-shell .sidebar .kvi-sidebar-nav > button.page-tab .kvi-nav-text {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+
+    font-size: 13px;
+    line-height: 1.4;
+
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: normal;
+}
