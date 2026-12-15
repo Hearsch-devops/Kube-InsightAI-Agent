@@ -2523,52 +2523,6 @@ table tbody tr:hover {
     color: #8290a4 !important;
 }
 
-/* Page navigation tabs */
-.page-tabs {
-    background: rgba(255, 255, 255, 0.82) !important;
-    border: 1px solid #e4eaf3 !important;
-    border-radius: 14px !important;
-    padding: 6px !important;
-    box-shadow: 0 4px 15px rgba(42, 62, 98, 0.035);
-    gap: 5px;
-}
-
-.page-tab {
-    background: transparent !important;
-    color: #718098 !important;
-    border: 1px solid transparent !important;
-    border-radius: 9px !important;
-    font-weight: 600;
-    transition: all 0.2s ease;
-}
-
-.page-tab:hover {
-    background: #edf3ff !important;
-    color: #3975df !important;
-}
-
-.page-tab.active {
-    background: linear-gradient(
-        110deg,
-        #e8f0ff,
-        #f0edff
-    ) !important;
-    color: #326ed5 !important;
-    border-color: #dce6fb !important;
-    box-shadow: 0 2px 7px rgba(65, 105, 180, 0.07);
-}
-
-/* Export tab retains its distinct appearance */
-.page-tabs #exportButton {
-    background: linear-gradient(
-        135deg,
-        #397cf0,
-        #7667e9
-    ) !important;
-    color: #ffffff !important;
-    border: none !important;
-}
-
 /* Keyboard accessibility */
 .nav-item:focus-visible,
 .page-tab:focus-visible {
@@ -2576,31 +2530,12 @@ table tbody tr:hover {
     outline-offset: 2px;
 }
 
-/* Responsive navigation */
+/* Responsive sidebar */
 @media (max-width: 1200px) {
     .sidebar {
         box-shadow: 3px 0 15px rgba(42, 62, 98, 0.045);
     }
 }
-
-@media (max-width: 800px) {
-    .page-tabs {
-        background: #ffffff !important;
-        overflow-x: auto;
-    }
-
-    .page-tab {
-        white-space: nowrap;
-    }
-}
-
-@media (max-width: 500px) {
-    .page-tabs {
-        border-radius: 11px !important;
-        padding: 4px !important;
-    }
-}
-
 
 /* =========================================================
    KUBE-INSIGHTAI V2.0 — PEARL WHITE OVERVIEW REDESIGN
@@ -5998,6 +5933,48 @@ table tbody tr:hover {
     background: linear-gradient(100deg, #edf4ff, #f3f0ff);
     color: #416ed0;
     box-shadow: 0 4px 12px rgba(76, 111, 194, 0.07);
+}
+
+/* Pearl Sidebar — Monitoring Navigation */
+.kvi-sidebar-nav .sidebar-monitoring-nav .page-tab {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 100%;
+    min-height: 45px;
+    margin: 4px 0;
+    padding: 10px 13px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+    color: #687892;
+    font-size: 12px;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.kvi-sidebar-nav .sidebar-monitoring-nav .page-tab:hover {
+    border-color: #e5ebf8;
+    background: #f2f6ff;
+    color: #416bc6;
+}
+
+.kvi-sidebar-nav .sidebar-monitoring-nav .page-tab.active {
+    border-color: #dce7ff;
+    background: linear-gradient(100deg, #edf4ff, #f3f0ff);
+    color: #416ed0;
+    box-shadow: 0 4px 12px rgba(76, 111, 194, 0.07);
+}
+
+.kvi-sidebar-nav .sidebar-monitoring-nav .page-tab .kvi-nav-icon {
+    flex: 0 0 25px;
+}
+
+.kvi-sidebar-nav .sidebar-monitoring-nav .page-tab.active .kvi-nav-icon {
+    background: #dfeaff;
+    color: #416ed0;
 }
 
 .kvi-nav-icon {
