@@ -6706,10 +6706,18 @@ table tbody tr:hover {
     gap: 10px;
 }
 
-.app-shell .sidebar .sidebar-nav a.nav-item > span {
-    font-size: 15px !important;
+.app-shell .sidebar .sidebar-nav a.nav-item > .kvi-nav-icon {
+    font-size: 16px !important;
     width: 20px;
+    height: 20px;
     flex-shrink: 0;
+}
+
+.app-shell .sidebar .sidebar-nav a.nav-item > .kvi-nav-text {
+    font-size: 12px !important;
+    line-height: 1.4;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .app-shell .sidebar .sidebar-bottom strong {
