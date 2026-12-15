@@ -7587,3 +7587,13 @@ table tbody tr:hover {
     box-sizing: border-box;
 }
 
+.app-shell .sidebar .sidebar-monitoring-nav {
+    margin-left: 0 !important;
+    padding-left: 0 !important;
+    box-sizing: border-box !important;
+}
+
+.app-shell .sidebar .sidebar-monitoring-nav .page-tab {
+    margin-left: 0 !important;
+    transform: none !important;
+}
