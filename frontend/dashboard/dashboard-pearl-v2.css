@@ -6706,44 +6706,42 @@ table tbody tr:hover {
     height: 16px;
 }
 
-/* Kube-InsightAI — Sidebar typography */
+/* Sidebar — Compact Pearl Navigation */
 .app-shell .sidebar .brand h2 {
-    font-size: 16px !important;
+    font-size: 15px !important;
     line-height: 1.3;
 }
 
 .app-shell .sidebar .brand span {
-    font-size: 10px !important;
+    font-size: 9px !important;
 }
 
 .app-shell .sidebar .sidebar-nav .nav-label {
-    font-size: 9px !important;
-    letter-spacing: 1.5px;
+    font-size: 8px !important;
+    letter-spacing: 1.4px;
     font-weight: 700;
 }
 
 .app-shell .sidebar .sidebar-nav a.nav-item {
-    font-size: 15px !important;
+    font-size: 12px !important;
     line-height: 1.4;
-    font-weight: 600;
-    padding-top: 10px;
-    padding-bottom: 10px;
+    font-weight: 500;
+    padding: 9px 12px;
+    gap: 10px;
 }
 
 .app-shell .sidebar .sidebar-nav a.nav-item > span {
-    font-size: 17px !important;
-}
-
-.app-shell .sidebar .sidebar-bottom {
-    font-size: 11px !important;
+    font-size: 15px !important;
+    width: 20px;
+    flex-shrink: 0;
 }
 
 .app-shell .sidebar .sidebar-bottom strong {
-    font-size: 12px !important;
+    font-size: 11px !important;
 }
 
 .app-shell .sidebar .sidebar-bottom small {
-    font-size: 10px !important;
+    font-size: 9px !important;
 }
 
 .app-shell .sidebar .version {
