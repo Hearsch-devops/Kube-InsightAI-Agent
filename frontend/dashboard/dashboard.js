@@ -306,18 +306,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     const API_URL = "/api/chat";
 
     // Sidebar navigation
-    document.querySelectorAll(".nav-item").forEach(item => {
+    document.querySelectorAll(".nav-item[data-page]").forEach(item => {
         item.addEventListener("click", event => {
             event.preventDefault();
 
-            document.querySelectorAll(".nav-item").forEach(nav => {
+            document.querySelectorAll(".nav-item, .page-tab").forEach(nav => {
                 nav.classList.remove("active");
             });
 
             item.classList.add("active");
 
             const page = item.dataset.page;
-            
+
             if (page === "overview") {
                 showOverview();
             } else if (page === "clusters") {
@@ -328,6 +328,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showSettings();
             } else if (page === "llm-config") {
                 showLLMConfig();
+            } else if (page === "ai-assistant") {
+                if (assistantPanel) {
+                    assistantPanel.classList.add("open");
+                }
             } else {
                 showPlaceholder(
                     page.charAt(0).toUpperCase() + page.slice(1)
@@ -336,28 +340,34 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     });
 
-    // Top tabs
+    // Monitoring navigation
     document.querySelectorAll(".page-tab[data-tab]").forEach(tab => {
         tab.addEventListener("click", () => {
-            // Prevent standard users from opening the remediation page.
+
+            // Prevent standard users from opening remediation.
             if (
                 tab.dataset.tab === "remediation" &&
                 !canManageRemediations()
             ) {
+                document.querySelectorAll(".nav-item, .page-tab").forEach(nav => {
+                    nav.classList.remove("active");
+                });
+
+                document.querySelector('.nav-item[data-page="overview"]')
+                    ?.classList.add("active");
+
                 configureRemediationAccess();
                 showOverview();
                 return;
             }
 
-            document.querySelectorAll(".page-tab").forEach(t => {
-                t.classList.remove("active");
+            document.querySelectorAll(".nav-item, .page-tab").forEach(nav => {
+                nav.classList.remove("active");
             });
 
             tab.classList.add("active");
 
-            if (tab.dataset.tab === "overview") {
-                showOverview();
-            } else if (tab.dataset.tab === "logs") {
+            if (tab.dataset.tab === "logs") {
                 showLogs();
             } else if (tab.dataset.tab === "recommendations") {
                 showRecommendations();
@@ -372,7 +382,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
     });
-
 
     // Load namespaces for Logs Explorer
     async function loadLogsNamespaces() {
