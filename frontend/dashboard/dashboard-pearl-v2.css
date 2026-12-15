@@ -774,17 +774,17 @@ table tbody tr:hover {
 
 
 /* ==========================================
-   PEARL V2 — COMPLETE WORKSPACE HEADER
+   Pearl V2 — Dashboard Header Layout
    ========================================== */
-
 .main-content > .topbar {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0 !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 24px;
     width: 100%;
     box-sizing: border-box;
-    padding: 26px 30px 20px !important;
-    margin-bottom: 24px;
+    padding: 24px 28px !important;
+    margin-bottom: 20px;
     background: linear-gradient(
         135deg,
         rgba(255,255,255,0.97),
@@ -795,106 +795,100 @@ table tbody tr:hover {
     box-shadow: 0 8px 28px rgba(39,61,100,0.045);
 }
 
-/* Header title area */
 .main-content > .topbar > div:first-child {
     min-width: 0;
 }
 
 .main-content > .topbar .breadcrumb {
-    margin: 0 0 12px !important;
+    margin: 0 0 9px !important;
     color: #8996aa !important;
     font-size: 10px !important;
     font-weight: 600 !important;
-    letter-spacing: 2px !important;
+    letter-spacing: 1.6px !important;
 }
 
 .main-content > .topbar h1 {
-    margin: 0 0 8px !important;
+    margin: 0 0 6px !important;
     color: #202d43 !important;
-    font-family: 'Inter', sans-serif !important;
-    font-size: clamp(26px, 2.2vw, 32px) !important;
+    font-size: clamp(23px, 2vw, 29px) !important;
     font-weight: 700 !important;
     line-height: 1.25 !important;
-    letter-spacing: -1.1px !important;
+    letter-spacing: -0.8px !important;
 }
 
 .main-content > .topbar .subtitle {
     margin: 0 !important;
     color: #718096 !important;
-    font-family: 'Inter', sans-serif !important;
-    font-size: 14px !important;
-    line-height: 1.6 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
 }
 
-/* Toolbar */
 .main-content > .topbar .topbar-actions {
     display: flex !important;
     align-items: center;
-    gap: 12px;
-    width: 100% !important;
-    box-sizing: border-box;
+    justify-content: flex-end;
+    gap: 10px;
+    width: auto !important;
+    margin: 0;
+    padding: 0;
+    border: 0;
     flex-wrap: wrap;
-    margin-top: 22px;
-    padding-top: 17px;
-    border-top: 1px solid #e9edf4;
 }
 
-/* Cluster and namespace selectors */
 .main-content > .topbar .dashboard-filters {
     display: flex;
     align-items: center;
+    gap: 10px;
     flex-wrap: wrap;
-    gap: 12px;
-    order: 1;
 }
 
 .main-content > .topbar .dashboard-filters label {
     color: #526178 !important;
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 500;
 }
 
 .main-content > .topbar .dashboard-filters select {
-    min-height: 40px;
-    padding: 8px 34px 8px 12px;
+    min-height: 36px;
+    padding: 7px 30px 7px 10px;
     color: #34445d !important;
     background: #f8faff !important;
     border: 1px solid #e1e7f0 !important;
-    border-radius: 10px !important;
+    border-radius: 9px !important;
+    font-size: 12px;
 }
 
-/* Environment status */
 .main-content > .topbar .environment-badge {
-    order: 2;
     border-radius: 24px !important;
-    padding: 10px 15px !important;
+    padding: 9px 12px !important;
+    font-size: 10px;
 }
 
-/* Refresh button */
 .main-content > .topbar #refreshButton {
-    order: 3;
-    min-height: 40px;
-    border-radius: 10px;
+    min-height: 36px;
+    border-radius: 9px;
 }
 
-/* User session */
 .main-content > .topbar .user-session {
-    order: 4;
-    margin-left: auto;
+    margin-left: 0;
 }
 
 /* Responsive header */
-@media (max-width: 800px) {
+@media (max-width: 1100px) {
     .main-content > .topbar {
-        padding: 22px 20px 18px !important;
+        grid-template-columns: 1fr;
+        gap: 18px;
     }
 
     .main-content > .topbar .topbar-actions {
-        gap: 10px;
+        justify-content: flex-start;
+        flex-wrap: wrap;
     }
+}
 
-    .main-content > .topbar .user-session {
-        margin-left: 0;
+@media (max-width: 800px) {
+    .main-content > .topbar {
+        padding: 20px !important;
     }
 }
 
