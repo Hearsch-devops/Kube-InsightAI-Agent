@@ -6675,3 +6675,34 @@ table tbody tr:hover {
 .assistant-panel.kvi-assistant-panel.hidden {
     display: none !important;
 }
+
+/* Sidebar typography refinement */
+.sidebar {
+    font-size: 13px;
+}
+
+.sidebar .logo,
+.sidebar .brand,
+.sidebar h1,
+.sidebar h2,
+.sidebar h3 {
+    font-size: 16px;
+}
+
+.sidebar-nav a,
+.sidebar-nav button,
+.sidebar-nav .nav-item {
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.sidebar-bottom {
+    font-size: 11px;
+}
+
+.sidebar-nav i,
+.sidebar-nav svg {
+    width: 16px;
+    height: 16px;
+}
+
