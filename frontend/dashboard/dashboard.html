@@ -97,6 +97,7 @@
             </div>
 
             <nav class="sidebar-nav kvi-sidebar-nav">
+
                 <p class="nav-label">WORKSPACE</p>
 
                 <a href="#" class="nav-item active" data-page="overview">
@@ -114,6 +115,36 @@
                     <span class="kvi-nav-text">Query</span>
                 </a>
 
+                <p class="nav-label">MONITORING</p>
+
+                <div class="sidebar-monitoring-nav">
+                    <button class="page-tab" data-tab="logs" type="button">
+                        <span class="kvi-nav-icon">▤</span>
+                        <span class="kvi-nav-text">Logs</span>
+                    </button>
+
+                    <button class="page-tab" data-tab="recommendations" type="button">
+                        <span class="kvi-nav-icon">♧</span>
+                        <span class="kvi-nav-text">Recommendations</span>
+                    </button>
+
+                    <button class="page-tab hidden" id="remediationTab"
+                            data-tab="remediation" type="button">
+                        <span class="kvi-nav-icon">⚒</span>
+                        <span class="kvi-nav-text">Remediation Approvals</span>
+                    </button>
+
+                    <button class="page-tab" data-tab="history" type="button">
+                        <span class="kvi-nav-icon">◷</span>
+                        <span class="kvi-nav-text">History</span>
+                    </button>
+
+                    <button class="nav-item" id="exportButton" type="button">
+                        <span class="kvi-nav-icon">⇩</span>
+                        <span class="kvi-nav-text">Export</span>
+                    </button>
+                </div>
+
                 <p class="nav-label">SYSTEM</p>
 
                 <a href="#" class="nav-item" data-page="settings">
@@ -121,26 +152,19 @@
                     <span class="kvi-nav-text">Settings</span>
                 </a>
 
+                <p class="nav-label">AI INTELLIGENCE</p>
+
                 <a href="#" class="nav-item" data-page="llm-config">
                     <span class="kvi-nav-icon">✦</span>
                     <span class="kvi-nav-text">LLM Configuration</span>
                 </a>
+
+                <a href="#" class="nav-item" data-page="ai-assistant">
+                    <span class="kvi-nav-icon">◈</span>
+                    <span class="kvi-nav-text">AI Assistant</span>
+                </a>
+
             </nav>
-
-            <div class="sidebar-bottom kvi-sidebar-bottom">
-                <div class="connection-status kvi-connection-status">
-                    <span class="status-dot"></span>
-                    <div>
-                        <strong>Local Cluster</strong>
-                        <small>Connection: Live</small>
-                    </div>
-                </div>
-
-                <div class="version kvi-sidebar-version">
-                    Kube-InsightAI V2.0
-                </div>
-            </div>
-
     </aside>
 
     <!-- Main Content -->
