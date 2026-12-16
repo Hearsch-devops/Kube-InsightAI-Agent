@@ -2301,32 +2301,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     });
 
-    // Export a simple JSON snapshot
-    document.getElementById("exportButton").addEventListener("click", () => {
-        const snapshot = {
-            project: "Kube-InsightAI V2.0",
-            mode: "Demo",
-            health: 73,
-            criticalAlerts: 2,
-            warningAlerts: 5,
-            cpuUsage: "68%",
-            memoryUsage: "74%",
-            exportedAt: new Date().toISOString()
-        };
-
-        const blob = new Blob(
-            [JSON.stringify(snapshot, null, 2)],
-            { type: "application/json" }
-        );
-
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "kube-insightai-dashboard.json";
-        link.click();
-        URL.revokeObjectURL(url);
-    });
-
     // Logs Explorer: time-range controls
     const logsFrom = document.getElementById("logsFrom");
     const logsTo = document.getElementById("logsTo");
