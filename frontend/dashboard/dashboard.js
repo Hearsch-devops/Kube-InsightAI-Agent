@@ -1297,6 +1297,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Overview
     function showOverview() {
+        loadRecommendations();
+
         dashboardView.classList.remove("hidden");
         secondaryView.classList.add("hidden");
 
