@@ -7719,20 +7719,18 @@ textarea {
     overflow-wrap: normal;
 }
 
-/* PEARL V2 — LOGIN INPUT TEXT VISIBILITY */
+/* PEARL V2 — LOGIN INPUT CONTRAST FIX */
 
 .kvi-login-field input,
 .kvi-login-field input:focus {
-    color: #26344b !important;
-    -webkit-text-fill-color: #26344b !important;
-    caret-color: #477fe0 !important;
-    font-family: var(--kvi-font-primary);
-    font-size: 14px;
+    color: #f4f7ff !important;
+    -webkit-text-fill-color: #f4f7ff !important;
+    caret-color: #ffffff !important;
 }
 
 .kvi-login-field input::placeholder {
-    color: #a2adbf !important;
-    -webkit-text-fill-color: #a2adbf !important;
+    color: #aab5c8 !important;
+    -webkit-text-fill-color: #aab5c8 !important;
 }
 
 .kvi-login-field input:-webkit-autofill,
@@ -7830,6 +7828,36 @@ textarea {
     .app-shell .main-content > .topbar .dashboard-filters label {
         width: 100%;
         min-width: 0;
+    }
+}
+
+/* PEARL V2 — RESPONSIVE SIDEBAR WIDTH FIX */
+
+@media (max-width: 800px) {
+    .app-shell .sidebar {
+        width: 76px !important;
+        flex: 0 0 76px !important;
+        min-width: 76px !important;
+    }
+
+    .app-shell .sidebar .brand {
+        justify-content: center;
+        padding: 18px 10px;
+    }
+
+    .app-shell .sidebar .brand > div:last-child {
+        display: none;
+    }
+
+    .app-shell .sidebar .nav-label,
+    .app-shell .sidebar .sidebar-bottom {
+        display: none !important;
+    }
+
+    .app-shell .main-content {
+        flex: 1 1 0%;
+        min-width: 0;
+        width: calc(100% - 76px);
     }
 }
 
