@@ -868,6 +868,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     function updateHealthStatus(readyNodes, totalNodes) {
         const healthScoreElement = document.getElementById("healthScore");
         const healthLabel = document.getElementById("healthLabel");
+        const healthRing = document.querySelector("#dashboardView .health-ring");
 
         if (!healthScoreElement || !healthLabel) {
             return;
@@ -876,11 +877,21 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (totalNodes === 0) {
             healthScoreElement.textContent = "0";
             healthLabel.textContent = "Unavailable";
+
+            if (healthRing) {
+                healthRing.style.setProperty(
+                    "background",
+                    "conic-gradient(#e7edf7 0deg 360deg)",
+                    "important"
+                );
+            }
             return;
         }
 
         // Calculate health from the percentage of Ready nodes.
-        const score = Math.round((readyNodes / totalNodes) * 100);
+        const score = Math.max(0, Math.min(100,
+            Math.round((readyNodes / totalNodes) * 100)
+        ));
 
         healthScoreElement.textContent = score;
 
@@ -890,6 +901,23 @@ document.addEventListener("DOMContentLoaded", async () => {
             healthLabel.textContent = "Degraded";
         } else {
             healthLabel.textContent = "Critical";
+        }
+
+        // Update the health ring according to the score.
+        if (healthRing) {
+            const progress = (score / 100) * 360;
+
+            const ringBackground = score === 100
+                ? "conic-gradient(from 0deg, #3678f6 0deg, #8065ed 130deg, #b18af5 360deg)"
+                : `conic-gradient(
+                    from 0deg,
+                    #3678f6 0deg,
+                    #8065ed ${progress * 0.5}deg,
+                    #b18af5 ${progress}deg,
+                    #e7edf7 ${progress}deg 360deg
+                )`;
+
+            healthRing.style.setProperty("background", ringBackground, "important");
         }
     }
 
