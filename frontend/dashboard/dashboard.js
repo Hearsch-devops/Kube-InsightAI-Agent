@@ -1299,13 +1299,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showOverview() {
         loadRecommendations();
 
-        console.log("Recommendation summary:", data.summary);
-
-        console.log("Cluster Health elements:", {
-            critical: document.getElementById("criticalAlerts"),
-            warning: document.getElementById("warningAlerts")
-        });
-
         dashboardView.classList.remove("hidden");
         secondaryView.classList.add("hidden");
 
