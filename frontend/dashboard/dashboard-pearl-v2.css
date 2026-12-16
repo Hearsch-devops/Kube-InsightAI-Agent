@@ -7718,3 +7718,118 @@ textarea {
     word-break: normal;
     overflow-wrap: normal;
 }
+
+/* PEARL V2 — LOGIN INPUT TEXT VISIBILITY */
+
+.kvi-login-field input,
+.kvi-login-field input:focus {
+    color: #26344b !important;
+    -webkit-text-fill-color: #26344b !important;
+    caret-color: #477fe0 !important;
+    font-family: var(--kvi-font-primary);
+    font-size: 14px;
+}
+
+.kvi-login-field input::placeholder {
+    color: #a2adbf !important;
+    -webkit-text-fill-color: #a2adbf !important;
+}
+
+.kvi-login-field input:-webkit-autofill,
+.kvi-login-field input:-webkit-autofill:hover,
+.kvi-login-field input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #26344b !important;
+    caret-color: #477fe0 !important;
+}
+
+/* PEARL V2 — KUBERNETES DIAGNOSTICS TOPBAR ALIGNMENT */
+
+.app-shell .main-content > .topbar {
+    display: grid !important;
+    grid-template-columns: minmax(220px, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.app-shell .main-content > .topbar > div:first-child {
+    min-width: 0;
+}
+
+.app-shell .main-content > .topbar .topbar-actions {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-width: 0;
+}
+
+.app-shell .main-content > .topbar .user-session {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+}
+
+.app-shell .main-content > .topbar .user-session-details {
+    min-width: 0;
+}
+
+.app-shell .main-content > .topbar .dashboard-filters {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.app-shell .main-content > .topbar .dashboard-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 135px;
+}
+
+.app-shell .main-content > .topbar .dashboard-filters select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.app-shell .main-content > .topbar #refreshButton {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+}
+
+@media (max-width: 1100px) {
+    .app-shell .main-content > .topbar {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .app-shell .main-content > .topbar .topbar-actions {
+        justify-content: flex-start;
+        width: 100%;
+    }
+}
+
+@media (max-width: 520px) {
+    .app-shell .main-content > .topbar .topbar-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .app-shell .main-content > .topbar .dashboard-filters {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .app-shell .main-content > .topbar .dashboard-filters label {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
