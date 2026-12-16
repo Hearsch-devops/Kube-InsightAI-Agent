@@ -7885,3 +7885,43 @@ textarea {
     background: rgba(220, 80, 100, 0.14);
     border-color: rgba(220, 80, 100, 0.35);
 }
+
+/* PEARL V2 — SIDEBAR USER ACCOUNT */
+.app-shell .sidebar #userSession {
+    display: flex;
+    width: 100%;
+    margin-top: auto;
+    padding: 16px 14px 8px;
+    box-sizing: border-box;
+    border-top: 1px solid rgba(120, 140, 170, 0.16);
+}
+
+.app-shell .sidebar #userSession.hidden {
+    display: none;
+}
+
+.app-shell .sidebar .user-session-details {
+    min-width: 0;
+}
+
+.app-shell .sidebar .user-session-details strong {
+    display: block;
+    color: #26344b;
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.app-shell .sidebar .user-session-details span {
+    display: block;
+    margin-top: 3px;
+    color: #7b879b;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.app-shell .sidebar #logoutButton {
+    width: calc(100% - 28px);
+    margin: 8px 14px 16px;
+}
