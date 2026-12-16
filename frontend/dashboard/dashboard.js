@@ -1156,6 +1156,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             const data = await response.json();
             const recommendations = data.recommendations || [];
 
+            console.log("[Health Debug] API summary:", data.summary);
+
             total.textContent = data.summary?.total ?? recommendations.length;
             critical.textContent = data.summary?.critical ?? 0;
             warning.textContent = data.summary?.warning ?? 0;
@@ -1171,6 +1173,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (clusterWarning) {
                 clusterWarning.textContent = data.summary?.warning ?? 0;
             }
+
+            console.log("[Health Debug] Updated values:", {
+                critical: clusterCritical?.textContent,
+                warning: clusterWarning?.textContent
+            });
 
             const severityFilter =
                 document.getElementById("recommendationSeverity").value;
@@ -1319,9 +1326,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         logsPage.classList.remove("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
+        recommendationsPage.classList.add("hidden");
+        historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
-    } 
+    }
     
     function showHistory() {
         dashboardView.classList.add("hidden");
