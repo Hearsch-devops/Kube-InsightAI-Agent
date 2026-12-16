@@ -2371,6 +2371,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Initialize the default range to the last hour.
     setLogsTimeRange("1h");
 
+    function updateLogsRefreshStatus(status, refreshedAt = false) {
+        const liveStatus = document.getElementById("logsLiveStatus");
+        const lastRefreshed = document.getElementById("logsLastRefreshed");
+
+        if (liveStatus) {
+            liveStatus.textContent = status;
+        }
+
+        if (refreshedAt && lastRefreshed) {
+            lastRefreshed.textContent =
+                `Last refreshed: ${new Date().toLocaleString()}`;
+        }
+    }
     // ==========================================
     // LOGS EXPLORER: FETCH, FILTER, AND DISPLAY
     // ==========================================
@@ -2548,6 +2561,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         logsRequestInProgress = true;
         if (logsRefreshButton) logsRefreshButton.disabled = true;
+        updateLogsRefreshStatus("Refreshing");
 
         setLogsMessage(logsError, "", false);
         setLogsMessage(logsEmpty, "", false);
@@ -2569,6 +2583,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             fetchedLogEntries = parseLogEntries(data.logs);
 
             renderLogs();
+            updateLogsRefreshStatus("Live", true);
 
             if (logsRangeStatus) {
                 logsRangeStatus.textContent =
@@ -2576,6 +2591,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         } catch (error) {
             console.error("Failed to load Kubernetes logs:", error);
+            updateLogsRefreshStatus("Refresh failed");
             setLogsMessage(
                 logsError,
                 error.message || "Unable to load Kubernetes logs.",
