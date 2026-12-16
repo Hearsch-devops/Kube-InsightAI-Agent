@@ -1160,6 +1160,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             critical.textContent = data.summary?.critical ?? 0;
             warning.textContent = data.summary?.warning ?? 0;
 
+            // Update Cluster Health alert counters
+            const clusterCritical = document.getElementById("criticalAlerts");
+            const clusterWarning = document.getElementById("warningAlerts");
+
+            if (clusterCritical) {
+                clusterCritical.textContent = data.summary?.critical ?? 0;
+            }
+
+            if (clusterWarning) {
+                clusterWarning.textContent = data.summary?.warning ?? 0;
+            }
+
             const severityFilter =
                 document.getElementById("recommendationSeverity").value;
             const namespaceFilter =
