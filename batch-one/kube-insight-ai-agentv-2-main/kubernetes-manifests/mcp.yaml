@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-insightaiv2-mcp
+  namespace: kube-insightaiv2
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: kube-insightaiv2-mcp
+
+  template:
+    metadata:
+      labels:
+        app: kube-insightaiv2-mcp
+
+    spec:
+      serviceAccountName: kube-insightaiv2-agent
+
+      containers:
+        - name: kube-insightaiv2-mcp
+          image: 95337/kube-insightaiv2-mcp-server:BUILD_TAG
+          imagePullPolicy: Always
+
+          ports:
+            - containerPort: 8001
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+
+            limits:
+              cpu: 500m
+              memory: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-insightaiv2-mcp
+  namespace: kube-insightaiv2
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: kube-insightaiv2-mcp
+
+  ports:
+    - port: 8001
+      targetPort: 8001
+      protocol: TCP
