@@ -14,10 +14,20 @@ from app.database import (
     SessionLocal,
     RemediationProposal,
     AuditEvent,
+    Cluster,
 )
 from app.api.routes import persist_remediation_proposal
 
 init_db()
+
+with SessionLocal() as db:
+    local_cluster = db.scalar(
+        select(Cluster).where(
+            Cluster.connection_method == "local"
+        )
+    )
+    assert local_cluster is not None
+    local_cluster_id = local_cluster.id
 
 deployment = persist_remediation_proposal(
     {
@@ -68,10 +78,17 @@ with SessionLocal() as db:
     assert saved_pod.deployment == ""
     assert saved_pod.execution_enabled is False
 
+    # Both proposals must belong to the Local Cluster.
+    assert saved_deployment.cluster_id == local_cluster_id
+    assert saved_pod.cluster_id == local_cluster_id
+
     events = db.scalars(select(AuditEvent)).all()
     assert len(events) == 2
     assert all(event.event_type == "proposal_created" for event in events)
     assert all(event.details["execution_enabled"] is False for event in events)
+
+    # Audit events must preserve the same cluster association.
+    assert all(event.cluster_id == local_cluster_id for event in events)
 
 print("Deployment and Pod persistence checks passed")
 '''
@@ -79,7 +96,7 @@ print("Deployment and Pod persistence checks passed")
     env = os.environ.copy()
     env["DATABASE_URL"] = f"sqlite:///{db_path}"
     env["KUBE_INSIGHTAI_TESTING"] = "1"
-    
+
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=os.getcwd(),
