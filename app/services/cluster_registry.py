@@ -167,6 +167,7 @@ def create_cluster(
     description: str | None = None,
     connection_method: str = "agent",
     created_by: int,
+    commit: bool = True,
 ) -> Cluster:
     """Register a new remote cluster with connection_method='agent' and status='pending'."""
     clean_name = name.strip()
@@ -231,8 +232,9 @@ def create_cluster(
                 },
             )
         )
-        db.commit()
-        db.refresh(cluster)
+        if commit:
+            db.commit()
+            db.refresh(cluster)
     except IntegrityError as exc:
         db.rollback()
         raise ClusterConflictError(
@@ -290,6 +292,76 @@ def get_cluster(
 
     return cluster
 
+
+
+def get_enrollment_status(
+    db: Session,
+    cluster_id: str | uuid.UUID,
+    current_user: User,
+) -> dict:
+    """Return safe enrollment and connection status without exposing tokens or hashes."""
+    cluster = get_cluster(db, cluster_id, current_user)
+    now = utc_now()
+
+    active_token = db.scalar(
+        select(ClusterRegistrationToken)
+        .where(
+            ClusterRegistrationToken.cluster_id == cluster.id,
+            ClusterRegistrationToken.consumed_at.is_(None),
+            ClusterRegistrationToken.revoked_at.is_(None),
+            ClusterRegistrationToken.expires_at > now,
+        )
+        .order_by(ClusterRegistrationToken.created_at.desc())
+    )
+
+    active_credential = db.scalar(
+        select(ClusterAgentCredential)
+        .where(
+            ClusterAgentCredential.cluster_id == cluster.id,
+            ClusterAgentCredential.revoked_at.is_(None),
+        )
+        .order_by(ClusterAgentCredential.created_at.desc())
+    )
+
+    latest_connection = db.scalar(
+        select(ClusterConnection)
+        .where(ClusterConnection.cluster_id == cluster.id)
+        .order_by(ClusterConnection.connected_at.desc())
+    )
+
+    return {
+        "cluster_id": str(cluster.id),
+        "name": cluster.name,
+        "connection_method": cluster.connection_method,
+        "status": cluster.status,
+        "has_active_enrollment_token": active_token is not None,
+        "token_expires_at": (
+            _ensure_utc(active_token.expires_at).isoformat()
+            if active_token is not None
+            else None
+        ),
+        "agent_credential_issued": active_credential is not None,
+        "credential_expires_at": (
+            _ensure_utc(active_credential.expires_at).isoformat()
+            if active_credential is not None
+            else None
+        ),
+        "last_seen_at": (
+            _ensure_utc(cluster.last_seen_at).isoformat()
+            if cluster.last_seen_at is not None
+            else None
+        ),
+        "last_connection_status": (
+            latest_connection.connection_status
+            if latest_connection is not None
+            else None
+        ),
+        "last_heartbeat_at": (
+            _ensure_utc(latest_connection.last_heartbeat_at).isoformat()
+            if latest_connection is not None and latest_connection.last_heartbeat_at is not None
+            else None
+        ),
+    }
 
 def update_cluster_status(
     db: Session,
@@ -423,6 +495,7 @@ def generate_registration_token(
     created_by: int,
     *,
     ttl_seconds: int = DEFAULT_TOKEN_TTL_SECONDS,
+    commit: bool = True,
 ) -> str:
     """Generate a >=256-bit one-time token, store only its SHA-256 hash, and return plaintext once.
 
@@ -489,5 +562,6 @@ def generate_registration_token(
             },
         )
     )
-    db.commit()
+    if commit:
+        db.commit()
     return plaintext_token

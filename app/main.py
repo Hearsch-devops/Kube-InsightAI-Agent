@@ -13,6 +13,7 @@ from app.database import init_db
 from app.api.auth_routes import router as auth_router
 from app.api.admin_routes import router as admin_router
 from app.api.remediation_routes import router as remediation_router
+from app.api.cluster_routes import router as cluster_router
 from app.llm.llm import close_llm_http_clients
 
 logging.basicConfig(level=logging.INFO)
@@ -57,3 +58,4 @@ app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(remediation_router, prefix="/api")
+app.include_router(cluster_router, prefix="/api")

@@ -36,6 +36,20 @@ ca_cert = (
     .not_valid_before(now - timedelta(minutes=1))
     .not_valid_after(now + timedelta(days=7))
     .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+    .add_extension(
+        x509.KeyUsage(
+            digital_signature=False,
+            content_commitment=False,
+            key_encipherment=False,
+            data_encipherment=False,
+            key_agreement=False,
+            key_cert_sign=True,
+            crl_sign=True,
+            encipher_only=None,
+            decipher_only=None,
+        ),
+        critical=True,
+    )
     .sign(ca_key, hashes.SHA256())
 )
 ca_cert_path = ca_dir / "ca.crt"
