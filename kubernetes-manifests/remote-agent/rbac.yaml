@@ -1,0 +1,97 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kube-insightai-agent-readonly
+  labels:
+    app.kubernetes.io/name: kube-insightai-agent
+    app.kubernetes.io/part-of: kube-insightai
+rules:
+  # Nodes, namespaces, pods, pod logs, events, and services (read-only; no Secrets or ConfigMaps)
+  - apiGroups: [""]
+    resources:
+      - nodes
+      - namespaces
+      - pods
+      - pods/log
+      - events
+      - services
+    verbs:
+      - get
+      - list
+
+  # Deployments and ReplicaSets (ownership chain and deployment health)
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+    verbs:
+      - get
+      - list
+
+  # Ingresses
+  - apiGroups: ["networking.k8s.io"]
+    resources:
+      - ingresses
+    verbs:
+      - get
+      - list
+
+  # Optional resource metrics when metrics-server (metrics.k8s.io) is installed
+  - apiGroups: ["metrics.k8s.io"]
+    resources:
+      - nodes
+      - pods
+    verbs:
+      - get
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kube-insightai-agent-readonly-binding
+  labels:
+    app.kubernetes.io/name: kube-insightai-agent
+    app.kubernetes.io/part-of: kube-insightai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kube-insightai-agent-readonly
+subjects:
+  - kind: ServiceAccount
+    name: kube-insightai-agent
+    namespace: kube-insightai-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kube-insightai-agent-identity-reader
+  namespace: kube-insightai-agent
+  labels:
+    app.kubernetes.io/name: kube-insightai-agent
+    app.kubernetes.io/part-of: kube-insightai
+rules:
+  # Strictly scoped to the agent's own TLS identity Secret inside its dedicated namespace
+  - apiGroups: [""]
+    resources:
+      - secrets
+    resourceNames:
+      - kube-insightai-agent-identity
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kube-insightai-agent-identity-reader-binding
+  namespace: kube-insightai-agent
+  labels:
+    app.kubernetes.io/name: kube-insightai-agent
+    app.kubernetes.io/part-of: kube-insightai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kube-insightai-agent-identity-reader
+subjects:
+  - kind: ServiceAccount
+    name: kube-insightai-agent
+    namespace: kube-insightai-agent

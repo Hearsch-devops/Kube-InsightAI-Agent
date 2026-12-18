@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-insightai-agent
+  namespace: kube-insightai-agent
+  labels:
+    app.kubernetes.io/name: kube-insightai-agent
+    app.kubernetes.io/part-of: kube-insightai
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-insightai-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-insightai-agent
+        app.kubernetes.io/part-of: kube-insightai
+    spec:
+      serviceAccountName: kube-insightai-agent
+      automountServiceAccountToken: true
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: kube-insightai-agent:1.0.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          envFrom:
+            - configMapRef:
+                name: kube-insightai-agent-config
+          # KUBE_INSIGHTAI_API_URL, KUBE_INSIGHTAI_CLUSTER_ID, and KUBE_INSIGHTAI_AGENT_ID
+          # are configured by scripts/install-agent.sh (or via ConfigMap patch).
+          # Enrollment tokens must NEVER be placed in Deployment env, args, or ConfigMaps.
+          ports:
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: identity
+              mountPath: /etc/kube-insightai/identity
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: identity
+          secret:
+            secretName: kube-insightai-agent-identity
+            defaultMode: 0400
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
