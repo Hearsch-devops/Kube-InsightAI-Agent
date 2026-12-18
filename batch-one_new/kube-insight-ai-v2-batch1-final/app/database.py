@@ -12,7 +12,9 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    MetaData,
     String,
+    Table,
     Text,
     UniqueConstraint,
     Uuid,
@@ -537,6 +539,75 @@ def _multi_cluster_schema_ready() -> bool:
     existing = set(inspect(engine).get_table_names())
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
+def _build_legacy_metadata() -> MetaData:
+    """
+    Build legacy table metadata without Alembic-managed cluster_id columns.
+
+    PostgreSQL startup creates legacy tables before Alembic runs.
+    The cluster_id columns and their foreign keys are exclusively
+    created by the multi-cluster Alembic migration.
+    """
+    legacy_metadata = MetaData()
+
+    source_tables = [
+        table
+        for table in Base.metadata.sorted_tables
+        if table.name not in MULTI_CLUSTER_TABLE_NAMES
+    ]
+
+    # First create table and column definitions, excluding cluster_id.
+    for source_table in source_tables:
+        columns = [
+            column._copy()
+            for column in source_table.columns
+            if column.name != "cluster_id"
+        ]
+
+        Table(
+            source_table.name,
+            legacy_metadata,
+            *columns,
+            schema=source_table.schema,
+        )
+
+    # Copy table-level constraints that do not involve cluster_id.
+    for source_table in source_tables:
+        target_table = legacy_metadata.tables[source_table.key]
+
+        for constraint in source_table.constraints:
+            if any(
+                column.name == "cluster_id"
+                for column in constraint.columns
+            ):
+                continue
+
+            constraint.copy(target_table=target_table)
+
+        # Recreate indexes, excluding indexes involving cluster_id.
+        for source_index in source_table.indexes:
+            index_columns = list(source_index.columns)
+
+            if any(
+                column.name == "cluster_id"
+                for column in index_columns
+            ):
+                continue
+
+            expressions = [
+                target_table.c[column.name]
+                for column in index_columns
+            ]
+
+            dialect_options = dict(source_index.dialect_kwargs)
+
+            Index(
+                source_index.name,
+                *expressions,
+                unique=source_index.unique,
+                **dialect_options,
+            )
+
+    return legacy_metadata
 
 def init_db() -> None:
     """Initialize legacy tables and ensure Local Cluster when Alembic migration is applied.
@@ -563,13 +634,17 @@ def init_db() -> None:
             "Kube-InsightAI requires PostgreSQL."
         )
 
-    # Create only legacy application tables; Alembic exclusively owns multi-cluster tables.
-    legacy_tables = [
-        table
-        for table in Base.metadata.sorted_tables
-        if table.name not in MULTI_CLUSTER_TABLE_NAMES
-    ]
-    Base.metadata.create_all(bind=engine, tables=legacy_tables)
+    # Create legacy tables without Alembic-managed cluster_id columns.
+    # Alembic exclusively owns those columns and their foreign keys.
+    legacy_metadata = _build_legacy_metadata()
+
+    legacy_tables = list(legacy_metadata.sorted_tables)
+
+    legacy_metadata.create_all(
+        bind=engine,
+        tables=legacy_tables,
+        checkfirst=True,
+    )
 
     # Retain legacy remediation_proposals compatibility checks.
     with engine.begin() as connection:
