@@ -407,33 +407,63 @@ print("Alembic upgrade, backfill, and downgrade passed")
 
 
 def test_init_db_excludes_multi_cluster_tables_on_postgresql(tmp_path):
-    """Ensure Alembic exclusively owns multi-cluster tables during PostgreSQL startup."""
+    """Verify legacy metadata excludes Alembic-managed cluster schema."""
     db_path = tmp_path / "pg_guard.db"
+
     script = r"""
-from unittest.mock import patch
 from app import database
 
-assert "clusters" in database.MULTI_CLUSTER_TABLE_NAMES
-assert "cluster_registration_tokens" in database.MULTI_CLUSTER_TABLE_NAMES
-assert "cluster_agent_credentials" in database.MULTI_CLUSTER_TABLE_NAMES
-assert "cluster_connections" in database.MULTI_CLUSTER_TABLE_NAMES
-
-legacy_names = {
-    t.name
-    for t in database.Base.metadata.sorted_tables
-    if t.name not in database.MULTI_CLUSTER_TABLE_NAMES
+expected_cluster_tables = {
+    "clusters",
+    "cluster_registration_tokens",
+    "cluster_agent_credentials",
+    "cluster_connections",
 }
-assert "users" in legacy_names
-assert "remediation_proposals" in legacy_names
-assert "clusters" not in legacy_names
-assert "cluster_registration_tokens" not in legacy_names
-assert "cluster_agent_credentials" not in legacy_names
-assert "cluster_connections" not in legacy_names
-print("PostgreSQL Alembic ownership check passed")
+
+assert database.MULTI_CLUSTER_TABLE_NAMES == expected_cluster_tables
+
+legacy_metadata = database._build_legacy_metadata()
+
+# Multi-cluster tables must not be included.
+assert not (
+    expected_cluster_tables
+    & set(legacy_metadata.tables.keys())
+)
+
+# Legacy tables must remain present.
+assert "users" in legacy_metadata.tables
+assert "remediation_proposals" in legacy_metadata.tables
+assert "audit_events" in legacy_metadata.tables
+assert "investigation_history" in legacy_metadata.tables
+
+# Alembic-managed cluster_id columns must be excluded.
+for table_name in (
+    "remediation_proposals",
+    "audit_events",
+    "investigation_history",
+):
+    table = legacy_metadata.tables[table_name]
+    assert "cluster_id" not in table.c
+
+    # No legacy constraint may reference the clusters table.
+    for constraint in table.foreign_key_constraints:
+        for element in constraint.elements:
+            assert element.target_fullname != "clusters.id"
+
+# Other legacy foreign keys must remain intact.
+assert any(
+    element.target_fullname == "remediation_proposals.id"
+    for constraint in legacy_metadata.tables["audit_events"].foreign_key_constraints
+    for element in constraint.elements
+)
+
+print("PostgreSQL legacy metadata ownership check passed")
 """
+
     env = os.environ.copy()
     env["DATABASE_URL"] = f"sqlite:///{db_path}"
     env["KUBE_INSIGHTAI_TESTING"] = "1"
+
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=os.getcwd(),
@@ -442,5 +472,11 @@ print("PostgreSQL Alembic ownership check passed")
         text=True,
         timeout=120,
     )
+
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "PostgreSQL Alembic ownership check passed" in result.stdout
+    assert (
+        "PostgreSQL legacy metadata ownership check passed"
+        in result.stdout
+    )
+
+    

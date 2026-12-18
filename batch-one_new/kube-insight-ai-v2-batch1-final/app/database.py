@@ -543,69 +543,27 @@ def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
 
-    PostgreSQL startup creates legacy tables before Alembic runs.
-    The cluster_id columns and their foreign keys are exclusively
-    created by the multi-cluster Alembic migration.
+    Alembic exclusively owns cluster_id columns and their foreign keys.
     """
     legacy_metadata = MetaData()
 
-    source_tables = [
-        table
-        for table in Base.metadata.sorted_tables
-        if table.name not in MULTI_CLUSTER_TABLE_NAMES
-    ]
+    for source_table in Base.metadata.sorted_tables:
+        if source_table.name in MULTI_CLUSTER_TABLE_NAMES:
+            continue
 
-    # First create table and column definitions, excluding cluster_id.
-    for source_table in source_tables:
-        columns = [
-            column._copy()
+        included_columns = [
+            column.name
             for column in source_table.columns
             if column.name != "cluster_id"
         ]
 
-        Table(
-            source_table.name,
+        source_table.to_metadata(
             legacy_metadata,
-            *columns,
+            name=source_table.name,
             schema=source_table.schema,
+            referred_schema_fn=None,
+            include_columns=included_columns,
         )
-
-    # Copy table-level constraints that do not involve cluster_id.
-    for source_table in source_tables:
-        target_table = legacy_metadata.tables[source_table.key]
-
-        for constraint in source_table.constraints:
-            if any(
-                column.name == "cluster_id"
-                for column in constraint.columns
-            ):
-                continue
-
-            constraint.copy(target_table=target_table)
-
-        # Recreate indexes, excluding indexes involving cluster_id.
-        for source_index in source_table.indexes:
-            index_columns = list(source_index.columns)
-
-            if any(
-                column.name == "cluster_id"
-                for column in index_columns
-            ):
-                continue
-
-            expressions = [
-                target_table.c[column.name]
-                for column in index_columns
-            ]
-
-            dialect_options = dict(source_index.dialect_kwargs)
-
-            Index(
-                source_index.name,
-                *expressions,
-                unique=source_index.unique,
-                **dialect_options,
-            )
 
     return legacy_metadata
 
