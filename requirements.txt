@@ -13,6 +13,7 @@ openai
 httpx
 mcp==2.2.0
 sqlalchemy
+alembic>=1.13.0
 pwdlib[argon2]
 PyJWT
 psycopg[binary]==3.3.6

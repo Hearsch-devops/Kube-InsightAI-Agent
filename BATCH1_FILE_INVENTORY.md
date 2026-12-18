@@ -1,0 +1,175 @@
+# Batch 1 Final — File Inventory
+
+Total files: **155** (including this inventory)
+
+## Core Batch 1 Files
+- `app/database.py` (merged from corrected — Alembic ownership & `MULTI_CLUSTER_TABLE_NAMES`)
+- `app/services/__init__.py` (baseline)
+- `app/services/cluster_registry.py` (merged — `with_for_update()` locking; Batch 2 helper excluded)
+- `alembic.ini` (baseline)
+- `alembic/env.py` (baseline)
+- `alembic/script.py.mako` (baseline)
+- `alembic/versions/20261216_0001_multi_cluster_registry.py` (verified baseline/corrected identical)
+- `requirements.txt` (baseline — includes `alembic>=1.13.0`)
+- `tests/test_cluster_registry.py` (merged from corrected — adds Alembic ownership check)
+- `docs/multi-cluster/batch-1-database-registry.md` (updated with adoption/upgrade/downgrade procedures)
+- `BATCH1_FINAL_CHANGELOG.md` (new)
+- `BATCH1_FILE_INVENTORY.md` (new)
+
+## Complete File Listing
+
+- `.dockerignore`
+- `.env.example`
+- `.gitignore`
+- `BATCH1_FINAL_CHANGELOG.md`
+- `Dockerfile`
+- `Dockerfile.executor`
+- `Dockerfile.frontend`
+- `Dockerfile.mcp`
+- `Jenkinsfile`
+- `README.md`
+- `alembic.ini`
+- `alembic/env.py`
+- `alembic/script.py.mako`
+- `alembic/versions/20261216_0001_multi_cluster_registry.py`
+- `app/__init__.py`
+- `app/agent/__init__.py`
+- `app/agent/graph.py`
+- `app/agent/state.py`
+- `app/api/__init__.py`
+- `app/api/admin_routes.py`
+- `app/api/auth_routes.py`
+- `app/api/remediation_routes.py`
+- `app/api/routes.py`
+- `app/auth.py`
+- `app/database.py`
+- `app/executor/__init__.py`
+- `app/executor/database.py`
+- `app/executor/main.py`
+- `app/executor/service.py`
+- `app/langgraph/__init__.py`
+- `app/langgraph/graph.py`
+- `app/langgraph/state.py`
+- `app/llm/__init__.py`
+- `app/llm/auth.py`
+- `app/llm/config_service.py`
+- `app/llm/crypto.py`
+- `app/llm/llm.py`
+- `app/main.py`
+- `app/mcp/__init__.py`
+- `app/mcp/client.py`
+- `app/mcp/remediation.py`
+- `app/mcp/server.py`
+- `app/mcp_client.py`
+- `app/monitoring/__init__.py`
+- `app/monitoring/agent_metrics.py`
+- `app/monitoring/llm_metrics.py`
+- `app/recommendations.py`
+- `app/services/__init__.py`
+- `app/services/cluster_registry.py`
+- `docs/multi-cluster/batch-1-database-registry.md`
+- `frontend/assistant/assistant.css`
+- `frontend/assistant/assistant.html`
+- `frontend/assistant/assistant.js`
+- `frontend/dashboard/auth.js`
+- `frontend/dashboard/dashboard-pearl-v2.css`
+- `frontend/dashboard/dashboard.css`
+- `frontend/dashboard/dashboard.html`
+- `frontend/dashboard/dashboard.js`
+- `frontend/nginx.conf`
+- `kubernetes-manifests/agent.yaml`
+- `kubernetes-manifests/app-admin-rbac.yaml`
+- `kubernetes-manifests/approval-rbac.yaml`
+- `kubernetes-manifests/database/namespace.yaml`
+- `kubernetes-manifests/database/pgadmin-deployment.yaml`
+- `kubernetes-manifests/database/postgres-pv.yaml`
+- `kubernetes-manifests/database/postgres-service.yaml`
+- `kubernetes-manifests/database/postgres-statefulset.yaml`
+- `kubernetes-manifests/execution-rbac.yaml`
+- `kubernetes-manifests/execution-service.yaml`
+- `kubernetes-manifests/frontend.yaml`
+- `kubernetes-manifests/kube-insightai-pv.yaml`
+- `kubernetes-manifests/kube-insightai-rbac.yaml`
+- `kubernetes-manifests/mcp.yaml`
+- `kubernetes-manifests/namespace.yaml`
+- `kubernetes-manifests/testing-files/README.md`
+- `kubernetes-manifests/testing-files/testing-scenarios.yaml`
+- `lc_demos/__init__.py`
+- `lc_demos/langchain_context_demo.py`
+- `lc_demos/langchain_context_demo2.py`
+- `lc_demos/langchain_embeddings.py`
+- `lc_demos/langchain_lcel_demo.py`
+- `lc_demos/langchain_lcel_demo2.py`
+- `lc_demos/langchain_passthrough_demo.py`
+- `lc_demos/langchain_prompt_demo.py`
+- `lc_demos/langchain_rag_chain.py`
+- `lc_demos/langchain_retriever_demo.py`
+- `lc_demos/langchain_runnable_demo.py`
+- `lc_demos/langchain_terminal.py`
+- `list_models.py`
+- `pytest.ini`
+- `requirements-mcp.txt`
+- `requirements.txt`
+- `retrieval-augmented-generation/Info.md`
+- `retrieval-augmented-generation/experiments/exp-a-basic/evaluate_retrieval.py`
+- `retrieval-augmented-generation/experiments/exp-a-basic/evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-b-structure/structure_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-b-structure/structure_retrieval.py`
+- `retrieval-augmented-generation/experiments/exp-b-structure/structure_splitter.py`
+- `retrieval-augmented-generation/experiments/exp-b-structure/vector_store_structure.py`
+- `retrieval-augmented-generation/experiments/exp-c-hybrid/hybrid_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-c-hybrid/hybrid_retrieval.py`
+- `retrieval-augmented-generation/experiments/exp-c-hybrid/hybrid_splitter.py`
+- `retrieval-augmented-generation/experiments/exp-c-hybrid/vector_store_hybrid.py`
+- `retrieval-augmented-generation/experiments/exp-d-mmr/mmr_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-d-mmr/mmr_retrieval.py`
+- `retrieval-augmented-generation/experiments/exp-e-llm-reranking/chunk_level_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-e-llm-reranking/llm_rerank_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-e-llm-reranking/llm_rerank_retrieval.py`
+- `retrieval-augmented-generation/experiments/exp-e-llm-reranking/ranking_evaluation.py`
+- `retrieval-augmented-generation/experiments/exp-e-llm-reranking/rerank_retrieval.py`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/configmaps-secrets.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/deployments.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/ingress.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/kubernetes-overview.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/networking.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/pod.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/resources.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/scheduling.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/security.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/services.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/storage.md`
+- `retrieval-augmented-generation/knowledge_base/kubernetes/troubleshooting.md`
+- `retrieval-augmented-generation/rag/__init__.py`
+- `retrieval-augmented-generation/rag/document_loader.py`
+- `retrieval-augmented-generation/rag/embeddings.py`
+- `retrieval-augmented-generation/rag/embedings.py.gemini`
+- `retrieval-augmented-generation/rag/generator.py`
+- `retrieval-augmented-generation/rag/pipeline.py`
+- `retrieval-augmented-generation/rag/retriever.py`
+- `retrieval-augmented-generation/rag/text_splitter.py`
+- `retrieval-augmented-generation/rag/vector_store.py`
+- `scripts/create_admin.py`
+- `scripts/test_admin_api.py`
+- `scripts/test_audit_api.py`
+- `scripts/test_auth_api.py`
+- `scripts/test_auth_security.py`
+- `scripts/test_calculator_mcp_client.py`
+- `scripts/test_langgraph.py`
+- `scripts/test_rbac.py`
+- `scripts/test_remediation.py`
+- `scripts/test_remediation_api.py`
+- `scripts/test_weather_mcp_client.py`
+- `tests/test_chat_approval.py`
+- `tests/test_cluster_registry.py`
+- `tests/test_database_migration.py`
+- `tests/test_executor_api.py`
+- `tests/test_executor_audit.py`
+- `tests/test_executor_service.py`
+- `tests/test_llm_auth.py`
+- `tests/test_llm_auth_headers.py`
+- `tests/test_llm_config_api.py`
+- `tests/test_remediation.py`
+- `tests/test_remediation_api.py`
+- `tests/test_remediation_persistence.py`
+- `BATCH1_FILE_INVENTORY.md`
