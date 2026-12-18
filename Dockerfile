@@ -17,6 +17,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy application source code
 COPY app/ ./app/
 
+# Copy Alembic migration configuration and scripts
+COPY alembic.ini ./
+COPY alembic/ ./alembic/
+
 # Copy LangChain RAG modules
 COPY lc_demos/ ./lc_demos/
 
