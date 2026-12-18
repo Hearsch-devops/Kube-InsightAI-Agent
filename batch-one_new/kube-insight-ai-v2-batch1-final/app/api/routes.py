@@ -15,6 +15,7 @@ from app.database import (
     InvestigationHistory,
     User,
     UserNotification,
+    Cluster,
 )
 from app.mcp_client import (
     call_mcp_tool,
@@ -544,7 +545,20 @@ def persist_remediation_proposal(
 
     with SessionLocal() as db:
         try:
+            local_cluster = (
+                db.query(Cluster)
+                .filter(Cluster.connection_method == "local")
+                .one_or_none()
+            )
+
+            if local_cluster is None:
+                raise RuntimeError(
+                    "Local Cluster is not initialized. "
+                    "Complete the database migration before persisting proposals."
+                )
+
             record = RemediationProposal(
+                cluster_id=local_cluster.id,
                 action=action,
                 namespace=namespace,
                 deployment=deployment,
@@ -561,6 +575,7 @@ def persist_remediation_proposal(
             db.flush()
 
             audit_event = AuditEvent(
+                cluster_id=local_cluster.id,
                 proposal_id=record.id,
                 actor=requested_by,
                 event_type="proposal_created",
