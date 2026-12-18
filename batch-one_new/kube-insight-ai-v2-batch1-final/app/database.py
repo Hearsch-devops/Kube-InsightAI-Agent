@@ -540,6 +540,7 @@ def _multi_cluster_schema_ready() -> bool:
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
 
+
 def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
@@ -554,33 +555,41 @@ def _build_legacy_metadata() -> MetaData:
         if source_table.name in MULTI_CLUSTER_TABLE_NAMES:
             continue
 
-        # Clone the complete table, preserving its existing schema,
-        # columns, constraints, indexes, and table options.
         legacy_table = source_table.to_metadata(legacy_metadata)
 
         if "cluster_id" not in legacy_table.c:
             continue
 
-        cluster_column = legacy_table.c.cluster_id
-
-        # Remove constraints involving the Alembic-managed column.
+        # Identify constraints associated with cluster_id before
+        # removing the column from the cloned table.
         for constraint in list(legacy_table.constraints):
-            if any(
+            elements = getattr(constraint, "elements", ())
+
+            references_cluster_id = any(
+                getattr(element.parent, "name", None) == "cluster_id"
+                for element in elements
+            )
+
+            includes_cluster_id = any(
                 column.name == "cluster_id"
                 for column in constraint.columns
-            ):
+            )
+
+            if references_cluster_id or includes_cluster_id:
                 legacy_table.constraints.remove(constraint)
 
-        # Remove indexes involving the Alembic-managed column.
+        # Remove indexes that reference cluster_id.
         for index in list(legacy_table.indexes):
-            if any(
-                column.name == "cluster_id"
+            references_cluster_id = any(
+                getattr(column, "name", None) == "cluster_id"
                 for column in index.columns
-            ):
+            )
+
+            if references_cluster_id:
                 legacy_table.indexes.remove(index)
 
-        # SQLAlchemy has no public Table API for removing a column.
-        # Remove it from the cloned table's internal column collection.
+        # Remove cluster_id from the cloned table.
+        cluster_column = legacy_table.c.cluster_id
         legacy_table._columns.remove(cluster_column)
 
     return legacy_metadata
