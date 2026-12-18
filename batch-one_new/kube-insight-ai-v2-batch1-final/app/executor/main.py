@@ -1,0 +1,582 @@
+
+"""Standalone Kube-InsightAI executor API.
+
+The executor accepts authenticated service requests for explicitly
+confirmed, approved Pod-deletion proposals. Agent and MCP services
+remain read-only; this service performs narrowly scoped deletion.
+"""
+
+import hmac
+import logging
+import os
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from kubernetes import client, config
+from kubernetes.client.exceptions import ApiException
+import jwt
+from app.auth import ALGORITHM, get_auth_secret
+from app.database import (
+    RemediationProposal,
+    SessionLocal,
+    User,
+)
+
+from app.executor.service import (
+    ExecutionValidationError,
+    claim_proposal_for_execution,
+    complete_proposal_execution,
+    load_approved_deployment_deletion_proposal,
+    load_approved_pod_deletion_proposal,
+    load_approved_single_pod_deletion_proposal,
+    record_execution_audit,
+)
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+EXECUTOR_TOKEN = os.getenv("EXECUTOR_TOKEN")
+
+if not EXECUTOR_TOKEN:
+    logger.warning("EXECUTOR_TOKEN is not configured")
+
+app = FastAPI(
+    title="Kube-InsightAI Executor",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
+
+
+class PodDeletionRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+class DeploymentDeletionRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+@app.get("/", include_in_schema=False)
+async def health_check() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": "Kube-InsightAI Executor",
+    }
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def verify_executor_token(
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Authenticate the calling Agent service."""
+
+    if not EXECUTOR_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="Executor authentication is not configured.",
+        )
+
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Missing authentication token.",
+        )
+
+    supplied_token = authorization.removeprefix("Bearer ").strip()
+
+    if not hmac.compare_digest(supplied_token, EXECUTOR_TOKEN):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid authentication token.",
+        )
+
+def verify_authenticated_user(
+    user_token: str | None,
+    db: Session,
+) -> User:
+    """Validate the original user JWT and load the active database user."""
+
+    if not user_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing authenticated user token.",
+        )
+
+    try:
+        payload = jwt.decode(
+            user_token,
+            get_auth_secret(),
+            algorithms=[ALGORITHM],
+            options={"require": ["sub", "exp"]},
+        )
+
+        user_id = int(payload["sub"])
+
+        if user_id <= 0:
+            raise ValueError("Invalid user ID")
+
+    except (jwt.InvalidTokenError, ValueError, TypeError, KeyError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired user token.",
+        )
+
+    user = db.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="The authenticated user is missing or inactive.",
+        )
+
+    if user.role not in ("admin", "approver"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only active Admins and Approvers may execute proposals.",
+        )
+
+    return user
+
+def get_db():
+    """Provide a database session for the request."""
+
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+def load_kubernetes_client() -> client.CoreV1Api:
+    """Create an in-cluster Kubernetes client for the executor service."""
+
+    try:
+        config.load_incluster_config()
+    except config.ConfigException as exc:
+        logger.exception(
+            "Executor is not running with in-cluster credentials."
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Executor Kubernetes credentials are unavailable.",
+        ) from exc
+
+    return client.CoreV1Api()
+
+def load_kubernetes_apps_client() -> client.AppsV1Api:
+    """Create an in-cluster Kubernetes Apps API client."""
+
+    try:
+        config.load_incluster_config()
+    except config.ConfigException as exc:
+        logger.exception(
+            "Executor is not running with in-cluster credentials."
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Executor Kubernetes credentials are unavailable.",
+        ) from exc
+
+    return client.AppsV1Api()
+
+
+@app.post("/execute/pod-deletion")
+def execute_pod_deletion(
+    request: PodDeletionRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute an approved, explicitly confirmed Pod deletion proposal."""
+
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    actor = user.username
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="The requesting user is missing or inactive.",
+        )
+
+    if user.role not in ("admin", "approver"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only active Admins and Approvers may execute proposals.",
+        )
+
+    try:
+        proposal = db.get(RemediationProposal, request.proposal_id)
+
+        if proposal is None:
+            raise ExecutionValidationError("Proposal not found.")
+
+        if proposal.action == "delete_pod":
+            proposal = load_approved_single_pod_deletion_proposal(
+                db=db,
+                proposal_id=request.proposal_id,
+                confirmed=request.confirmed,
+            )
+        elif proposal.action == "delete_all_pods":
+            proposal = load_approved_pod_deletion_proposal(
+                db=db,
+                proposal_id=request.proposal_id,
+                confirmed=request.confirmed,
+            )
+        else:
+            raise ExecutionValidationError(
+                "Unsupported remediation action."
+            )
+
+    except ExecutionValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    # Atomically claim the proposal before any Kubernetes operation.
+    try:
+        claim_proposal_for_execution(
+            db=db,
+            proposal_id=proposal.id,
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    # Record the attempt before making Kubernetes changes.
+    record_execution_audit(
+        db=db,
+        proposal=proposal,
+        actor=user.username,
+        event_type="execution_started",
+        outcome="started",
+        details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_kind": proposal.resource_kind,
+            "resource_name": proposal.resource_name,
+            "label_selector": proposal.label_selector,
+        },
+    )
+
+    # Initialize before any operation that can raise an exception.
+    deleted_pods: list[str] = []
+
+    try:
+        core_v1 = load_kubernetes_client()
+
+        if proposal.action == "delete_pod":
+            pod_name = proposal.resource_name
+
+            core_v1.delete_namespaced_pod(
+                name=pod_name,
+                namespace=proposal.namespace,
+                body=client.V1DeleteOptions(),
+            )
+
+            deleted_pods.append(pod_name)
+
+        elif proposal.action == "delete_all_pods":
+            pod_list = core_v1.list_namespaced_pod(
+                namespace=proposal.namespace,
+                label_selector=None,
+            )
+
+            for pod in pod_list.items:
+                pod_name = pod.metadata.name
+
+                core_v1.delete_namespaced_pod(
+                    name=pod_name,
+                    namespace=proposal.namespace,
+                    body=client.V1DeleteOptions(),
+                )
+
+                deleted_pods.append(pod_name)
+
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+
+        logger.exception(
+            "Pod deletion execution failed for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
+
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_failed",
+            outcome="failed",
+            details={
+                "label_selector": proposal.label_selector,
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "deleted_pods": deleted_pods,
+                "deleted_count": len(deleted_pods),
+                "error": error_message,
+            },
+        )
+
+        if isinstance(exc, HTTPException):
+            raise
+
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Pod deletion request.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception(
+            "Unexpected executor failure for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
+
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_failed",
+            outcome="failed",
+            details={
+                "label_selector": proposal.label_selector,
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "deleted_pods": deleted_pods,
+                "deleted_count": len(deleted_pods),
+                "error": str(exc)[:500],
+            },
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Pod deletion execution failed.",
+        ) from exc
+
+    # All Kubernetes deletion operations completed successfully.
+    complete_proposal_execution(
+        db=db,
+        proposal_id=proposal.id,
+        execution_status="succeeded",
+    )
+
+    record_execution_audit(
+        db=db,
+        proposal=proposal,
+        actor=user.username,
+        event_type="execution_succeeded",
+        outcome="succeeded",
+        details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_name": proposal.resource_name,
+            "label_selector": proposal.label_selector,
+            "deleted_pods": deleted_pods,
+            "deleted_count": len(deleted_pods),
+        },
+    )
+
+    return {
+        "status": "succeeded",
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "label_selector": proposal.label_selector,
+        "deleted_count": len(deleted_pods),
+        "deleted_pods": deleted_pods,
+    }
+
+@app.post("/execute/deployment-deletion")
+def execute_deployment_deletion(
+    request: DeploymentDeletionRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute an approved test-namespace Deployment deletion."""
+
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="The requesting user is missing or inactive.",
+        )
+
+    if user.role not in ("admin", "approver"):
+        raise HTTPException(
+            status_code=403,
+            detail="Only active Admins and Approvers may execute proposals.",
+        )
+
+    try:
+        proposal = load_approved_deployment_deletion_proposal(
+            db=db,
+            proposal_id=request.proposal_id,
+            confirmed=request.confirmed,
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    try:
+        claim_proposal_for_execution(
+            db=db,
+            proposal_id=proposal.id,
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    record_execution_audit(
+        db=db,
+        proposal=proposal,
+        actor=user.username,
+        event_type="execution_started",
+        outcome="started",
+        details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_kind": proposal.resource_kind,
+            "resource_name": proposal.resource_name,
+        },
+    )
+
+    try:
+        apps_v1 = load_kubernetes_apps_client()
+
+        apps_v1.delete_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+            body=client.V1DeleteOptions(),
+        )
+
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+
+        logger.exception(
+            "Deployment deletion failed for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
+
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_failed",
+            outcome="failed",
+            details={"error": error_message},
+        )
+
+        if isinstance(exc, HTTPException):
+            raise
+
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Deployment deletion request.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception(
+            "Unexpected Deployment deletion failure for proposal %s",
+            proposal.id,
+        )
+
+        complete_proposal_execution(
+            db=db,
+            proposal_id=proposal.id,
+            execution_status="failed",
+        )
+
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_failed",
+            outcome="failed",
+            details={"error": str(exc)[:500]},
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Deployment deletion execution failed.",
+        ) from exc
+
+    complete_proposal_execution(
+        db=db,
+        proposal_id=proposal.id,
+        execution_status="succeeded",
+    )
+
+    record_execution_audit(
+        db=db,
+        proposal=proposal,
+        actor=user.username,
+        event_type="execution_succeeded",
+        outcome="succeeded",
+        details={
+            "action": proposal.action,
+            "namespace": proposal.namespace,
+            "resource_name": proposal.resource_name,
+        },
+    )
+
+    return {
+        "status": "succeeded",
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "deleted_deployment": proposal.resource_name,
+    }
