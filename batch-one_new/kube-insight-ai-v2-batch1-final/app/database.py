@@ -539,8 +539,6 @@ def _multi_cluster_schema_ready() -> bool:
     existing = set(inspect(engine).get_table_names())
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
-
-
 def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
@@ -595,7 +593,6 @@ def _build_legacy_metadata() -> MetaData:
         legacy_table._columns.remove(cluster_column)
 
     return legacy_metadata
-
 
 def init_db() -> None:
     """Initialize legacy tables and ensure Local Cluster when Alembic migration is applied.
