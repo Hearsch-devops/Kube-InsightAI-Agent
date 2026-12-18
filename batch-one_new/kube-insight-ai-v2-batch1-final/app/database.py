@@ -540,6 +540,7 @@ def _multi_cluster_schema_ready() -> bool:
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
 
+
 def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
@@ -554,16 +555,44 @@ def _build_legacy_metadata() -> MetaData:
         if source_table.name in MULTI_CLUSTER_TABLE_NAMES:
             continue
 
-        include_columns = [
-            column.name
-            for column in source_table.columns
-            if column.name != "cluster_id"
-        ]
+        legacy_table = source_table.to_metadata(legacy_metadata)
 
-        source_table.to_metadata(
-            legacy_metadata,
-            include_columns=include_columns,
-        )
+        if "cluster_id" not in legacy_table.c:
+            continue
+
+        cluster_column = legacy_table.c.cluster_id
+
+        # Remove cluster_id foreign-key constraints.
+        for constraint in list(legacy_table.foreign_key_constraints):
+            if any(
+                element.parent.name == "cluster_id"
+                or element.target_fullname == "clusters.id"
+                for element in constraint.elements
+            ):
+                legacy_table.constraints.remove(constraint)
+
+        # Remove foreign keys from the table-level collection.
+        for foreign_key in list(legacy_table.foreign_keys):
+            if (
+                foreign_key.parent.name == "cluster_id"
+                or foreign_key.target_fullname == "clusters.id"
+            ):
+                legacy_table.foreign_keys.remove(foreign_key)
+
+        # Remove foreign keys from the column-level collection.
+        for foreign_key in list(cluster_column.foreign_keys):
+            cluster_column.foreign_keys.remove(foreign_key)
+
+        # Remove indexes involving cluster_id.
+        for index in list(legacy_table.indexes):
+            if any(
+                column.name == "cluster_id"
+                for column in index.columns
+            ):
+                legacy_table.indexes.remove(index)
+
+        # Remove cluster_id from the cloned table.
+        legacy_table._columns.remove(cluster_column)
 
     return legacy_metadata
 
