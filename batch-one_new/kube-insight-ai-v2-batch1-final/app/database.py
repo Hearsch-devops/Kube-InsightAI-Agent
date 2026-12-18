@@ -554,36 +554,16 @@ def _build_legacy_metadata() -> MetaData:
         if source_table.name in MULTI_CLUSTER_TABLE_NAMES:
             continue
 
-        legacy_table = source_table.to_metadata(legacy_metadata)
+        include_columns = [
+            column.name
+            for column in source_table.columns
+            if column.name != "cluster_id"
+        ]
 
-        if "cluster_id" not in legacy_table.c:
-            continue
-
-        cluster_column = legacy_table.c.cluster_id
-
-        # Remove foreign-key constraints associated with cluster_id.
-        for constraint in list(legacy_table.foreign_key_constraints):
-            if any(
-                element.parent.name == "cluster_id"
-                or element.target_fullname == "clusters.id"
-                for element in constraint.elements
-            ):
-                legacy_table.constraints.remove(constraint)
-
-        # Remove any remaining ForeignKey objects from cluster_id.
-        for foreign_key in list(cluster_column.foreign_keys):
-            cluster_column.foreign_keys.remove(foreign_key)
-
-        # Remove indexes involving cluster_id.
-        for index in list(legacy_table.indexes):
-            if any(
-                column.name == "cluster_id"
-                for column in index.columns
-            ):
-                legacy_table.indexes.remove(index)
-
-        # Remove the Alembic-managed column from the cloned table.
-        legacy_table._columns.remove(cluster_column)
+        source_table.to_metadata(
+            legacy_metadata,
+            include_columns=include_columns,
+        )
 
     return legacy_metadata
 
