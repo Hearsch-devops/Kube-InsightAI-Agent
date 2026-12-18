@@ -50,11 +50,41 @@ def create_app(
             agent_config.cluster_id,
             agent_config.agent_id,
         )
+        import asyncio
+        import os
+
+        ws_task = None
+        ws_client = None
+
         try:
+            if os.getenv(
+                "KUBE_INSIGHTAI_ENABLE_WS_CLIENT", "false"
+            ).strip().lower() == "true":
+                from remote_agent.ws_client import RemoteAgentWebSocketClient
+
+                ws_client = RemoteAgentWebSocketClient(
+                    agent_config, dispatcher, health_monitor
+                )
+                ws_task = asyncio.create_task(ws_client.run_forever())
+                logger.info("Remote agent WebSocket client started.")
+
             yield
         finally:
-            logger.info("Shutting down Kube-InsightAI remote agent gracefully.")
-            k8s.close()
+            try:
+                if ws_client is not None:
+                    ws_client.stop()
+
+                if ws_task is not None:
+                    ws_task.cancel()
+                    try:
+                        await ws_task
+                    except asyncio.CancelledError:
+                        pass
+            finally:
+                logger.info(
+                    "Shutting down Kube-InsightAI remote agent gracefully."
+                )
+                k8s.close()
 
     app = FastAPI(
         title="Kube-InsightAI Remote Agent",

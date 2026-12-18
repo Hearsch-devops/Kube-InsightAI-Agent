@@ -17,6 +17,12 @@ from app.database import (
     UserNotification,
     Cluster,
 )
+from app.services.cluster_registry import (
+    get_cluster,
+    ClusterNotFoundError,
+    ClusterAccessDeniedError,
+    ClusterRevokedError,
+)
 from app.mcp_client import (
     call_mcp_tool,
     parse_mcp_result,
@@ -34,6 +40,7 @@ router = APIRouter()
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1)
+    cluster_id: str | None = None
 
 class ChatResponse(BaseModel):
     response: str
@@ -58,36 +65,51 @@ class LLMConfigUpdateRequest(BaseModel):
 # ============================================================
 @router.get("/history")
 async def get_investigation_history(
+    cluster_id: str = "local",
     current_user: User = Depends(get_current_user),
 ):
-    """Return the authenticated user's investigation history."""
+    """Return the authenticated user's history for an authorized cluster."""
 
-    with SessionLocal() as db:
-        records = (
-            db.query(InvestigationHistory)
-            .filter(
-                InvestigationHistory.user_id == current_user.id
+    try:
+        with SessionLocal() as db:
+            cluster = get_cluster(db, cluster_id, current_user)
+
+            records = (
+                db.query(InvestigationHistory)
+                .filter(
+                    InvestigationHistory.user_id == current_user.id,
+                    InvestigationHistory.cluster_id == cluster.id,
+                )
+                .order_by(InvestigationHistory.created_at.desc())
+                .limit(100)
+                .all()
             )
-            .order_by(InvestigationHistory.created_at.desc())
-            .limit(100)
-            .all()
-        )
 
-        return {
-            "history": [
-                {
-                    "id": record.id,
-                    "question": record.question,
-                    "response": record.response,
-                    "route": record.route,
-                    "namespace": record.namespace,
-                    "sources": record.sources or [],
-                    "timestamp": record.created_at.isoformat(),
-                }
-                for record in records
-            ],
-            "count": len(records),
-        }
+            return {
+                "history": [
+                    {
+                        "id": record.id,
+                        "question": record.question,
+                        "response": record.response,
+                        "route": record.route,
+                        "namespace": record.namespace,
+                        "sources": record.sources or [],
+                        "cluster_id": str(record.cluster_id),
+                        "timestamp": record.created_at.isoformat(),
+                    }
+                    for record in records
+                ],
+                "count": len(records),
+                "cluster_id": str(cluster.id),
+            }
+
+    except ClusterNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ClusterAccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ClusterRevokedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
@@ -322,6 +344,23 @@ async def chat(
             )
 
     try:
+        with SessionLocal() as db:
+            target_cluster = get_cluster(
+                db,
+                request.cluster_id or "local",
+                current_user,
+            )
+            target_cluster_id = str(target_cluster.id)
+            target_connection_method = target_cluster.connection_method
+
+    except ClusterNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ClusterAccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ClusterRevokedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
         # Import the graph only when a chat request is processed.
         from app.langgraph.graph import graph
 
@@ -333,6 +372,8 @@ async def chat(
                             HumanMessage(content=request.message)
                         ],
                         "question": request.message,
+                        "cluster_id": target_cluster_id,
+                        "user_id": current_user.id,
                     }
                 )
 
@@ -353,16 +394,23 @@ async def chat(
 
         # Persist proposals without executing Kubernetes operations.
         if isinstance(proposal, dict):
-            result["remediation_proposal"] = (
-                persist_remediation_proposal(
-                    proposal,
-                    requested_by=current_user.username,
+            if target_connection_method != "local":
+                result["remediation_proposal"] = None
+                proposal_notification = (
+                    "Remote-cluster remediation is not supported yet. "
+                    "No remediation proposal was persisted or executed."
                 )
-            )
+            else:
+                result["remediation_proposal"] = (
+                    persist_remediation_proposal(
+                        proposal,
+                        requested_by=current_user.username,
+                    )
+                )
 
-            proposal_notification = result[
-                "remediation_proposal"
-            ].get("notification_message")
+                proposal_notification = result[
+                    "remediation_proposal"
+                ].get("notification_message")
 
         answer = result.get("answer")
 
@@ -405,6 +453,7 @@ async def chat(
                 with SessionLocal() as db:
                     history_record = InvestigationHistory(
                         user_id=current_user.id,
+                        cluster_id=target_cluster.id,
                         question=request.message,
                         response=chat_response.response,
                         route=chat_response.route,

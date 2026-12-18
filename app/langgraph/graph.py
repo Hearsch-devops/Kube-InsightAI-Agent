@@ -12,9 +12,16 @@ from functools import wraps
 from typing import Literal
 
 from app.mcp_client import (
-    call_mcp_tool,
+    call_mcp_tool as direct_call_mcp_tool,
     parse_mcp_result,
     KUBERNETES_MCP_URL,
+)
+from types import SimpleNamespace
+
+from app.database import SessionLocal, User
+from app.services.cluster_mcp_router import (
+    ClusterRoutingError,
+    route_mcp_operation,
 )
 
 from app.monitoring.agent_metrics import (
@@ -822,6 +829,68 @@ def extract_log_time_range(question: str) -> tuple[str | None, str | None]:
 
 async def mcp_response(state: AgentState) -> dict:
     """Retrieve live Kubernetes information using MCP."""
+
+    async def call_mcp_tool(server_url: str, tool_name: str, arguments: dict):
+        """Route Kubernetes MCP calls through the authorized cluster router."""
+
+        def make_result(*, data=None, error=None):
+            is_error = error is not None
+            payload = {"error": error} if is_error else {"result": data}
+            return SimpleNamespace(
+                is_error=is_error,
+                structured_content=payload,
+                content=[
+                    SimpleNamespace(text=json.dumps(payload, default=str))
+                ],
+            )
+
+        if server_url != KUBERNETES_MCP_URL:
+            return await direct_call_mcp_tool(
+                server_url, tool_name, arguments
+            )
+
+        cluster_id = state.get("cluster_id")
+        user_id = state.get("user_id")
+
+        if not cluster_id or not user_id:
+            return make_result(
+                error="Authenticated cluster routing context is missing."
+            )
+
+        if isinstance(user_id, bool) or not isinstance(user_id, int):
+            return make_result(error="Invalid authenticated user context.")
+
+        try:
+            with SessionLocal() as db:
+                current_user = db.get(User, user_id)
+
+                if current_user is None or not current_user.is_active:
+                    return make_result(
+                        error="Authenticated user is unavailable or inactive."
+                    )
+
+                routed = await route_mcp_operation(
+                    db,
+                    cluster_id=cluster_id,
+                    operation=tool_name,
+                    parameters=arguments,
+                    current_user=current_user,
+                )
+
+            if not routed.get("success"):
+                return make_result(
+                    error=routed.get("error", "Cluster operation failed.")
+                )
+
+            return make_result(data=routed.get("data"))
+
+        except (ClusterRoutingError, Exception) as exc:
+            logger.warning(
+                "Cluster MCP routing failed for operation %s: %s",
+                tool_name,
+                type(exc).__name__,
+            )
+            return make_result(error=str(exc))
 
     question = extract_question(state)
     question_lower = question.lower()

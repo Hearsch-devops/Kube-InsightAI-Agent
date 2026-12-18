@@ -17,6 +17,42 @@ class ExecutionValidationError(ValueError):
     """Raised when a proposal is not eligible for execution."""
 
 
+def validate_local_cluster_binding(
+    db: Session,
+    proposal: RemediationProposal,
+    expected_cluster_id=None,
+) -> None:
+    """Allow execution only for proposals bound to the active Local Cluster."""
+    from app.database import Cluster
+
+    cluster_id = getattr(proposal, "cluster_id", None)
+
+    if cluster_id is None:
+        raise ExecutionValidationError(
+            "Proposal is missing its required cluster binding."
+        )
+
+    if expected_cluster_id is not None and cluster_id != expected_cluster_id:
+        raise ExecutionValidationError(
+            "Proposal cluster binding does not match the requested target cluster."
+        )
+
+    cluster = db.get(Cluster, cluster_id)
+    if cluster is None:
+        raise ExecutionValidationError("Proposal references an unknown cluster.")
+
+    if cluster.status == "revoked" or cluster.revoked_at is not None:
+        raise ExecutionValidationError(
+            "Cannot execute a proposal for a revoked cluster."
+        )
+
+    if cluster.connection_method != "local":
+        raise ExecutionValidationError(
+            "Remote cluster remediation is disabled. "
+            "Proposals may only execute on Local Cluster."
+        )
+
+
 def load_approved_pod_deletion_proposal(
     db: Session,
     proposal_id: int,
@@ -72,6 +108,7 @@ def load_approved_pod_deletion_proposal(
             "Proposal execution state is invalid."
         )
 
+    validate_local_cluster_binding(db, proposal)
     return proposal
 
 def load_approved_deployment_deletion_proposal(
@@ -140,6 +177,7 @@ def load_approved_deployment_deletion_proposal(
             "Proposal execution state is invalid."
         )
 
+    validate_local_cluster_binding(db, proposal)
     return proposal
 
 def load_approved_single_pod_deletion_proposal(
@@ -203,6 +241,7 @@ def load_approved_single_pod_deletion_proposal(
             "Proposal execution state is invalid."
         )
 
+    validate_local_cluster_binding(db, proposal)
     return proposal
 
 def claim_proposal_for_execution(db: Session, proposal_id: int) -> None:

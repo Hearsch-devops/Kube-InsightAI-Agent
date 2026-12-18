@@ -10,6 +10,10 @@ class AgentState(TypedDict, total=False):
 
     messages: Annotated[list[BaseMessage], add_messages]
 
+    # Authenticated multi-cluster routing context.
+    cluster_id: str
+    user_id: int
+
     question: str
     analysis: str
     route: Literal["kubernetes", "mcp", "general", "remediation"]
