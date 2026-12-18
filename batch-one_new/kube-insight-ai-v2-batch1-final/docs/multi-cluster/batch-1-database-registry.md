@@ -66,6 +66,8 @@ Batch 1 establishes the database foundation and cluster registry service for **K
    ```
    All three `NULL` counts should be `0`.
 
+Destructive operation: alembic downgrade base permanently deletes all multi-cluster registry data, including clusters, registration tokens, agent credentials, and connection history. Back up the database and obtain explicit operator approval before proceeding.
+
 ## Procedure 3 — Safe Downgrade
 
 ```bash
