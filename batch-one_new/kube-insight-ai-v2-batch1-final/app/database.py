@@ -539,11 +539,14 @@ def _multi_cluster_schema_ready() -> bool:
     existing = set(inspect(engine).get_table_names())
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
+
 def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
 
-    Alembic exclusively owns cluster_id columns and their foreign keys.
+    PostgreSQL startup creates legacy tables before Alembic runs.
+    The cluster_id columns and their foreign keys are exclusively
+    created by the multi-cluster Alembic migration.
     """
     legacy_metadata = MetaData()
 
@@ -551,21 +554,37 @@ def _build_legacy_metadata() -> MetaData:
         if source_table.name in MULTI_CLUSTER_TABLE_NAMES:
             continue
 
-        included_columns = [
-            column.name
-            for column in source_table.columns
-            if column.name != "cluster_id"
-        ]
+        # Clone the complete table, preserving its existing schema,
+        # columns, constraints, indexes, and table options.
+        legacy_table = source_table.to_metadata(legacy_metadata)
 
-        source_table.to_metadata(
-            legacy_metadata,
-            name=source_table.name,
-            schema=source_table.schema,
-            referred_schema_fn=None,
-            include_columns=included_columns,
-        )
+        if "cluster_id" not in legacy_table.c:
+            continue
+
+        cluster_column = legacy_table.c.cluster_id
+
+        # Remove constraints involving the Alembic-managed column.
+        for constraint in list(legacy_table.constraints):
+            if any(
+                column.name == "cluster_id"
+                for column in constraint.columns
+            ):
+                legacy_table.constraints.remove(constraint)
+
+        # Remove indexes involving the Alembic-managed column.
+        for index in list(legacy_table.indexes):
+            if any(
+                column.name == "cluster_id"
+                for column in index.columns
+            ):
+                legacy_table.indexes.remove(index)
+
+        # SQLAlchemy has no public Table API for removing a column.
+        # Remove it from the cloned table's internal column collection.
+        legacy_table._columns.remove(cluster_column)
 
     return legacy_metadata
+
 
 def init_db() -> None:
     """Initialize legacy tables and ensure Local Cluster when Alembic migration is applied.
