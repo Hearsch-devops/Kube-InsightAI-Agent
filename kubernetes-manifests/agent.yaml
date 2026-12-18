@@ -94,6 +94,8 @@ spec:
             items:
               - key: ca.crt
                 path: ca.crt
+              - key: ca.key
+                path: ca.key
 ---
 apiVersion: v1
 kind: Service

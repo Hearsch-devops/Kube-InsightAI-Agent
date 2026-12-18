@@ -68,10 +68,10 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set +x
                         set -eu
 
                         . .venv/bin/activate
-
                         export PROJECT_NAME="$PROJECT_NAME"
 
                         cd retrieval-augmented-generation
@@ -87,10 +87,7 @@ pipeline {
 
                 sh '''
                     set -eu
-
-                    docker build \
-                        -t ${IMAGE_NAME}:${IMAGE_TAG} \
-                        .
+                    docker build -t ${IMAGE_NAME}:${IMAGE_TAG} .
                 '''
             }
         }
@@ -101,11 +98,7 @@ pipeline {
 
                 sh '''
                     set -eu
-
-                    docker build \
-                        -f Dockerfile.frontend \
-                        -t ${FRONTEND_IMAGE}:${IMAGE_TAG} \
-                        .
+                    docker build -f Dockerfile.frontend -t ${FRONTEND_IMAGE}:${IMAGE_TAG} .
                 '''
             }
         }
@@ -116,11 +109,7 @@ pipeline {
 
                 sh '''
                     set -eu
-
-                    docker build \
-                        -f Dockerfile.mcp \
-                        -t ${MCP_IMAGE}:${IMAGE_TAG} \
-                        .
+                    docker build -f Dockerfile.mcp -t ${MCP_IMAGE}:${IMAGE_TAG} .
                 '''
             }
         }
@@ -131,11 +120,7 @@ pipeline {
 
                 sh '''
                     set -eu
-
-                    docker build \
-                        -f Dockerfile.executor \
-                        -t ${EXECUTION_IMAGE}:${IMAGE_TAG} \
-                        .
+                    docker build -f Dockerfile.executor -t ${EXECUTION_IMAGE}:${IMAGE_TAG} .
                 '''
             }
         }
@@ -223,6 +208,54 @@ pipeline {
 
                     kubectl apply -f kubernetes-manifests/namespace.yaml
                 '''
+
+                // Provision Agent CA, public CA certificate,
+                // and Gateway authentication.
+                withCredentials([
+                    file(
+                        credentialsId: 'AGENT_CA_CERT',
+                        variable: 'AGENT_CA_CERT_FILE'
+                    ),
+                    file(
+                        credentialsId: 'AGENT_CA_KEY',
+                        variable: 'AGENT_CA_KEY_FILE'
+                    ),
+                    string(
+                        credentialsId: 'GATEWAY_AUTH_TOKEN',
+                        variable: 'GATEWAY_AUTH_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        # Verify Jenkins credential files exist.
+                        test -s "$AGENT_CA_CERT_FILE"
+                        test -s "$AGENT_CA_KEY_FILE"
+                        test -n "$GATEWAY_AUTH_TOKEN"
+
+                        # Agent CA: certificate and private signing key.
+                        kubectl create secret generic kube-insightai-agent-ca \
+                            -n kube-insightaiv2 \
+                            --from-file=ca.crt="$AGENT_CA_CERT_FILE" \
+                            --from-file=ca.key="$AGENT_CA_KEY_FILE" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        # Gateway trust: public CA certificate only.
+                        kubectl create secret generic kube-insightai-agent-ca-public \
+                            -n kube-insightaiv2 \
+                            --from-file=ca.crt="$AGENT_CA_CERT_FILE" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        # Gateway authentication token.
+                        kubectl create secret generic kube-insightai-gateway-auth \
+                            -n kube-insightaiv2 \
+                            --from-literal=GATEWAY_AUTH_TOKEN="$GATEWAY_AUTH_TOKEN" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        echo "Agent CA and Gateway authentication Secrets provisioned."
+                    '''
+                }
 
                 // Create/update LLM credentials Secret.
                 withCredentials([
