@@ -540,8 +540,6 @@ def _multi_cluster_schema_ready() -> bool:
     return MULTI_CLUSTER_TABLE_NAMES.issubset(existing)
 
 
-
-
 def _build_legacy_metadata() -> MetaData:
     """
     Build legacy table metadata without Alembic-managed cluster_id columns.
@@ -561,24 +559,20 @@ def _build_legacy_metadata() -> MetaData:
         if "cluster_id" not in legacy_table.c:
             continue
 
-        # Remove foreign-key constraints targeting the clusters table.
+        cluster_column = legacy_table.c.cluster_id
+
+        # Remove foreign-key constraints associated with cluster_id.
         for constraint in list(legacy_table.foreign_key_constraints):
             if any(
-                element.target_fullname == "clusters.id"
+                element.parent.name == "cluster_id"
+                or element.target_fullname == "clusters.id"
                 for element in constraint.elements
             ):
                 legacy_table.constraints.remove(constraint)
 
-        # Remove other constraints involving cluster_id.
-        for constraint in list(legacy_table.constraints):
-            if constraint.__class__.__name__ == "ForeignKeyConstraint":
-                continue
-
-            if any(
-                column.name == "cluster_id"
-                for column in constraint.columns
-            ):
-                legacy_table.constraints.remove(constraint)
+        # Remove any remaining ForeignKey objects from cluster_id.
+        for foreign_key in list(cluster_column.foreign_keys):
+            cluster_column.foreign_keys.remove(foreign_key)
 
         # Remove indexes involving cluster_id.
         for index in list(legacy_table.indexes):
@@ -588,8 +582,8 @@ def _build_legacy_metadata() -> MetaData:
             ):
                 legacy_table.indexes.remove(index)
 
-        # Remove cluster_id from the cloned table.
-        legacy_table._columns.remove(legacy_table.c.cluster_id)
+        # Remove the Alembic-managed column from the cloned table.
+        legacy_table._columns.remove(cluster_column)
 
     return legacy_metadata
 
