@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from app.executor.service import (
@@ -21,6 +23,7 @@ class FakeProposal:
         execution_enabled=False,
         label_selector=None,
         deployment=None,
+        cluster_id="local-cluster-id",
     ):
         self.action = action
         self.status = status
@@ -30,13 +33,27 @@ class FakeProposal:
         self.execution_enabled = execution_enabled
         self.label_selector = label_selector
         self.deployment = deployment
+        self.cluster_id = cluster_id
+
 
 class FakeDB:
-    def __init__(self, proposal):
+    def __init__(self, proposal, cluster=None):
         self.proposal = proposal
+        self.cluster = cluster or SimpleNamespace(
+            id="local-cluster-id",
+            connection_method="local",
+            status="connected",
+            revoked_at=None,
+        )
 
-    def get(self, model, proposal_id):
-        return self.proposal
+    def get(self, model, object_id):
+        if model.__name__ == "RemediationProposal":
+            return self.proposal
+        if model.__name__ == "Cluster":
+            if self.cluster is not None and self.cluster.id == object_id:
+                return self.cluster
+            return None
+        return None
 
 
 def test_valid_approved_proposal():
@@ -49,6 +66,52 @@ def test_valid_approved_proposal():
 
     assert result is proposal
     assert result.namespace == "testing-files"
+
+
+@pytest.mark.parametrize(
+    "proposal, cluster, message",
+    [
+        (
+            FakeProposal(cluster_id=None),
+            None,
+            "missing its required cluster binding",
+        ),
+        (
+            FakeProposal(cluster_id="unknown-cluster-id"),
+            None,
+            "unknown cluster",
+        ),
+        (
+            FakeProposal(),
+            SimpleNamespace(
+                id="local-cluster-id",
+                connection_method="local",
+                status="revoked",
+                revoked_at=None,
+            ),
+            "revoked cluster",
+        ),
+        (
+            FakeProposal(),
+            SimpleNamespace(
+                id="local-cluster-id",
+                connection_method="agent",
+                status="connected",
+                revoked_at=None,
+            ),
+            "Remote cluster remediation is disabled",
+        ),
+    ],
+)
+def test_proposal_with_invalid_cluster_binding_is_rejected(
+    proposal, cluster, message
+):
+    db = FakeDB(proposal, cluster=cluster)
+
+    with pytest.raises(ExecutionValidationError, match=message):
+        load_approved_pod_deletion_proposal(
+            db, proposal_id=1, confirmed=True
+        )
 
 @pytest.mark.parametrize(
     "proposal",

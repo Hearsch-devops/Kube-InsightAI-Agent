@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-insightai-gateway
+  namespace: kube-insightaiv2
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kube-insightai-gateway
+  template:
+    metadata:
+      labels:
+        app: kube-insightai-gateway
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: gateway
+          image: nginx:stable-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: GATEWAY_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-gateway-auth
+                  key: GATEWAY_AUTH_TOKEN
+          volumeMounts:
+            - name: gateway-config
+              mountPath: /etc/nginx/templates/default.conf.template
+              subPath: default.conf.template
+              readOnly: true
+            - name: gateway-tls
+              mountPath: /etc/nginx/tls
+              readOnly: true
+            - name: agent-ca-public
+              mountPath: /etc/nginx/agent-ca
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+      volumes:
+        - name: gateway-config
+          configMap:
+            name: kube-insightai-gateway-config
+            items:
+              - key: default.conf.template
+                path: default.conf.template
+        - name: gateway-tls
+          secret:
+            secretName: kube-insightai-gateway-tls
+        - name: agent-ca-public
+          secret:
+            secretName: kube-insightai-agent-ca-public
+            items:
+              - key: ca.crt
+                path: ca.crt

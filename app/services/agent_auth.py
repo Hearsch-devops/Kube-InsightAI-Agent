@@ -12,7 +12,7 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from app.database import Cluster, ClusterAgentCredential
 
 
 class AgentAuthError(PermissionError):
-    """Raised when a remote agent's mTLS certificate fails validation."""
+    """Raised when an mTLS client certificate fails validation."""
 
 
 @dataclass(frozen=True)
@@ -39,8 +39,10 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def load_trusted_ca_certificate(ca_cert_pem: str | bytes | None = None) -> x509.Certificate:
-    """Load the Batch 2 trusted CA certificate (never trusts self-signed client certs)."""
+def load_trusted_ca_certificate(
+    ca_cert_pem: str | bytes | None = None,
+) -> x509.Certificate:
+    """Load and validate the trusted CA certificate."""
     if ca_cert_pem is not None:
         raw = ca_cert_pem.encode("utf-8") if isinstance(ca_cert_pem, str) else ca_cert_pem
     else:
@@ -54,8 +56,32 @@ def load_trusted_ca_certificate(ca_cert_pem: str | bytes | None = None) -> x509.
     except Exception as exc:
         raise AgentAuthError("Trusted CA certificate could not be loaded.") from exc
 
-    if ca_cert.not_valid_after_utc <= datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if ca_cert.not_valid_before_utc > now:
+        raise AgentAuthError("Trusted CA certificate is not yet valid.")
+    if ca_cert.not_valid_after_utc <= now:
         raise AgentAuthError("Trusted CA certificate has expired.")
+
+    try:
+        basic_constraints = ca_cert.extensions.get_extension_for_class(
+            x509.BasicConstraints
+        ).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Trusted CA is missing BasicConstraints.") from exc
+
+    if not basic_constraints.ca:
+        raise AgentAuthError("Trusted certificate is not authorized as a CA.")
+
+    try:
+        key_usage = ca_cert.extensions.get_extension_for_class(
+            x509.KeyUsage
+        ).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Trusted CA is missing KeyUsage.") from exc
+
+    if not key_usage.key_cert_sign:
+        raise AgentAuthError("Trusted CA is not permitted to sign certificates.")
+
     return ca_cert
 
 
@@ -66,11 +92,7 @@ def authenticate_agent_certificate(
     ca_cert_pem: str | bytes | None = None,
     now: datetime | None = None,
 ) -> AuthenticatedAgentIdentity:
-    """Validate client certificate chain, expiry, identity, and registered DB credential.
-
-    Identity is derived strictly from the validated certificate and DB credential —
-    never from an unauthenticated request payload.
-    """
+    """Validate client certificate chain, expiry, identity, and registered DB credential."""
     if not client_cert_pem:
         raise AgentAuthError("Client certificate is required.")
 
@@ -93,6 +115,34 @@ def authenticate_agent_certificate(
         raise AgentAuthError("Client certificate has expired.")
 
     try:
+        basic_constraints = cert.extensions.get_extension_for_class(
+            x509.BasicConstraints
+        ).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Client certificate is missing BasicConstraints.") from exc
+
+    if basic_constraints.ca:
+        raise AgentAuthError("CA certificates cannot authenticate as agents.")
+
+    try:
+        key_usage = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Client certificate is missing KeyUsage.") from exc
+
+    if not key_usage.digital_signature:
+        raise AgentAuthError("Client certificate does not permit digital signatures.")
+
+    try:
+        extended_key_usage = cert.extensions.get_extension_for_class(
+            x509.ExtendedKeyUsage
+        ).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Client certificate is missing ExtendedKeyUsage.") from exc
+
+    if ExtendedKeyUsageOID.CLIENT_AUTH not in extended_key_usage:
+        raise AgentAuthError("Certificate is not authorized for TLS client authentication.")
+
+    try:
         cert.verify_directly_issued_by(ca_cert)
     except Exception as exc:
         raise AgentAuthError("Client certificate is not issued by the trusted CA.") from exc
@@ -111,8 +161,24 @@ def authenticate_agent_certificate(
     except ValueError as exc:
         raise AgentAuthError("Client certificate contains invalid UUID identity.") from exc
 
+    expected_san = (
+        f"urn:kube-insightai:cluster:{cluster_uuid}:agent:{agent_uuid}"
+    )
+    try:
+        san = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+    except x509.ExtensionNotFound as exc:
+        raise AgentAuthError("Client certificate is missing Subject Alternative Name.") from exc
+
+    san_uris = san.get_values_for_type(x509.UniformResourceIdentifier)
+    if san_uris != [expected_san]:
+        raise AgentAuthError("Client certificate SAN does not match its subject identity.")
+
     serial_hex = format(cert.serial_number, "x")
-    fingerprint = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+    fingerprint = hashlib.sha256(
+        cert.public_bytes(serialization.Encoding.DER)
+    ).hexdigest()
 
     credential = db.scalar(
         select(ClusterAgentCredential).where(

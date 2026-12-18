@@ -22,6 +22,7 @@ class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     api_url: str = Field(..., min_length=1, max_length=512)
+    ws_url: str | None = Field(default=None, max_length=512)
     cluster_id: str = Field(..., min_length=1, max_length=64)
     agent_id: str = Field(..., min_length=1, max_length=64)
     agent_version: str = Field(default=__version__, min_length=1, max_length=50)
@@ -34,6 +35,9 @@ class AgentConfig(BaseModel):
     cert_path: Path = Field(default=Path("/etc/kube-insightai/identity/tls.crt"))
     key_path: Path = Field(default=Path("/etc/kube-insightai/identity/tls.key"))
     ca_path: Path = Field(default=Path("/etc/kube-insightai/identity/ca.crt"))
+    server_ca_path: Path = Field(
+        default=Path("/etc/kube-insightai/identity/gateway-ca.crt")
+    )
     health_host: str = Field(default="127.0.0.1")
     health_port: int = Field(default=8080, ge=1024, le=65535)
     environment: str = Field(default="production")
@@ -49,6 +53,24 @@ class AgentConfig(BaseModel):
             raise ValueError("KUBE_INSIGHTAI_API_URL must not contain embedded credentials.")
         if parsed.query or parsed.fragment:
             raise ValueError("KUBE_INSIGHTAI_API_URL must not contain query parameters or fragments.")
+        return cleaned
+
+    @field_validator("ws_url")
+    @classmethod
+    def validate_ws_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+
+        cleaned = value.strip().rstrip("/")
+        parsed = urlparse(cleaned)
+
+        if parsed.scheme not in {"wss", "ws"} or not parsed.netloc:
+            raise ValueError("KUBE_INSIGHTAI_WS_URL must be a valid ws(s) URL.")
+        if parsed.username or parsed.password:
+            raise ValueError("KUBE_INSIGHTAI_WS_URL must not contain embedded credentials.")
+        if parsed.query or parsed.fragment:
+            raise ValueError("KUBE_INSIGHTAI_WS_URL must not contain query parameters or fragments.")
+
         return cleaned
 
     @field_validator("cluster_id", "agent_id")
@@ -72,6 +94,8 @@ class AgentConfig(BaseModel):
     def enforce_https_in_production(self) -> "AgentConfig":
         if self.environment == "production" and not self.api_url.startswith("https://"):
             raise ValueError("KUBE_INSIGHTAI_API_URL must use HTTPS in production.")
+        if self.environment == "production" and self.ws_url and not self.ws_url.startswith("wss://"):
+            raise ValueError("KUBE_INSIGHTAI_WS_URL must use WSS in production.")
         return self
 
 
@@ -110,6 +134,8 @@ def load_config(env: dict[str, str] | None = None) -> AgentConfig:
         "KUBE_INSIGHTAI_AGENT_CERT_PATH": "cert_path",
         "KUBE_INSIGHTAI_AGENT_KEY_PATH": "key_path",
         "KUBE_INSIGHTAI_AGENT_CA_PATH": "ca_path",
+        "KUBE_INSIGHTAI_AGENT_SERVER_CA_PATH": "server_ca_path",
+        "KUBE_INSIGHTAI_WS_URL": "ws_url",
         "KUBE_INSIGHTAI_AGENT_HEALTH_HOST": "health_host",
     }
     for env_key, field_name in optional_str.items():

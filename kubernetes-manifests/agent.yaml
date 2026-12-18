@@ -5,10 +5,8 @@ metadata:
   namespace: kube-insightaiv2
 spec:
   replicas: 1
-
   strategy:
     type: Recreate
-
   selector:
     matchLabels:
       app: kube-insightaiv2-agent
@@ -18,68 +16,67 @@ spec:
         app: kube-insightaiv2-agent
     spec:
       serviceAccountName: kube-insightaiv2-agent
-
       containers:
         - name: kube-insightaiv2-agent
           image: 95337/kube-insightaiv2-agent:BUILD_TAG
           imagePullPolicy: Always
-
           ports:
             - containerPort: 8000
-
           volumeMounts:
-          - name: kube-insightai-data
-            mountPath: /app/data
-
+            - name: kube-insightai-data
+              mountPath: /app/data
+            - name: agent-ca-public
+              mountPath: /etc/kube-insightai/agent-ca
+              readOnly: true
           env:
             - name: LLMFOUNDRY_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-llm
                   key: LLMFOUNDRY_TOKEN
-
             - name: PROJECT_NAME
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-llm
                   key: PROJECT_NAME
-
             - name: DB_USERNAME
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-db-credentials
                   key: DB_USERNAME
-
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-db-credentials
                   key: DB_PASSWORD
-
             - name: DATABASE_URL
               value: "postgresql+psycopg://$(DB_USERNAME):$(DB_PASSWORD)@postgres.postgresql.svc.cluster.local:5432/kube_insightai"
-              
             - name: EXECUTOR_URL
               value: "http://kube-insightaiv2-executor:8001"
-
             - name: EXECUTOR_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: kube-insightaiv2-executor-auth
                   key: EXECUTOR_TOKEN
-
             - name: LLM_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-llm-encryption
                   key: LLM_ENCRYPTION_KEY
-
             - name: AUTH_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-auth
                   key: AUTH_SECRET_KEY
-
+            - name: GATEWAY_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-gateway-auth
+                  key: GATEWAY_AUTH_TOKEN
+            - name: AGENT_CA_CERT_PATH
+              value: /etc/kube-insightai/agent-ca/ca.crt
+            - name: AGENT_CA_KEY_PATH
+              value: /etc/kube-insightai/agent-ca/ca.key
           resources:
             requests:
               cpu: 200m
@@ -87,11 +84,16 @@ spec:
             limits:
               cpu: 1000m
               memory: 1Gi
-
       volumes:
-      - name: kube-insightai-data
-        persistentVolumeClaim:
-          claimName: kube-insightai-data-pvc
+        - name: kube-insightai-data
+          persistentVolumeClaim:
+            claimName: kube-insightai-data-pvc
+        - name: agent-ca-public
+          secret:
+            secretName: kube-insightai-agent-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
 ---
 apiVersion: v1
 kind: Service
@@ -105,5 +107,3 @@ spec:
     - port: 8000
       targetPort: 8000
   type: ClusterIP
-
-#Changed the Kube-InsightAI Agent Deployment from the default RollingUpdate strategy to Recreate. This prevents overlapping Agent pods during deployments and avoids scheduling failures caused by insufficient worker-node memory

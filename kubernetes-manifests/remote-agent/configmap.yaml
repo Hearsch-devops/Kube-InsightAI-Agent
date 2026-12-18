@@ -21,3 +21,4 @@ data:
   KUBE_INSIGHTAI_AGENT_CERT_PATH: "/etc/kube-insightai/identity/tls.crt"
   KUBE_INSIGHTAI_AGENT_KEY_PATH: "/etc/kube-insightai/identity/tls.key"
   KUBE_INSIGHTAI_AGENT_CA_PATH: "/etc/kube-insightai/identity/ca.crt"
+  KUBE_INSIGHTAI_AGENT_SERVER_CA_PATH: "/etc/kube-insightai/identity/gateway-ca.crt"

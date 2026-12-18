@@ -1,4 +1,5 @@
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -9,15 +10,37 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 import app.monitoring.llm_metrics
 
 from app.api.routes import router
-from app.database import init_db
+from app.database import init_db, SessionLocal
 from app.api.auth_routes import router as auth_router
 from app.api.admin_routes import router as admin_router
 from app.api.remediation_routes import router as remediation_router
 from app.api.cluster_routes import router as cluster_router
 from app.llm.llm import close_llm_http_clients
+from app.api.agent_ws_routes import router as agent_ws_router
+from app.services.agent_connection_manager import agent_connection_manager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+async def _heartbeat_sweeper():
+    """Periodically disconnect remote agents with stale heartbeats."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            with SessionLocal() as db:
+                stale = await agent_connection_manager.sweep_stale_heartbeats(
+                    db=db
+                )
+                if stale:
+                    logger.warning(
+                        "Disconnected %s remote agent(s) with stale heartbeats",
+                        len(stale),
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Remote-agent heartbeat sweep failed")
 
 
 @asynccontextmanager
@@ -25,11 +48,25 @@ async def lifespan(app: FastAPI):
     init_db()
     logger.info("Database initialized successfully")
 
+    heartbeat_task = asyncio.create_task(_heartbeat_sweeper())
+
     try:
         yield
     finally:
-        await close_llm_http_clients()
-        logger.info("LLM HTTP clients closed")
+        heartbeat_task.cancel()
+        try:
+            await heartbeat_task
+        except asyncio.CancelledError:
+            pass
+
+        try:
+            with SessionLocal() as db:
+                await agent_connection_manager.shutdown(db=db)
+        except Exception:
+            logger.exception("Remote-agent shutdown failed")
+        finally:
+            await close_llm_http_clients()
+            logger.info("LLM HTTP clients closed")
 
 
 app = FastAPI(
@@ -59,3 +96,4 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(remediation_router, prefix="/api")
 app.include_router(cluster_router, prefix="/api")
+app.include_router(agent_ws_router, prefix="/api")

@@ -20,11 +20,22 @@ logger = logging.getLogger("remote_agent.ws_client")
 PROTOCOL_VERSION = "1"
 
 
-def build_ws_url(api_url: str) -> str:
-    """Convert central platform HTTPS/HTTP URL to the agent WebSocket endpoint URL."""
-    parsed = urlparse(api_url.rstrip("/"))
-    scheme = "wss" if parsed.scheme == "https" else "ws"
-    path = f"{parsed.path.rstrip('/')}/api/agents/ws"
+def build_ws_url(api_url: str, ws_url: str | None = None) -> str:
+    """Build the agent WebSocket endpoint, preferring an explicitly configured gateway URL."""
+    if ws_url:
+        parsed = urlparse(ws_url.rstrip("/"))
+        scheme = parsed.scheme
+        base_path = parsed.path.rstrip("/")
+    else:
+        parsed = urlparse(api_url.rstrip("/"))
+        scheme = "wss" if parsed.scheme == "https" else "ws"
+        base_path = parsed.path.rstrip("/")
+
+    if base_path.endswith("/api/agents/ws"):
+        path = base_path
+    else:
+        path = f"{base_path}/api/agents/ws"
+
     return urlunparse((scheme, parsed.netloc, path, "", "", ""))
 
 
@@ -32,7 +43,7 @@ def build_mtls_ssl_context(config: AgentConfig) -> ssl.SSLContext:
     """Create a strict TLS 1.2+ mutual-TLS SSLContext using the agent's local identity."""
     ctx = ssl.create_default_context(
         purpose=ssl.Purpose.SERVER_AUTH,
-        cafile=str(config.ca_path),
+        cafile=str(config.server_ca_path),
     )
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname = True
@@ -81,7 +92,7 @@ class RemoteAgentWebSocketClient:
             logger.error("The 'websockets' package is required for WS client mode.")
             return
 
-        ws_url = build_ws_url(self._config.api_url)
+        ws_url = build_ws_url(self._config.api_url, self._config.ws_url)
         attempt = 0
 
         while not self._stop_event.is_set():

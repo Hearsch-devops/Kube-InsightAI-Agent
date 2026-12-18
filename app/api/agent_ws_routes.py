@@ -1,8 +1,10 @@
-"""WebSocket endpoint (`WS /api/agents/ws`) authenticated strictly via mTLS client certificates."""
+"""WebSocket endpoint authenticated through the trusted mTLS Gateway and Agent CA."""
 
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 import urllib.parse
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -30,35 +32,45 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agents", tags=["Remote Agents"])
 
 
+def _is_trusted_gateway_request(websocket: WebSocket) -> bool:
+    """Require the dedicated shared secret supplied by the trusted mTLS Gateway."""
+    expected = os.environ.get("GATEWAY_AUTH_TOKEN", "")
+    supplied = websocket.headers.get("x-kube-insightai-gateway-auth", "")
+    return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
+
+
 def _extract_client_cert_pem(websocket: WebSocket) -> str | None:
-    """Extract peer certificate PEM from direct TLS transport or trusted ingress header."""
-    # 1. Direct ASGI TLS transport (Uvicorn with ssl_cert_reqs=CERT_REQUIRED)
-    transport = websocket.scope.get("transport")
-    if transport is not None and hasattr(transport, "get_extra_info"):
-        ssl_obj = transport.get_extra_info("ssl_object")
-        if ssl_obj is not None and hasattr(ssl_obj, "getpeercert"):
-            der = ssl_obj.getpeercert(binary_form=True)
-            if der:
-                from cryptography import x509
-                from cryptography.hazmat.primitives import serialization
+    """Extract the client certificate forwarded by the trusted mTLS gateway.
 
-                cert = x509.load_der_x509_certificate(der)
-                return cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+    The gateway must overwrite this header after verifying the TLS client
+    certificate. Direct backend access must be restricted to trusted callers.
+    """
+    forwarded = websocket.headers.get("x-kube-insightai-client-cert")
+    if not forwarded:
+        return None
 
-    # 2. Optional reverse-proxy forwarded PEM (must only be enabled behind trusted mTLS proxy)
-    forwarded = websocket.headers.get("x-ssl-client-cert") or websocket.headers.get(
-        "ssl-client-cert"
-    )
-    if forwarded:
-        return urllib.parse.unquote(forwarded).strip()
+    try:
+        cert_pem = urllib.parse.unquote(forwarded).strip()
+    except Exception:
+        return None
 
-    return None
+    if not cert_pem or len(cert_pem) > 16 * 1024:
+        return None
+
+    if "-----BEGIN CERTIFICATE-----" not in cert_pem:
+        return None
+
+    return cert_pem
 
 
 @router.websocket("/ws")
 async def agent_websocket_endpoint(websocket: WebSocket) -> None:
-    """Persistent outbound agent channel authenticated exclusively by mTLS certificate."""
-    await websocket.accept()
+    """Persistent outbound agent channel authenticated by Gateway trust and Agent CA validation."""
+    if not _is_trusted_gateway_request(websocket):
+        AGENT_CONNECTION_ATTEMPTS.labels(outcome="auth_failed").inc()
+        AGENT_AUTH_FAILURES.labels(reason="gateway_auth_failed").inc()
+        await websocket.close(code=1008, reason="Trusted Gateway authentication required")
+        return
 
     cert_pem = _extract_client_cert_pem(websocket)
     if not cert_pem:
@@ -76,6 +88,9 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
             logger.warning("Remote agent authentication rejected: %s", exc)
             await websocket.close(code=1008, reason="Authentication failed")
             return
+
+    # Accept only after the forwarded certificate has passed backend validation.
+    await websocket.accept()
 
     # Require authenticated `agent_register` handshake matching certificate identity.
     try:

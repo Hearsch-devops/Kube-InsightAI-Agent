@@ -1,0 +1,46 @@
+server {
+    listen 8443 ssl;
+    server_name _;
+
+    # Gateway server TLS identity
+    ssl_certificate /etc/nginx/tls/tls.crt;
+    ssl_certificate_key /etc/nginx/tls/tls.key;
+
+    # Verify remote agents against the Agent CA
+    ssl_client_certificate /etc/nginx/agent-ca/ca.crt;
+    ssl_verify_client on;
+    ssl_verify_depth 2;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 1m;
+
+    location = /api/agents/ws {
+        proxy_pass http://kube-insightaiv2-agent.kube-insightaiv2.svc.cluster.local:8000/api/agents/ws;
+
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        # Forward the certificate verified by Nginx mTLS.
+        proxy_set_header X-Kube-InsightAI-Client-Cert $ssl_client_escaped_cert;
+
+        # Inject the Gateway's private shared authentication token.
+        # The official Nginx image entrypoint substitutes this variable.
+        proxy_set_header X-Kube-InsightAI-Gateway-Auth "${GATEWAY_AUTH_TOKEN}";
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+
+    # The Gateway exposes only the remote-agent WebSocket endpoint.
+    location / {
+        return 404;
+    }
+}

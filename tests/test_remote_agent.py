@@ -622,6 +622,20 @@ def test_installer_and_uninstaller_safety():
     assert "read -r -s" in install_text
     assert "trap cleanup EXIT" in install_text
 
+    # Batch 4: preserve Agent CA and Gateway CA as separate trust materials.
+    assert '--from-file=ca.crt="${TEMP_DIR}/ca.crt"' in install_text
+    assert '--from-file=gateway-ca.crt="${TEMP_DIR}/gateway-ca.crt"' in install_text
+    assert 'GATEWAY_CA_BUNDLE="${KUBE_INSIGHTAI_GATEWAY_CA_BUNDLE:-}"' in install_text
+    assert 'cp -- "${GATEWAY_CA_BUNDLE}" "${TEMP_DIR}/gateway-ca.crt"' in install_text
+    assert 'KUBE_INSIGHTAI_GATEWAY_CA_BUNDLE is required when WebSocket URL is configured.' in install_text
+    assert 'KUBE_INSIGHTAI_AGENT_SERVER_CA_PATH' in (
+        REPO_ROOT / "kubernetes-manifests" / "remote-agent" / "configmap.yaml"
+    ).read_text()
+
+    # WebSocket URL is optional and must be explicitly supplied.
+    assert 'WS_URL="${KUBE_INSIGHTAI_WS_URL:-}"' in install_text
+    assert '"KUBE_INSIGHTAI_WS_URL": os.environ["WS_URL"]' in install_text
+
     uninstall_text = uninstall_script.read_text()
     assert "does NOT revoke" in uninstall_text
     assert "POST /api/clusters/{cluster_id}/revoke" in uninstall_text

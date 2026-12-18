@@ -19,9 +19,11 @@ MANIFEST_DIR="${MANIFEST_DIR:-${REPO_ROOT}/kubernetes-manifests/remote-agent}"
 
 AGENT_IMAGE="${KUBE_INSIGHTAI_AGENT_IMAGE:-${DEFAULT_IMAGE}}"
 PLATFORM_URL="${KUBE_INSIGHTAI_API_URL:-}"
+WS_URL="${KUBE_INSIGHTAI_WS_URL:-}"
 CLUSTER_ID="${KUBE_INSIGHTAI_CLUSTER_ID:-}"
 AGENT_ID="${KUBE_INSIGHTAI_AGENT_ID:-}"
 PLATFORM_CA_BUNDLE="${KUBE_INSIGHTAI_PLATFORM_CA_BUNDLE:-}"
+GATEWAY_CA_BUNDLE="${KUBE_INSIGHTAI_GATEWAY_CA_BUNDLE:-}"
 
 BOOTSTRAP_POD=""
 TEMP_DIR=""
@@ -162,6 +164,16 @@ if [[ -n "${PLATFORM_CA_BUNDLE}" ]]; then
   PLATFORM_CA_BUNDLE="$(realpath "${PLATFORM_CA_BUNDLE}")"
 fi
 
+if [[ -n "${GATEWAY_CA_BUNDLE}" ]]; then
+  [[ -f "${GATEWAY_CA_BUNDLE}" && -r "${GATEWAY_CA_BUNDLE}" ]] ||
+    die "Gateway CA bundle must be a readable regular file."
+  GATEWAY_CA_BUNDLE="$(realpath "${GATEWAY_CA_BUNDLE}")"
+fi
+
+if [[ -n "${WS_URL}" && -z "${GATEWAY_CA_BUNDLE}" ]]; then
+  die "KUBE_INSIGHTAI_GATEWAY_CA_BUNDLE is required when WebSocket URL is configured."
+fi
+
 read -r -s -p "One-time enrollment token (hidden): " ENROLLMENT_TOKEN
 echo
 
@@ -188,7 +200,7 @@ kubectl patch serviceaccount "${ENROLLER_SERVICE_ACCOUNT}" \
   -p '{"automountServiceAccountToken":false}' >/dev/null
 
 # Construct JSON safely; never interpolate user input into YAML or JSON.
-export PLATFORM_URL CLUSTER_ID AGENT_ID CONFIGMAP_NAME PLATFORM_CA_BUNDLE
+export PLATFORM_URL WS_URL CLUSTER_ID AGENT_ID CONFIGMAP_NAME PLATFORM_CA_BUNDLE
 
 PATCH_JSON="$(python3 - <<'PY'
 import json
@@ -198,6 +210,7 @@ print(json.dumps({
     "data": {
         "KUBE_INSIGHTAI_API_URL": os.environ["PLATFORM_URL"],
         "KUBE_INSIGHTAI_CLUSTER_ID": os.environ["CLUSTER_ID"],
+        **({"KUBE_INSIGHTAI_WS_URL": os.environ["WS_URL"]} if os.environ.get("WS_URL") else {}),
         "KUBE_INSIGHTAI_AGENT_ID": os.environ["AGENT_ID"],
     }
 }))
@@ -319,12 +332,25 @@ chmod 644 "${TEMP_DIR}/tls.crt" "${TEMP_DIR}/ca.crt"
 [[ -s "${TEMP_DIR}/tls.key" ]] || die "Issued private key is empty."
 [[ -s "${TEMP_DIR}/ca.crt" ]] || die "Issued CA certificate is empty."
 
+SECRET_ARGS=(
+  --from-file=tls.crt="${TEMP_DIR}/tls.crt"
+  --from-file=tls.key="${TEMP_DIR}/tls.key"
+  --from-file=ca.crt="${TEMP_DIR}/ca.crt"
+)
+
+# Preserve the separately supplied Gateway CA for outbound WSS verification.
+# The enrollment response ca.crt is the Agent CA, not the Gateway CA.
+if [[ -n "${GATEWAY_CA_BUNDLE}" ]]; then
+  cp -- "${GATEWAY_CA_BUNDLE}" "${TEMP_DIR}/gateway-ca.crt"
+  chmod 644 "${TEMP_DIR}/gateway-ca.crt"
+  [[ -s "${TEMP_DIR}/gateway-ca.crt" ]] || die "Gateway CA bundle is empty."
+  SECRET_ARGS+=(--from-file=gateway-ca.crt="${TEMP_DIR}/gateway-ca.crt")
+fi
+
 echo "Updating identity Secret..."
 kubectl create secret generic "${IDENTITY_SECRET_NAME}" \
   -n "${AGENT_NAMESPACE}" \
-  --from-file=tls.crt="${TEMP_DIR}/tls.crt" \
-  --from-file=tls.key="${TEMP_DIR}/tls.key" \
-  --from-file=ca.crt="${TEMP_DIR}/ca.crt" \
+  "${SECRET_ARGS[@]}" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 kubectl get secret "${IDENTITY_SECRET_NAME}" \

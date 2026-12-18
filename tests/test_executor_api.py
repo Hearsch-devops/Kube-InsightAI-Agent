@@ -2,14 +2,18 @@
 """API tests for the standalone Kubernetes executor."""
 
 from types import SimpleNamespace
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 from kubernetes.client.exceptions import ApiException
 
 from app.auth import create_access_token
-from app.database import AuditEvent, User
+from app.database import AuditEvent, Cluster, User
 from app.executor import main
+
+
+LOCAL_CLUSTER_ID = uuid.uuid4()
 
 
 class FakeQuery:
@@ -24,9 +28,10 @@ class FakeQuery:
 
 
 class FakeDB:
-    def __init__(self, user=None, proposal=None):
+    def __init__(self, user=None, proposal=None, cluster=None):
         self.user = user
         self.proposal = proposal
+        self.cluster = cluster
         self.added = []
         self.commits = 0
 
@@ -45,6 +50,10 @@ class FakeDB:
         if model is main.RemediationProposal and self.proposal:
             if self.proposal.id == record_id:
                 return self.proposal
+
+        if model is Cluster:
+            if self.cluster and self.cluster.id == record_id:
+                return self.cluster
 
         return None
 
@@ -74,6 +83,7 @@ def make_user(role="admin", is_active=True):
 def make_proposal(status="approved", namespace="testing-files"):
     return SimpleNamespace(
         id=17,
+        cluster_id=LOCAL_CLUSTER_ID,
         status=status,
         action="delete_all_pods",
         resource_kind="Pod",
@@ -91,6 +101,7 @@ def make_single_pod_proposal(
 ):
     return SimpleNamespace(
         id=17,
+        cluster_id=LOCAL_CLUSTER_ID,
         status=status,
         action="delete_pod",
         resource_kind="Pod",
@@ -108,6 +119,7 @@ def make_deployment_proposal(
 ):
     return SimpleNamespace(
         id=17,
+        cluster_id=LOCAL_CLUSTER_ID,
         status=status,
         action="delete_deployment",
         resource_kind="Deployment",
@@ -127,7 +139,18 @@ def client_and_db(monkeypatch):
         "test-secret-key-for-executor-api-tests-123456",
     )
 
-    db = FakeDB(user=make_user(), proposal=make_proposal())
+    local_cluster = SimpleNamespace(
+        id=LOCAL_CLUSTER_ID,
+        name="Local Cluster",
+        connection_method="local",
+        status="connected",
+        revoked_at=None,
+    )
+    db = FakeDB(
+        user=make_user(),
+        proposal=make_proposal(),
+        cluster=local_cluster,
+    )
     main.app.dependency_overrides[main.get_db] = lambda: db
 
     with TestClient(main.app) as test_client:
