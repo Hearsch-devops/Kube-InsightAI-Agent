@@ -7,6 +7,7 @@
 
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="dashboard-pearl-v2.css">
+    <link rel="stylesheet" href="multi-cluster.css">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -449,6 +450,21 @@
             </div>
 
             <!-- Cluster Summary -->
+
+<section class="panel mc-registry-panel" aria-label="Registered Kubernetes clusters">
+                <div class="mc-panel-header">
+                    <div>
+                        <p class="section-eyebrow">MULTI-CLUSTER REGISTRY</p>
+                        <h2>Registered Clusters</h2>
+                    </div>
+                    <div class="mc-panel-actions">
+                        <button type="button" class="mc-btn" id="mcRefreshRegistryBtn">↻ Refresh List</button>
+                        <button type="button" class="mc-btn mc-btn-primary hidden" id="mcAddClusterBtn">+ Add Cluster</button>
+                    </div>
+                </div>
+                <div id="mcBanner" class="mc-state-banner hidden" role="alert"></div>
+                <div id="mcClusterGrid" class="mc-cluster-grid"></div>
+            </section>
             <section class="panel kvi-clusters-summary-panel">
 
                 <div class="kvi-clusters-section-heading">
@@ -1641,6 +1657,7 @@
         </button>
     </div>
 
+    <span id="mcAssistantActiveCluster" class="mc-active-cluster-pill" role="status">Investigating: Local Cluster</span>
     <div class="assistant-messages kvi-assistant-messages" id="assistantMessages">
         <div class="assistant-message assistant-bot-message kvi-assistant-welcome">
             <div class="kvi-assistant-welcome-icon">✦</div>
@@ -1691,5 +1708,99 @@
 <script src="auth.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="dashboard.js"></script>
+<!-- Batch 5 Multi-Cluster Modals -->
+<div id="mcAddClusterModal" class="mc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcAddClusterTitle">
+    <div class="mc-modal">
+        <div class="mc-modal-header">
+            <h3 id="mcAddClusterTitle">Add Remote Cluster</h3>
+        </div>
+        <form id="mcAddClusterForm">
+            <div class="mc-form-field">
+                <label for="mcClusterNameInput">Cluster name</label>
+                <input id="mcClusterNameInput" type="text" maxlength="100" required placeholder="e.g. Production Cluster" />
+            </div>
+            <div class="mc-form-field">
+                <label for="mcClusterDescInput">Description</label>
+                <textarea id="mcClusterDescInput" rows="2" maxlength="500" placeholder="Optional environment description"></textarea>
+            </div>
+            <div class="mc-form-field">
+                <label for="mcConnectionMethodSelect">Connection method</label>
+                <select id="mcConnectionMethodSelect" disabled>
+                    <option value="agent" selected>Remote Agent (read-only)</option>
+                </select>
+            </div>
+            <p id="mcAddClusterError" class="mc-state-banner is-error hidden" role="alert"></p>
+            <div class="mc-modal-footer">
+                <button type="button" class="mc-btn" id="mcAddClusterCancel">Cancel</button>
+                <button type="submit" class="mc-btn mc-btn-primary" id="mcAddClusterSubmit">Register Cluster</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="mcEnrollmentModal" class="mc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcEnrollTitle">
+    <div class="mc-modal">
+        <div class="mc-modal-header">
+            <h3 id="mcEnrollTitle">One-Time Agent Enrollment</h3>
+        </div>
+        <p class="mc-state-banner is-warning">
+            Save this one-time enrollment token now. It is shown <strong>only once</strong> and is cleared as soon as you close this dialog.
+        </p>
+        <div class="mc-cluster-meta" style="margin-bottom:0.9rem;">
+            <div><strong>Cluster</strong><span id="mcEnrollClusterName"></span></div>
+            <div><strong>Status</strong><span id="mcEnrollStatus"></span></div>
+            <div><strong>Cluster ID</strong><span id="mcEnrollClusterId"></span></div>
+            <div><strong>Token Expires</strong><span id="mcEnrollExpiry"></span></div>
+        </div>
+        <div class="mc-form-field">
+            <label>Enrollment Token (hidden input during install)</label>
+            <div class="mc-code-box">
+                <code id="mcEnrollToken"></code>
+                <button type="button" class="mc-btn" id="mcCopyTokenBtn">Copy</button>
+            </div>
+        </div>
+        <div class="mc-form-field">
+            <label>Installation Command (token-free)</label>
+            <div class="mc-code-box">
+                <code id="mcEnrollCommand"></code>
+                <button type="button" class="mc-btn" id="mcCopyCommandBtn">Copy</button>
+            </div>
+        </div>
+        <p id="mcEnrollInstructions" class="mc-cluster-desc"></p>
+        <div class="mc-modal-footer">
+            <button type="button" class="mc-btn mc-btn-primary" id="mcEnrollCloseBtn">I Have Saved This Token</button>
+        </div>
+    </div>
+</div>
+
+<div id="mcDetailsModal" class="mc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcDetailsTitle">
+    <div class="mc-modal">
+        <div class="mc-modal-header">
+            <h3 id="mcDetailsTitle">Cluster Details</h3>
+        </div>
+        <div id="mcDetailsBody"></div>
+        <div class="mc-modal-footer">
+            <button type="button" class="mc-btn mc-btn-primary" id="mcDetailsCloseBtn">Close</button>
+        </div>
+    </div>
+</div>
+
+<div id="mcRevokeModal" class="mc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mcRevokeTitle">
+    <div class="mc-modal">
+        <div class="mc-modal-header">
+            <h3 id="mcRevokeTitle">Revoke Remote Cluster</h3>
+        </div>
+        <p class="mc-state-banner is-error">
+            Revoking <strong id="mcRevokeClusterName"></strong> will immediately invalidate its enrollment tokens, agent credentials, and active connection. Historical records are preserved.
+        </p>
+        <div class="mc-modal-footer">
+            <button type="button" class="mc-btn" id="mcRevokeCancelBtn">Cancel</button>
+            <button type="button" class="mc-btn mc-btn-danger" id="mcRevokeConfirmBtn">Confirm Revoke</button>
+        </div>
+    </div>
+</div>
+
+<div id="mcToast" class="mc-toast hidden" role="status" aria-live="polite"></div>
+<script src="multi-cluster.js"></script>
 </body>
 </html>

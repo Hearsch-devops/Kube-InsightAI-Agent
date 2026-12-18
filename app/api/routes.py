@@ -28,6 +28,10 @@ from app.mcp_client import (
     parse_mcp_result,
     KUBERNETES_MCP_URL,
 )
+from app.services.cluster_mcp_router import (
+    route_mcp_operation,
+    ClusterRoutingError,
+)
 from app.monitoring.agent_metrics import (
     AGENT_RUNS,
     AGENT_RUN_DURATION,
@@ -690,33 +694,43 @@ KUBERNETES_MCP_URL = os.getenv(
 # ============================================================
 @router.get("/cluster/namespaces")
 async def get_namespaces(
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
-
     try:
+        with SessionLocal() as db:
+            result = await route_mcp_operation(
+                db,
+                cluster_id=cluster_id,
+                operation="list_namespaces",
+                parameters={},
+                current_user=current_user,
+            )
 
-        result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_namespaces",
-            {},
+        if not result.get("success"):
+            raise HTTPException(
+                status_code=503,
+                detail=result.get("error") or "Namespace retrieval failed.",
+            )
+
+        return {"namespaces": result.get("data")}
+
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Namespace retrieval failed for cluster %s: %s",
+            cluster_id or "local",
+            exc,
         )
-
-        data = parse_mcp_result(result)
-
-        return {
-            "namespaces": data
-        }
-
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
     except Exception as exc:
-
-        logger.exception(
-            "Failed to retrieve Kubernetes namespaces"
-        )
-
+        logger.exception("Failed to retrieve Kubernetes namespaces")
         raise HTTPException(
             status_code=500,
-            detail=str(exc),
-        )
+            detail="Failed to retrieve Kubernetes namespaces.",
+        ) from exc
+
 
 # ============================================================
 # Kubernetes Cluster Overview

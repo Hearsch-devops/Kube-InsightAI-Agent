@@ -561,10 +561,10 @@
                 <div><strong>Created</strong><span>${escapeHtml(formatDate(cluster.created_at))}</span></div>
                 <div><strong>Revoked</strong><span>${escapeHtml(formatDate(cluster.revoked_at))}</span></div>
                 <div><strong>Active Token Exists</strong><span>${
-                    enrollmentInfo ? (enrollmentInfo.has_active_token ? "Yes" : "No") : "—"
+                    enrollmentInfo ? (enrollmentInfo.has_active_enrollment_token ? "Yes" : "No") : "—"
                 }</span></div>
                 <div><strong>Agent Credential Issued</strong><span>${
-                    enrollmentInfo ? (enrollmentInfo.has_agent_credential ? "Yes" : "No") : "—"
+                    enrollmentInfo ? (enrollmentInfo.agent_credential_issued ? "Yes" : "No") : "—"
                 }</span></div>
             </div>
         `;
