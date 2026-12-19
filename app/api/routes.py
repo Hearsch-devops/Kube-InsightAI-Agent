@@ -28,6 +28,11 @@ from app.mcp_client import (
     parse_mcp_result,
     KUBERNETES_MCP_URL,
 )
+from app.services.agent_connection_manager import (
+    AgentConnectionError,
+    AgentDisconnectedError,
+    AgentTimeoutError,
+)
 from app.services.cluster_mcp_router import (
     route_mcp_operation,
     ClusterRoutingError,
@@ -682,12 +687,77 @@ def persist_remediation_proposal(
             raise
 
 # ============================================================
-# Kubernetes MCP Configuration
+# Kubernetes MCP Routing Helper (Multi-Cluster, Zero Fallback)
 # ============================================================
-KUBERNETES_MCP_URL = os.getenv(
-    "KUBERNETES_MCP_URL",
-    "http://kube-insightaiv2-mcp:8001/mcp",
-)
+def _iter_exception_chain(exc: BaseException):
+    """Yield exc and chained __cause__/__context__ exceptions without cycling."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ if current.__cause__ is not None else current.__context__
+
+
+def _http_exception_for_routing_error(exc: ClusterRoutingError) -> HTTPException:
+    """Map ClusterRoutingError to existing API HTTP status semantics.
+
+    Prefers explicit typed exceptions anywhere in the exception chain.
+    Falls back to narrow string matching only when no typed exception is present
+    (e.g., remote failure payloads returned as success=False dicts).
+    """
+    for chained in _iter_exception_chain(exc):
+        if isinstance(chained, ClusterNotFoundError):
+            return HTTPException(status_code=404, detail=str(chained))
+        if isinstance(chained, ClusterAccessDeniedError):
+            return HTTPException(status_code=403, detail=str(chained))
+        if isinstance(chained, ClusterRevokedError):
+            return HTTPException(status_code=409, detail=str(chained))
+        if isinstance(chained, AgentTimeoutError):
+            return HTTPException(status_code=504, detail=str(chained))
+        if isinstance(chained, (AgentDisconnectedError, AgentConnectionError)):
+            return HTTPException(status_code=503, detail=str(chained))
+
+    detail = str(exc)
+    lowered = detail.lower()
+    if "revoked" in lowered:
+        return HTTPException(status_code=409, detail=detail)
+    if "not found" in lowered:
+        return HTTPException(status_code=404, detail=detail)
+    if "permission" in lowered or "access denied" in lowered:
+        return HTTPException(status_code=403, detail=detail)
+    if "timed out" in lowered or "timeout" in lowered:
+        return HTTPException(status_code=504, detail=detail)
+    return HTTPException(status_code=503, detail=detail)
+
+
+async def _route_cluster_mcp(
+    *,
+    cluster_id: str | None,
+    operation: str,
+    parameters: dict,
+    current_user: User,
+):
+    """Execute a read-only Kubernetes MCP operation via the authorized cluster router.
+
+    Never falls back from a remote cluster to Local Cluster.
+    """
+    with SessionLocal() as db:
+        result = await route_mcp_operation(
+            db,
+            cluster_id=cluster_id,
+            operation=operation,
+            parameters=parameters,
+            current_user=current_user,
+        )
+
+    if not result.get("success"):
+        raise ClusterRoutingError(
+            result.get("error") or f"Cluster operation '{operation}' failed."
+        )
+
+    return result.get("data")
+
 
 # ============================================================
 # Kubernetes Namespaces
@@ -738,90 +808,84 @@ async def get_namespaces(
 @router.get("/cluster/overview")
 async def get_cluster_overview(
     namespace: str = "kube-insightaiv2",
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
-
     try:
-
-        pods_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_pods",
-            {
-                "namespace": namespace
-            },
+        pods = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_pods",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-
-        deployments_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_deployments",
-            {
-                "namespace": namespace
-            },
+        deployments = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_deployments",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-
-        services_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_services",
-            {
-                "namespace": namespace
-            },
+        services = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_services",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-
-        events_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_events",
-            {
-                "namespace": namespace,
-                "limit": 50,
-            },
+        events = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_events",
+            parameters={"namespace": namespace, "limit": 50},
+            current_user=current_user,
         )
 
         return {
             "namespace": namespace,
-            "pods": parse_mcp_result(pods_result),
-            "deployments": parse_mcp_result(deployments_result),
-            "services": parse_mcp_result(services_result),
-            "events": parse_mcp_result(events_result),
+            "pods": pods,
+            "deployments": deployments,
+            "services": services,
+            "events": events,
         }
 
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Cluster overview failed for cluster %s: %s",
+            cluster_id or "local",
+            exc,
+        )
+        raise _http_exception_for_routing_error(exc) from exc
+    except HTTPException:
+        raise
     except Exception as exc:
-
-        logger.exception(
-            "Failed to retrieve Kubernetes cluster overview"
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
-        )
+        logger.exception("Failed to retrieve Kubernetes cluster overview")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 # ============================================================
 # Kubernetes Cluster Metrics
 # ============================================================
 @router.get("/cluster/metrics")
 async def get_cluster_metrics(
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
-
     try:
-        result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "get_cluster_metrics",
-            {},
+        return await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="get_cluster_metrics",
+            parameters={},
+            current_user=current_user,
         )
 
-        return parse_mcp_result(result)
-
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Cluster metrics failed for cluster %s: %s",
+            cluster_id or "local",
+            exc,
+        )
+        raise _http_exception_for_routing_error(exc) from exc
+    except HTTPException:
+        raise
     except Exception as exc:
-
-        logger.exception(
-            "Failed to retrieve Kubernetes cluster metrics"
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
-        )
+        logger.exception("Failed to retrieve Kubernetes cluster metrics")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 # ============================================================
 # Kubernetes Ingresses
@@ -829,31 +893,34 @@ async def get_cluster_metrics(
 @router.get("/cluster/ingresses")
 async def get_cluster_ingresses(
     namespace: str | None = None,
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
     try:
-        result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_ingresses",
-            {
-                "namespace": namespace,
-            },
+        ingresses = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_ingresses",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
 
         return {
             "namespace": namespace,
-            "ingresses": parse_mcp_result(result),
+            "ingresses": ingresses,
         }
 
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Cluster ingresses failed for cluster %s: %s",
+            cluster_id or "local",
+            exc,
+        )
+        raise _http_exception_for_routing_error(exc) from exc
+    except HTTPException:
+        raise
     except Exception as exc:
-        logger.exception(
-            "Failed to retrieve Kubernetes ingresses"
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc),
-        )
+        logger.exception("Failed to retrieve Kubernetes ingresses")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 # ============================================================
 # Kubernetes Pod Logs
@@ -865,29 +932,42 @@ async def get_cluster_logs(
     start_time: str | None = None,
     end_time: str | None = None,
     container: str | None = None,
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
-    """Retrieve Kubernetes pod logs through the MCP server."""
+    """Retrieve Kubernetes pod logs through the authorized cluster MCP router."""
 
     try:
-        result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "get_pod_logs_by_time",
-            {
+        logs = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="get_pod_logs_by_time",
+            parameters={
                 "pod_name": pod_name,
                 "namespace": namespace,
                 "start_time": start_time,
                 "end_time": end_time,
                 "container": container,
             },
+            current_user=current_user,
         )
 
         return {
             "pod_name": pod_name,
             "namespace": namespace,
-            "logs": parse_mcp_result(result),
+            "logs": logs,
         }
 
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Cluster logs failed for cluster %s pod %s/%s: %s",
+            cluster_id or "local",
+            namespace,
+            pod_name,
+            exc,
+        )
+        raise _http_exception_for_routing_error(exc) from exc
+    except HTTPException:
+        raise
     except Exception:
         logger.exception(
             "Failed to retrieve logs for pod %s in namespace %s",
@@ -905,6 +985,7 @@ async def get_cluster_logs(
 @router.get("/recommendations")
 async def get_recommendations(
     namespace: str | None = None,
+    cluster_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
     """Generate read-only Kubernetes health recommendations."""
@@ -912,25 +993,24 @@ async def get_recommendations(
     from app.recommendations import build_recommendations
 
     try:
-        pods_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_pods",
-            {"namespace": namespace},
+        pods = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_pods",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-        deployments_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_deployments",
-            {"namespace": namespace},
+        deployments = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_deployments",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-        events_result = await call_mcp_tool(
-            KUBERNETES_MCP_URL,
-            "list_events",
-            {"namespace": namespace},
+        events = await _route_cluster_mcp(
+            cluster_id=cluster_id,
+            operation="list_events",
+            parameters={"namespace": namespace},
+            current_user=current_user,
         )
-
-        pods = parse_mcp_result(pods_result)
-        deployments = parse_mcp_result(deployments_result)
-        events = parse_mcp_result(events_result)
 
         # MCP parsing can return an error string or another unexpected shape.
         if not isinstance(pods, list):
@@ -991,6 +1071,15 @@ async def get_recommendations(
             "recommendations": findings,
         }
 
+    except ClusterRoutingError as exc:
+        logger.warning(
+            "Recommendations failed for cluster %s: %s",
+            cluster_id or "local",
+            exc,
+        )
+        raise _http_exception_for_routing_error(exc) from exc
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Failed to generate Kubernetes recommendations")
         raise HTTPException(

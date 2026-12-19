@@ -4,6 +4,32 @@
 
 document.addEventListener("DOMContentLoaded", async () => {
 
+    function getActiveClusterId() {
+        if (
+            window.KubeMultiCluster &&
+            typeof window.KubeMultiCluster.getActiveClusterId === "function"
+        ) {
+            return window.KubeMultiCluster.getActiveClusterId() || "local";
+        }
+        return "local";
+    }
+
+    let activeClusterSeq = 0;
+
+    function getActiveClusterSeq() {
+        return activeClusterSeq;
+    }
+
+    function withClusterQuery(url) {
+        const clusterId = getActiveClusterId();
+        if (!clusterId) return url;
+        const parsed = new URL(url, window.location.origin);
+        if (!parsed.searchParams.has("cluster_id")) {
+            parsed.searchParams.set("cluster_id", clusterId);
+        }
+        return `${parsed.pathname}${parsed.search}`;
+    }
+
     
     const logsNamespace = document.getElementById("logsNamespace");
     const logsPod = document.getElementById("logsPod");
@@ -203,7 +229,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    message
+                    message,
+                    cluster_id: getActiveClusterId()
                 })
             });
 
@@ -416,17 +443,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         logsNamespace.innerHTML =
             '<option value="">Loading namespaces...</option>';
+        const reqSeq = getActiveClusterSeq();
 
         try {
             const response = await window.KubeAuth.apiFetch(
-                "/api/cluster/namespaces"
+                withClusterQuery("/api/cluster/namespaces")
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load namespaces.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
             const namespaces = data.namespaces || [];
 
             logsNamespace.replaceChildren();
@@ -457,6 +487,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             );
 
         } catch (error) {
+            if (reqSeq !== getActiveClusterSeq()) return;
             console.error(
                 "Failed to load Logs namespaces:",
                 error
@@ -487,17 +518,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         logsContainer.disabled = true;
 
         if (!namespace) return;
+        const reqSeq = getActiveClusterSeq();
 
         try {
             const response = await window.KubeAuth.apiFetch(
-                `/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`
+                withClusterQuery(`/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`)
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load pods.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
             const pods = data.pods || [];
 
             logsPod.replaceChildren();
@@ -520,6 +554,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             logsPod.disabled = false;
 
         } catch (error) {
+            if (reqSeq !== getActiveClusterSeq()) return;
             console.error("Failed to load Logs pods:", error);
             logsPod.replaceChildren(
                 new Option("Unable to load pods", "")
@@ -546,7 +581,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // The existing overview response includes container names.
         // Fetch it again for the selected namespace to find this pod.
         window.KubeAuth.apiFetch(
-            `/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`
+            withClusterQuery(`/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`)
         )
             .then(async response => {
                 if (!response.ok) {
@@ -594,17 +629,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Load Kubernetes namespaces
     async function loadNamespaces() {
         if (!namespaceSelector) return;
+        const reqSeq = getActiveClusterSeq();
 
         try {
             namespaceSelector.innerHTML = `<option value="">Loading...</option>`;
 
-            const response = await window.KubeAuth.apiFetch("/api/cluster/namespaces");
+            const response = await window.KubeAuth.apiFetch(withClusterQuery("/api/cluster/namespaces"));
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load namespaces.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             namespaceSelector.innerHTML = "";
 
@@ -635,10 +673,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             // Load overview for the selected namespace
             await loadClusterOverview();
+            if (reqSeq !== getActiveClusterSeq()) return;
             await loadClusterMetrics();
+            if (reqSeq !== getActiveClusterSeq()) return;
             await loadIngresses();
 
         } catch (error) {
+            if (reqSeq !== getActiveClusterSeq()) return;
             console.error("Failed to load namespaces:", error);
 
             namespaceSelector.innerHTML =
@@ -658,16 +699,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         const namespace = namespaceSelector.value;
 
+        const reqSeq = getActiveClusterSeq();
         try {
             const response = await window.KubeAuth.apiFetch(
-                `/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`
+                withClusterQuery(`/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`)
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load cluster overview.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             console.log("Live cluster overview:", data);
 
@@ -682,16 +726,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function loadClusterMetrics() {
+        const reqSeq = getActiveClusterSeq();
         try {
             const response = await window.KubeAuth.apiFetch(
-                "/api/cluster/metrics"
+                withClusterQuery("/api/cluster/metrics")
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load cluster metrics.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             console.log("Live cluster metrics:", data);
 
@@ -778,16 +825,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function loadIngresses() {
+        if (!namespaceSelector || !namespaceSelector.value) return;
+        const reqSeq = getActiveClusterSeq();
         try {
             const response = await window.KubeAuth.apiFetch(
-                `/api/cluster/ingresses?namespace=${encodeURIComponent(namespaceSelector.value)}`
+                withClusterQuery(`/api/cluster/ingresses?namespace=${encodeURIComponent(namespaceSelector.value)}`)
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error("Failed to load Kubernetes ingresses.");
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             console.log("Live Kubernetes ingresses:", data);
 
@@ -1178,17 +1229,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         status.textContent = "Loading recommendations...";
         list.innerHTML = "";
+        const reqSeq = getActiveClusterSeq();
 
         try {
             const response = await window.KubeAuth.apiFetch(
-                "/api/recommendations"
+                withClusterQuery("/api/recommendations")
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 throw new Error(`API request failed: HTTP ${response.status}`);
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
             const recommendations = data.recommendations || [];
 
             console.log("[Health Debug] API summary:", data.summary);
@@ -2130,15 +2184,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         historyStatus.textContent = "Loading investigation history...";
+        const reqSeq = getActiveClusterSeq();
 
         try {
-            const response = await window.KubeAuth.apiFetch("/api/history");
+            const response = await window.KubeAuth.apiFetch(withClusterQuery("/api/history"));
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 let message = "Unable to load investigation history.";
 
                 try {
                     const errorData = await response.json();
+                    if (reqSeq !== getActiveClusterSeq()) return;
                     message = errorData.detail || message;
                 } catch {
                     // Keep the default error message.
@@ -2148,6 +2205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!Array.isArray(data.history)) {
                 throw new Error("Unexpected response from the History API.");
@@ -2161,6 +2219,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             renderHistory();
 
         } catch (error) {
+            if (reqSeq !== getActiveClusterSeq()) return;
             console.error("Failed to load investigation history:", error);
 
             historyStatus.textContent =
@@ -2175,7 +2234,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             historyList.appendChild(errorMessage);
 
         } finally {
-            if (refreshHistoryButton) {
+            if (reqSeq === getActiveClusterSeq() && refreshHistoryButton) {
                 refreshHistoryButton.disabled = false;
                 refreshHistoryButton.textContent = "↻ Refresh";
             }
@@ -2566,6 +2625,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             params.set("container", logsContainer.value);
         }
 
+        const reqSeq = getActiveClusterSeq();
         logsRequestInProgress = true;
         if (logsRefreshButton) logsRefreshButton.disabled = true;
         updateLogsRefreshStatus("Refreshing");
@@ -2576,17 +2636,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         try {
             const response = await window.KubeAuth.apiFetch(
-                `/api/cluster/logs?${params.toString()}`
+                withClusterQuery(`/api/cluster/logs?${params.toString()}`)
             );
+            if (reqSeq !== getActiveClusterSeq()) return;
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
+                if (reqSeq !== getActiveClusterSeq()) return;
                 throw new Error(
                     errorData.detail || `Log request failed (${response.status}).`
                 );
             }
 
             const data = await response.json();
+            if (reqSeq !== getActiveClusterSeq()) return;
             fetchedLogEntries = parseLogEntries(data.logs);
 
             renderLogs();
@@ -2597,6 +2660,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     `Loaded ${fetchedLogEntries.length} log entries for ${podName}.`;
             }
         } catch (error) {
+            if (reqSeq !== getActiveClusterSeq()) return;
             console.error("Failed to load Kubernetes logs:", error);
             updateLogsRefreshStatus("Refresh failed");
             setLogsMessage(
@@ -2894,7 +2958,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     `<option value="">Loading namespaces...</option>`;
 
                 const response = await window.KubeAuth.apiFetch(
-                    "/api/cluster/namespaces"
+                    withClusterQuery("/api/cluster/namespaces")
                 );
 
                 if (!response.ok) {
@@ -3037,7 +3101,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 }
 
                 const response = await window.KubeAuth.apiFetch(
-                    `/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`
+                    withClusterQuery(`/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`)
                 );
 
                 if (!response.ok) {
@@ -3351,5 +3415,32 @@ async function loadRemediations() {
 
     document.getElementById("refreshRemediations")
         ?.addEventListener("click", loadRemediations);
+
+    window.addEventListener("kube:cluster-changed", () => {
+        activeClusterSeq += 1;
+        logsRequestInProgress = false;
+        if (logsRefreshButton) logsRefreshButton.disabled = false;
+        if (!window.KubeAuth || !window.KubeAuth.getToken()) return;
+
+        // Clear stale pods/deployments/services/events/ingresses immediately on switch.
+        if (typeof updatePods === "function") updatePods([]);
+        if (typeof updateDeployments === "function") updateDeployments([]);
+        if (typeof updateServices === "function") updateServices([]);
+        if (typeof updateEvents === "function") updateEvents([]);
+        if (typeof updateIngresses === "function") updateIngresses([]);
+
+        // Refresh non-namespace-dependent cluster views right away.
+        if (typeof loadClusterMetrics === "function") loadClusterMetrics();
+        if (typeof loadRecommendations === "function") loadRecommendations();
+        if (typeof loadInvestigationHistory === "function") loadInvestigationHistory();
+        if (typeof loadLogsNamespaces === "function") loadLogsNamespaces();
+
+        // Reload namespace-scoped views only if the selector already has a valid namespace;
+        // multi-cluster.js clears and repopulates #namespaceSelector asynchronously.
+        if (namespaceSelector && namespaceSelector.value) {
+            if (typeof loadClusterOverview === "function") loadClusterOverview();
+            if (typeof loadIngresses === "function") loadIngresses();
+        }
+    });
 
 });
