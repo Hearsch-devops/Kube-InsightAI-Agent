@@ -4,7 +4,12 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
-from app.langgraph.schemas import StructuredIntent
+from app.langgraph.schemas import (
+    EvidenceItem,
+    FindingAssessment,
+    InvestigationPlan,
+    StructuredIntent,
+)
 
 
 class AgentState(TypedDict, total=False):
@@ -19,6 +24,9 @@ class AgentState(TypedDict, total=False):
     question: str
     analysis: str
     structured_intent: StructuredIntent
+    investigation_plan: InvestigationPlan
+    evidence_items: list[EvidenceItem]
+    finding_assessment: FindingAssessment
     route: Literal["kubernetes", "mcp", "general", "remediation"]
 
     remediation_proposal: dict

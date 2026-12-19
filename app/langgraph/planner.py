@@ -65,6 +65,7 @@ class OperationSpec:
     nullable: frozenset[str] = frozenset()
     read_only: bool = True
     may_expose_sensitive_data: bool = False
+    requires_explicit_namespace: bool = False
 
     def __post_init__(self) -> None:
         if self.arg_types is None:
@@ -93,6 +94,7 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         required=frozenset({"pod_name"}),
         optional=frozenset({"namespace"}),
         arg_types={"pod_name": str, "namespace": str},
+        requires_explicit_namespace=True,
     ),
     "get_pod_logs": OperationSpec(
         required=frozenset({"pod_name"}),
@@ -105,6 +107,7 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         },
         nullable=frozenset({"container"}),
         may_expose_sensitive_data=True,
+        requires_explicit_namespace=True,
     ),
     "get_pod_logs_by_time": OperationSpec(
         required=frozenset({"pod_name"}),
@@ -118,6 +121,7 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         },
         nullable=frozenset({"start_time", "end_time", "container"}),
         may_expose_sensitive_data=True,
+        requires_explicit_namespace=True,
     ),
     "list_deployments": OperationSpec(
         optional=frozenset({"namespace"}),
@@ -138,6 +142,7 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         required=frozenset({"pod_name"}),
         optional=frozenset({"namespace"}),
         arg_types={"pod_name": str, "namespace": str},
+        requires_explicit_namespace=True,
     ),
     "list_services": OperationSpec(
         optional=frozenset({"namespace"}),
@@ -154,9 +159,14 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         required=frozenset({"pod_name"}),
         optional=frozenset({"namespace"}),
         arg_types={"pod_name": str, "namespace": str},
+        requires_explicit_namespace=True,
     ),
     "get_node_scheduling_details": OperationSpec(),
 }
+
+POD_SCOPED_OPERATIONS: frozenset[str] = frozenset(
+    op for op, spec in OPERATION_SPECS.items() if spec.requires_explicit_namespace
+)
 
 
 def _validate_k8s_name(value: str, *, field_name: str) -> str:
@@ -272,6 +282,14 @@ def validate_operation_step(
         raise PlanValidationError(
             f"Operation '{op}' is missing required argument(s): {', '.join(missing)}."
         )
+
+    if spec.requires_explicit_namespace:
+        ns_val = args.get("namespace")
+        if ns_val is None or not isinstance(ns_val, str) or not ns_val.strip():
+            raise PlanValidationError(
+                f"Operation '{op}' requires an explicit 'namespace' argument "
+                "to prevent silent fallback to the 'default' namespace."
+            )
 
     unsupported = sorted(set(args.keys()) - spec.allowed_args)
     if unsupported:
@@ -480,7 +498,7 @@ def build_investigation_plan(
             rationale="Inspect pod phases, readiness, restart counts, and container states.",
             max_steps=max_steps,
         )
-        if is_pod_target and target_name:
+        if is_pod_target and target_name and namespace is not None:
             _add_step(
                 steps,
                 operation="get_pod_events",
@@ -546,7 +564,7 @@ def build_investigation_plan(
             if target_name
             else "Diagnose cluster and pod scheduling constraints"
         )
-        if is_pod_target and target_name:
+        if is_pod_target and target_name and namespace is not None:
             _add_step(
                 steps,
                 operation="get_pod_scheduling_details",
@@ -561,7 +579,7 @@ def build_investigation_plan(
             rationale="Inspect node readiness, labels, roles, and taints.",
             max_steps=max_steps,
         )
-        if is_pod_target and target_name:
+        if is_pod_target and target_name and namespace is not None:
             _add_step(
                 steps,
                 operation="get_pod_events",
@@ -632,7 +650,7 @@ def build_investigation_plan(
         expected_output = "Live CPU and memory utilization summary."
 
     elif category == IntentCategory.LOGS:
-        if not is_pod_target or not target_name:
+        if not is_pod_target or not target_name or namespace is None:
             return None
         objective = f"Retrieve logs for pod {target_name}"
         if time_interval:
@@ -659,7 +677,7 @@ def build_investigation_plan(
 
     elif category == IntentCategory.EVENTS:
         objective = "Retrieve Kubernetes events"
-        if is_pod_target and target_name:
+        if is_pod_target and target_name and namespace is not None:
             _add_step(
                 steps,
                 operation="get_pod_events",
@@ -693,6 +711,8 @@ def build_investigation_plan(
     elif category == IntentCategory.RESOURCE_LOOKUP:
         kind = (intent.target_kind or "").strip().lower()
         if is_pod_target and target_name and intent.needs_rca is False and kind == "pod":
+            if namespace is None:
+                return None
             objective = f"Inspect ownership for pod {target_name}"
             _add_step(
                 steps,
@@ -785,6 +805,7 @@ __all__ = [
     "DEFAULT_MAX_PLAN_STEPS",
     "MAX_TAIL_LINES",
     "OPERATION_SPECS",
+    "POD_SCOPED_OPERATIONS",
     "MissingClusterContextError",
     "OperationSpec",
     "PlanValidationError",

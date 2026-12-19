@@ -54,7 +54,19 @@ from langgraph.graph import END, START, StateGraph
 from app.mcp.remediation import build_remediation_proposal
 
 from pydantic import ValidationError
-from app.langgraph.schemas import IntentCategory, StructuredIntent
+from app.langgraph.planner import (
+    MissingClusterContextError,
+    PlanValidationError,
+    build_investigation_plan,
+    validate_investigation_plan,
+)
+from app.langgraph.evidence import (
+    assess_evidence,
+    format_untrusted_evidence_block,
+    normalize_legacy_context,
+    normalize_plan_context,
+)
+from app.langgraph.schemas import IntentCategory, InvestigationPlan, StructuredIntent
 from app.langgraph.state import AgentState
 from app.llm.llm import get_chat_model
 
@@ -299,6 +311,230 @@ def _extract_analysis_and_intent(raw_text: str) -> tuple[str, StructuredIntent |
     return analysis_text, intent
 
 
+def _build_safe_investigation_plan(
+    state: AgentState,
+    structured_intent: StructuredIntent | None,
+) -> InvestigationPlan | None:
+    """Build a validated InvestigationPlan without crashing the graph or fabricating context."""
+
+    if not isinstance(structured_intent, StructuredIntent):
+        return None
+
+    cluster_id = state.get("cluster_id")
+    user_id = state.get("user_id")
+    safe_user_id = (
+        user_id
+        if isinstance(user_id, int) and not isinstance(user_id, bool)
+        else None
+    )
+
+    try:
+        return build_investigation_plan(
+            structured_intent,
+            cluster_id=cluster_id if isinstance(cluster_id, str) else None,
+            user_id=safe_user_id,
+            require_cluster_id=True,
+        )
+    except MissingClusterContextError:
+        logger.warning(
+            "Investigation planning skipped: explicit cluster_id context is missing"
+        )
+        return None
+    except PlanValidationError as exc:
+        logger.warning("Investigation planning rejected: %s", exc)
+        return None
+    except Exception:
+        logger.exception("Unexpected error during investigation planning")
+        return None
+
+
+def _resolve_active_investigation_plan(
+    state: AgentState,
+) -> InvestigationPlan | None:
+    """Return state['investigation_plan'] only if it matches the request's cluster_id."""
+
+    plan = state.get("investigation_plan")
+    if not isinstance(plan, InvestigationPlan):
+        return None
+
+    request_cluster_id = state.get("cluster_id")
+    if not isinstance(request_cluster_id, str) or not request_cluster_id.strip():
+        logger.warning(
+            "Ignoring investigation_plan: explicit request cluster_id is missing"
+        )
+        return None
+
+    if plan.cluster_id != request_cluster_id.strip():
+        logger.warning(
+            "Ignoring investigation_plan: plan cluster_id does not match request cluster_id"
+        )
+        return None
+
+    return plan
+
+
+async def _execute_investigation_plan(
+    plan: InvestigationPlan,
+    *,
+    state: AgentState,
+    call_mcp_tool,
+) -> dict | None:
+    """Execute a validated InvestigationPlan strictly via call_mcp_tool -> route_mcp_operation.
+
+    Re-validates the plan immediately prior to execution to enforce ALLOWED_OPERATIONS,
+    explicit namespace safety, cluster identity matching, and step limits. Never raises
+    on individual step errors; captures empty/partial/failed evidence safely.
+    """
+
+    request_cluster_id = state.get("cluster_id")
+    if not isinstance(request_cluster_id, str) or not request_cluster_id.strip():
+        logger.warning(
+            "Plan execution blocked: explicit request cluster_id is missing"
+        )
+        return None
+
+    try:
+        validated = validate_investigation_plan(
+            plan,
+            require_cluster_id=True,
+            expected_cluster_id=request_cluster_id.strip(),
+        )
+    except PlanValidationError as exc:
+        logger.warning("Plan execution blocked by validation: %s", exc)
+        return None
+
+    if not validated.steps:
+        return None
+
+    executed_signatures: set[tuple[str, str]] = set()
+    step_results: list[dict] = []
+
+    for index, step in enumerate(validated.steps, start=1):
+        signature = (
+            step.operation,
+            json.dumps(step.arguments, sort_keys=True, separators=(",", ":")),
+        )
+        if signature in executed_signatures:
+            continue
+        executed_signatures.add(signature)
+
+        entry: dict = {
+            "step": index,
+            "operation": step.operation,
+            "arguments": dict(step.arguments),
+            "rationale": step.rationale,
+        }
+
+        try:
+            raw = await call_mcp_tool(
+                KUBERNETES_MCP_URL,
+                step.operation,
+                dict(step.arguments),
+            )
+            parsed = parse_mcp_result(raw)
+
+            if getattr(raw, "is_error", False) or (
+                isinstance(parsed, dict) and parsed.get("error")
+            ):
+                entry["status"] = "error"
+                entry["error"] = (
+                    parsed.get("error")
+                    if isinstance(parsed, dict) and parsed.get("error")
+                    else "MCP operation returned an error."
+                )
+            elif parsed in (None, [], {}, ""):
+                entry["status"] = "empty"
+                entry["data"] = parsed
+            else:
+                entry["status"] = "collected"
+                entry["data"] = parsed
+        except Exception as exc:
+            logger.warning(
+                "Planned MCP step '%s' failed: %s",
+                step.operation,
+                type(exc).__name__,
+            )
+            entry["status"] = "error"
+            entry["error"] = f"MCP step failed: {type(exc).__name__}"
+
+        step_results.append(entry)
+
+    return {
+        "mode": "plan_driven",
+        "objective": validated.objective,
+        "cluster_id": validated.cluster_id,
+        "namespace": validated.namespace,
+        "target_resources": list(validated.target_resources),
+        "steps_executed": step_results,
+    }
+
+
+_MAX_PLAN_STEP_OUTPUT_CHARS = 8_000
+
+
+def _serialize_plan_context_for_prompt(
+    plan_context: dict,
+    *,
+    max_step_chars: int = _MAX_PLAN_STEP_OUTPUT_CHARS,
+) -> dict:
+    """Return a bounded copy of plan_context for LLM synthesis with explicit truncation flags.
+
+    Preserves operation names, arguments, cluster/namespace context, evidence status, and error
+    details. Never silently drops a step or misrepresents truncated data as complete.
+    """
+
+    bounded_steps: list[dict] = []
+    truncated_count = 0
+
+    for step in plan_context.get("steps_executed", []):
+        copied = {
+            "step": step.get("step"),
+            "operation": step.get("operation"),
+            "arguments": dict(step.get("arguments") or {}),
+            "rationale": step.get("rationale"),
+            "status": step.get("status"),
+        }
+
+        if "error" in step:
+            err_text = str(step["error"])
+            if len(err_text) > max_step_chars:
+                copied["error"] = err_text[:max_step_chars]
+                copied["truncated"] = True
+                copied["original_char_count"] = len(err_text)
+                truncated_count += 1
+            else:
+                copied["error"] = err_text
+
+        if "data" in step:
+            raw_data = step["data"]
+            serialized = (
+                raw_data
+                if isinstance(raw_data, str)
+                else json.dumps(raw_data, default=str, indent=2)
+            )
+            if len(serialized) > max_step_chars:
+                copied["data"] = serialized[:max_step_chars]
+                copied["truncated"] = True
+                copied["original_char_count"] = len(serialized)
+                truncated_count += 1
+            else:
+                copied["data"] = raw_data
+
+        bounded_steps.append(copied)
+
+    bounded: dict = {
+        "mode": plan_context.get("mode"),
+        "objective": plan_context.get("objective"),
+        "cluster_id": plan_context.get("cluster_id"),
+        "namespace": plan_context.get("namespace"),
+        "target_resources": list(plan_context.get("target_resources") or []),
+        "steps_executed": bounded_steps,
+    }
+    if truncated_count > 0:
+        bounded["truncated_steps"] = truncated_count
+    return bounded
+
+
 async def analyze_question(state: AgentState) -> dict:
     """Analyze the user's question and extract validated StructuredIntent in one LLM call."""
 
@@ -341,6 +577,9 @@ Question:
         }
         if structured_intent is not None:
             result["structured_intent"] = structured_intent
+            plan = _build_safe_investigation_plan(state, structured_intent)
+            if plan is not None:
+                result["investigation_plan"] = plan
         return result
 
     except Exception:
@@ -914,6 +1153,16 @@ def extract_log_time_range(question: str) -> tuple[str | None, str | None]:
 async def mcp_response(state: AgentState) -> dict:
     """Retrieve live Kubernetes information using MCP."""
 
+    # Resolve cluster-matched validated plan for plan-driven execution via
+    # call_mcp_tool() -> route_mcp_operation() (legacy workflow runs when absent).
+    active_plan = _resolve_active_investigation_plan(state)
+    if active_plan is not None:
+        logger.debug(
+            "Validated investigation plan attached for cluster=%s (%d planned step(s))",
+            active_plan.cluster_id,
+            len(active_plan.steps),
+        )
+
     async def call_mcp_tool(server_url: str, tool_name: str, arguments: dict):
         """Route Kubernetes MCP calls through the authorized cluster router."""
 
@@ -977,6 +1226,60 @@ async def mcp_response(state: AgentState) -> dict:
             return make_result(error=str(exc))
 
     question = extract_question(state)
+
+    # Plan-driven execution path: executes validated steps in order through call_mcp_tool ->
+    # route_mcp_operation and returns immediately so legacy branches cannot duplicate MCP calls.
+    if active_plan is not None and active_plan.steps:
+        plan_context = await _execute_investigation_plan(
+            active_plan,
+            state=state,
+            call_mcp_tool=call_mcp_tool,
+        )
+        if plan_context is not None:
+            prompt_context = _serialize_plan_context_for_prompt(plan_context)
+            evidence_items = normalize_plan_context(plan_context)
+            finding_assessment = assess_evidence(
+                evidence_items,
+                objective=plan_context.get("objective"),
+            )
+            untrusted_block = format_untrusted_evidence_block(
+                evidence_items,
+                assessment=finding_assessment,
+            )
+            plan_prompt = (
+                "You are a Kubernetes SRE assistant. Answer the user's question strictly "
+                "using the live evidence collected from the validated investigation plan.\n"
+                "Rules:\n"
+                "- Report observed evidence accurately.\n"
+                "- Distinguish collected data, empty results, and failed steps.\n"
+                "- If any step includes truncated=true, explicitly note the evidence was truncated.\n"
+                "- Do not invent logs, events, metrics, or root causes.\n\n"
+                f"User question:\n{question}\n\n"
+                f"{untrusted_block}\n\n"
+                f"Bounded raw step context (JSON):\n{json.dumps(prompt_context, default=str, indent=2)}\n"
+            )
+            try:
+                llm = get_chat_model()
+                response = await llm.ainvoke(plan_prompt)
+                answer = str(response.content)
+                return {
+                    "messages": [AIMessage(content=answer)],
+                    "answer": answer,
+                    "context": prompt_context,
+                    "evidence_items": evidence_items,
+                    "finding_assessment": finding_assessment,
+                    "sources": ["MCP: Kubernetes cluster"],
+                }
+            except Exception as exc:
+                logger.exception("Plan-driven MCP response synthesis failed")
+                return {
+                    "context": prompt_context,
+                    "evidence_items": evidence_items,
+                    "finding_assessment": finding_assessment,
+                    "error": "Unable to synthesize Kubernetes investigation response.",
+                    "error_message": f"Plan response synthesis failed: {type(exc).__name__}",
+                }
+
     question_lower = question.lower()
 
     pod_resource_metrics_intent = (
@@ -3183,6 +3486,24 @@ async def rca_response(state: AgentState) -> dict:
             ),
         }
 
+    evidence_items = state.get("evidence_items")
+    if not evidence_items:
+        evidence_items = normalize_legacy_context(
+            context,
+            cluster_id=state.get("cluster_id"),
+            namespace=state.get("requested_namespace"),
+        )
+    finding_assessment = state.get("finding_assessment")
+    if finding_assessment is None:
+        finding_assessment = assess_evidence(
+            evidence_items,
+            objective=f"RCA for: {question[:120]}",
+        )
+    untrusted_evidence_section = format_untrusted_evidence_block(
+        evidence_items,
+        assessment=finding_assessment,
+    )
+
     prompt = f"""
 You are Kube-InsightAI, a Kubernetes Root Cause Analysis and Recommendations assistant.
 
@@ -3190,6 +3511,8 @@ Analyze the user's Kubernetes investigation request using ONLY the live Kubernet
 
 User question:
 {question}
+
+{untrusted_evidence_section}
 
 Live Kubernetes investigation evidence:
 {json.dumps(context, indent=2, default=str)}
@@ -3310,6 +3633,8 @@ If the evidence does not support a root cause, say so explicitly rather than gue
         return {
             "messages": [AIMessage(content=answer)],
             "answer": answer,
+            "evidence_items": evidence_items,
+            "finding_assessment": finding_assessment,
         }
 
     except Exception as exc:
