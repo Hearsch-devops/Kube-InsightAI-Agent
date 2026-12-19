@@ -1,48 +1,29 @@
-import os
-import httpx
+"""Backward-compatible RAG chain demo re-exporting production formatting/retriever.
 
-from dotenv import load_dotenv
-from openai import OpenAI
+No OpenAI client is instantiated at import time; the client is created lazily
+only if call_llm() or rag_chain.invoke() is explicitly executed.
+"""
 
-from langchain_core.prompts import ChatPromptTemplate
+from __future__ import annotations
+
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import (
-    RunnablePassthrough,
     RunnableLambda,
     RunnableParallel,
+    RunnablePassthrough,
 )
 
-from lc_demos.langchain_retriever_demo import retriever
+from app.llm.config_service import get_active_llm_config
+from app.rag.formatting import format_documents
+from app.rag.retriever import retriever
 
 # --------------------------------------------------
-# 1. Format retrieved documents
+# 1. Prompt template (demo chain)
 # --------------------------------------------------
 
-def format_documents(docs):
-    context_parts = []
-
-    for i, doc in enumerate(docs, start=1):
-        source = doc.metadata.get("source", "unknown")
-        chunk = doc.metadata.get("chunk_index", "unknown")
-
-        context_parts.append(
-            f"""
---- Document {i} ---
-Source: {source}
-Chunk: {chunk}
-
-{doc.page_content}
-"""
-        )
-
-    return "\n".join(context_parts)
-
-
-# --------------------------------------------------
-# 2. Create the prompt template
-# --------------------------------------------------
-
-prompt = ChatPromptTemplate.from_template("""
+prompt = ChatPromptTemplate.from_template(
+    """
 You are a Kubernetes troubleshooting assistant.
 
 Answer the user's question using only the provided context.
@@ -57,24 +38,40 @@ Context:
 
 User Question:
 {question}
-""")
-
-
-# --------------------------------------------------
-# 3. Configure the LLM
-# --------------------------------------------------
-
-load_dotenv()
-
-TOKEN = os.getenv("LLMFOUNDRY_TOKEN")
-
-client = OpenAI(
-    api_key=TOKEN,
-    base_url="https://llmfoundry.straive.com/gemini/v1beta/openai",
+"""
 )
 
 
+# --------------------------------------------------
+# 2. Lazy LLM client creation (no import-time side effects)
+# --------------------------------------------------
+
+def _get_demo_openai_client():
+    import os
+    from openai import OpenAI
+
+    cfg = None
+    try:
+        cfg = get_active_llm_config()
+    except Exception:
+        cfg = None
+
+    token = (
+        (cfg.get("api_token") if cfg else None)
+        or os.getenv("LLMFOUNDRY_TOKEN")
+    )
+    if not token:
+        raise ValueError("LLM API token is not configured.")
+
+    base_url = (
+        (cfg.get("base_url") if cfg else None)
+        or "https://llmfoundry.straive.com/gemini/v1beta/openai"
+    )
+    return OpenAI(api_key=token, base_url=base_url)
+
+
 def call_llm(prompt_value):
+    client = _get_demo_openai_client()
     messages = [
         {
             "role": message.type,
@@ -83,7 +80,6 @@ def call_llm(prompt_value):
         for message in prompt_value.to_messages()
     ]
 
-    # Convert LangChain message types to OpenAI roles
     for message in messages:
         if message["role"] == "human":
             message["role"] = "user"
@@ -100,7 +96,7 @@ def call_llm(prompt_value):
 
 
 # --------------------------------------------------
-# 4. Build the RAG chain
+# 3. Build the demo RAG chain lazily around shared retriever
 # --------------------------------------------------
 
 rag_chain = (
@@ -112,3 +108,5 @@ rag_chain = (
     | RunnableLambda(call_llm)
     | StrOutputParser()
 )
+
+__all__ = ["call_llm", "format_documents", "prompt", "rag_chain", "retriever"]

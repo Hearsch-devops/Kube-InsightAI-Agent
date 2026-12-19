@@ -57,8 +57,7 @@ from app.langgraph.state import AgentState
 from app.llm.llm import get_chat_model
 
 
-from lc_demos.langchain_retriever_demo import retriever
-from lc_demos.langchain_rag_chain import format_documents
+from app.rag import format_documents, retriever
 
 
 logger = logging.getLogger(__name__)
