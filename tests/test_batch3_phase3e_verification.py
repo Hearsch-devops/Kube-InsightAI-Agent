@@ -43,12 +43,14 @@ def test_1_directly_supported_root_cause_finding():
     ref_map = build_evidence_ref_map([events])
     ref = next(iter(ref_map))
 
+    # Explicit semantic verification enabled -> CONFIRMED / SUPPORTED / HIGH
     finding = verify_finding_against_evidence(
         finding_id="F1",
         description="Container api-0 crashed due to OOMKilled.",
         evidence_items=[events],
         supporting_refs=[ref],
         is_causal_claim=True,
+        semantic_verification_performed=True,
     )
     assert isinstance(finding, VerifiedFinding)
     assert finding.status == FindingStatus.CONFIRMED
@@ -57,6 +59,20 @@ def test_1_directly_supported_root_cause_finding():
     assert finding.supporting_evidence == [ref]
     assert finding.contradicting_evidence == []
     assert finding.unresolved_requirements == []
+
+    # Default (semantic_verification_performed=False) -> capped at LIKELY / LOW
+    unverified = verify_finding_against_evidence(
+        finding_id="F1-unverified",
+        description="Memory pressure caused application failure.",
+        evidence_items=[events],
+        supporting_refs=[ref],
+        is_causal_claim=True,
+    )
+    assert unverified.status == FindingStatus.LIKELY
+    assert support_classification(unverified.status) == "PARTIALLY_SUPPORTED"
+    assert unverified.confidence == FindingConfidence.LOW
+    assert unverified.verification_scope == "reference_validation_only"
+    assert unverified.semantic_verification_performed is False
 
 
 def test_2_partially_supported_finding_with_missing_companion():
@@ -79,8 +95,24 @@ def test_2_partially_supported_finding_with_missing_companion():
     )
     assert finding.status == FindingStatus.LIKELY
     assert support_classification(finding.status) == "PARTIALLY_SUPPORTED"
-    assert finding.confidence == FindingConfidence.MEDIUM
-    assert len(finding.unresolved_requirements) == 1
+    assert finding.confidence == FindingConfidence.LOW
+    assert finding.verification_scope == "reference_validation_only"
+    assert finding.semantic_verification_performed is False
+    assert any("get_pod_logs" in r for r in finding.unresolved_requirements)
+    assert any("semantic entailment" in r for r in finding.unresolved_requirements)
+
+    # When semantic verification is explicitly asserted -> MEDIUM confidence
+    verified = verify_finding_against_evidence(
+        finding_id="F2-verified",
+        description="Container api-0 likely hit OOMKilled.",
+        evidence_items=[events, missing_logs],
+        supporting_refs=[event_ref],
+        is_causal_claim=True,
+        semantic_verification_performed=True,
+    )
+    assert verified.status == FindingStatus.LIKELY
+    assert verified.confidence == FindingConfidence.MEDIUM
+    assert len(verified.unresolved_requirements) == 1
 
 
 def test_3_contradicted_finding_by_collected_evidence():
@@ -303,3 +335,21 @@ def test_12_remediation_topology_unchanged_static():
             rca_targets.append(ast.unparse(target))
 
     assert rca_targets == ["END"]
+
+
+def test_13_unclassified_prose_refs_not_promoted_to_supporting():
+    events = _make_direct_events()
+    ref = next(iter(build_evidence_ref_map([events]).keys()))
+    finding = verify_finding_against_evidence(
+        finding_id="F13",
+        description="Provisional conclusion.",
+        evidence_items=[events],
+        supporting_refs=[],
+        cited_refs=[ref, "#99:ghost:Pod/x:collected"],
+        is_causal_claim=True,
+    )
+    assert finding.supporting_evidence == []
+    assert finding.cited_evidence == [ref]
+    assert finding.status == FindingStatus.INCOMPLETE
+    assert finding.confidence == FindingConfidence.LOW
+    assert finding.semantic_verification_performed is False

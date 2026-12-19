@@ -59,6 +59,10 @@ class ChatResponse(BaseModel):
     error: str | None = None
     error_message: str | None = None
     remediation_proposal: dict | None = None
+    timeline: dict | None = None
+    evidence_explorer: dict | None = None
+    explainable_rca: dict | None = None
+    investigation_trace: dict | None = None
 
 
 class LLMConfigUpdateRequest(BaseModel):
@@ -373,6 +377,11 @@ async def chat(
         # Import the graph only when a chat request is processed.
         from app.langgraph.graph import graph
 
+        from datetime import datetime, timezone
+        from uuid import uuid4
+
+        investigation_id = str(uuid4())
+        investigation_started_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         with AGENT_RUN_DURATION.time():
             try:
                 result = await graph.ainvoke(
@@ -434,6 +443,70 @@ async def chat(
         if proposal_notification:
             answer = f"{answer}\n\n{proposal_notification}"
 
+        investigation_completed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        timeline_payload: dict | None = None
+        explainable_rca_payload: dict | None = None
+        evidence_explorer_payload: dict | None = None
+        trace_payload: dict | None = None
+
+        b4_state = dict(result) if isinstance(result, dict) else {}
+        b4_state.setdefault("question", request.message)
+        b4_state.setdefault("cluster_id", target_cluster_id)
+        b4_state.setdefault("answer", answer)
+
+        try:
+            raw_exp = b4_state.get("explainable_rca")
+            if raw_exp is not None and hasattr(raw_exp, "model_dump"):
+                explainable_rca_payload = raw_exp.model_dump(mode="json")
+                explainable_rca_payload["investigation_id"] = investigation_id
+            elif isinstance(raw_exp, dict):
+                explainable_rca_payload = dict(raw_exp)
+                explainable_rca_payload["investigation_id"] = investigation_id
+        except Exception:
+            logger.exception("Failed to serialize explainable_rca payload")
+
+        try:
+            from app.langgraph.timeline import build_investigation_timeline
+
+            timeline_payload = build_investigation_timeline(
+                b4_state,
+                investigation_id=investigation_id,
+                started_at=investigation_started_at,
+                completed_at=investigation_completed_at,
+            ).model_dump(mode="json")
+        except Exception:
+            logger.exception("Failed to build investigation timeline")
+
+        try:
+            from app.langgraph.evidence_explorer import build_evidence_explorer_payload
+
+            evidence_explorer_payload = build_evidence_explorer_payload(
+                b4_state,
+                investigation_id=investigation_id,
+                timeline=timeline_payload,
+                explainable_rca=explainable_rca_payload,
+            )
+        except Exception:
+            logger.exception("Failed to build evidence explorer payload")
+
+        try:
+            from app.langgraph.traceability import build_investigation_trace
+
+            trace_payload = build_investigation_trace(
+                b4_state,
+                investigation_id=investigation_id,
+                timeline=timeline_payload,
+                explainable_rca=explainable_rca_payload,
+            ).model_dump(mode="json")
+        except Exception:
+            logger.exception("Failed to build investigation trace")
+            trace_payload = {
+                "investigation_id": investigation_id,
+                "context": {"cluster_id": target_cluster_id, "route": result.get("route")},
+                "stage_status": {"trace": "unavailable"},
+                "is_provisional": True,
+            }
+
         chat_response = ChatResponse(
             response=answer,
             route=result.get("route"),
@@ -442,18 +515,10 @@ async def chat(
             error=result.get("error"),
             error_message=result.get("error_message"),
             remediation_proposal=result.get("remediation_proposal"),
-        )
-
-        # Save successful investigations separately from chat processing.
-
-        chat_response = ChatResponse(
-            response=answer,
-            route=result.get("route"),
-            analysis=result.get("analysis"),
-            sources=result.get("sources", []),
-            error=result.get("error"),
-            error_message=result.get("error_message"),
-            remediation_proposal=result.get("remediation_proposal"),
+            timeline=timeline_payload,
+            evidence_explorer=evidence_explorer_payload,
+            explainable_rca=explainable_rca_payload,
+            investigation_trace=trace_payload,
         )
 
         # Save successful investigations without failing the chat request

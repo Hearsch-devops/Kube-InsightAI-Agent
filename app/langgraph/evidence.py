@@ -653,8 +653,10 @@ def verify_finding_against_evidence(
     evidence_items: list[EvidenceItem],
     supporting_refs: list[str] | None = None,
     contradicting_refs: list[str] | None = None,
+    cited_refs: list[str] | None = None,
     unresolved_requirements: list[str] | None = None,
     is_causal_claim: bool = False,
+    semantic_verification_performed: bool = False,
     direct_evidence_tools: frozenset[str] = DIRECT_EVIDENCE_TOOLS,
 ) -> VerifiedFinding:
     """Deterministically verify a proposed RCA finding against normalized EvidenceItem refs.
@@ -700,6 +702,26 @@ def verify_finding_against_evidence(
         if ref not in valid_contradicting:
             valid_contradicting.append(ref)
 
+    # Validate unclassified citations from free-form prose separately (never promote to supporting).
+    valid_cited: list[str] = []
+    for raw_ref in cited_refs or []:
+        ref = raw_ref.strip() if isinstance(raw_ref, str) else ""
+        if not ref:
+            continue
+        if ref not in ref_map:
+            msg = f"Rejected invalid or fabricated cited evidence reference: {ref}"
+            if msg not in unresolved:
+                unresolved.append(msg)
+            continue
+        if ref not in valid_cited:
+            valid_cited.append(ref)
+
+    verification_scope = (
+        "semantic_and_reference_verification"
+        if semantic_verification_performed
+        else "reference_validation_only"
+    )
+
     # Track unavailable/empty companion evidence items so missing diagnostics lower confidence.
     has_error_or_skipped = False
     has_empty_only = False
@@ -727,6 +749,9 @@ def verify_finding_against_evidence(
             description=description,
             supporting_evidence=valid_supporting,
             contradicting_evidence=valid_contradicting,
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=semantic_verification_performed,
             status=FindingStatus.CONFLICTING,
             confidence=FindingConfidence.LOW,
             unresolved_requirements=unresolved,
@@ -740,20 +765,28 @@ def verify_finding_against_evidence(
     if not valid_supporting:
         status = (
             FindingStatus.INCOMPLETE
-            if (has_error_or_skipped or unresolved)
+            if (has_error_or_skipped or unresolved or valid_cited)
             else FindingStatus.UNSUPPORTED
         )
         note = (
-            "No valid collected evidence supports this finding; errors and empty results "
-            "are not treated as proof."
-            if (has_error_or_skipped or has_empty_only)
-            else "No valid collected evidence references were available to evaluate this finding."
+            "Valid citations were extracted from prose without explicit supporting classification; "
+            "reference validation alone does not confirm semantic support."
+            if valid_cited and not has_error_or_skipped
+            else (
+                "No valid collected evidence supports this finding; errors and empty results "
+                "are not treated as proof."
+                if (has_error_or_skipped or has_empty_only)
+                else "No valid collected evidence references were available to evaluate this finding."
+            )
         )
         return VerifiedFinding(
             finding_id=finding_id,
             description=description,
             supporting_evidence=[],
             contradicting_evidence=[],
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=semantic_verification_performed,
             status=status,
             confidence=FindingConfidence.LOW,
             unresolved_requirements=unresolved,
@@ -777,6 +810,9 @@ def verify_finding_against_evidence(
             description=description,
             supporting_evidence=valid_supporting,
             contradicting_evidence=[],
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=semantic_verification_performed,
             status=FindingStatus.LIKELY,
             confidence=FindingConfidence.LOW,
             unresolved_requirements=unresolved,
@@ -796,11 +832,37 @@ def verify_finding_against_evidence(
             description=description,
             supporting_evidence=valid_supporting,
             contradicting_evidence=[],
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=semantic_verification_performed,
             status=FindingStatus.LIKELY,
             confidence=FindingConfidence.LOW,
             unresolved_requirements=unresolved,
             is_causal_claim=is_causal_claim,
             evidence_notes=note,
+        )
+
+    # Phase 3E audit cap: reference validation alone never proves semantic entailment.
+    if not semantic_verification_performed:
+        cap_note = (
+            "Reference and collection-status validation only; semantic entailment between "
+            "the claim and evidence payload was not verified deterministically."
+        )
+        if cap_note not in unresolved:
+            unresolved.append(cap_note)
+        return VerifiedFinding(
+            finding_id=finding_id,
+            description=description,
+            supporting_evidence=valid_supporting,
+            contradicting_evidence=[],
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=False,
+            status=FindingStatus.LIKELY,
+            confidence=FindingConfidence.LOW,
+            unresolved_requirements=unresolved,
+            is_causal_claim=is_causal_claim,
+            evidence_notes=cap_note,
         )
 
     if has_direct and not unresolved:
@@ -809,13 +871,16 @@ def verify_finding_against_evidence(
             description=description,
             supporting_evidence=valid_supporting,
             contradicting_evidence=[],
+            cited_evidence=valid_cited,
+            verification_scope=verification_scope,
+            semantic_verification_performed=True,
             status=FindingStatus.CONFIRMED,
             confidence=FindingConfidence.HIGH,
             unresolved_requirements=[],
             is_causal_claim=is_causal_claim,
             evidence_notes=(
-                "Direct diagnostic evidence supports this finding with no unresolved gaps "
-                "or contradicting observations."
+                "Direct diagnostic evidence passed both reference and semantic verification "
+                "with no unresolved gaps or contradicting observations."
             ),
         )
 
@@ -824,6 +889,9 @@ def verify_finding_against_evidence(
         description=description,
         supporting_evidence=valid_supporting,
         contradicting_evidence=[],
+        cited_evidence=valid_cited,
+        verification_scope=verification_scope,
+        semantic_verification_performed=semantic_verification_performed,
         status=FindingStatus.LIKELY,
         confidence=FindingConfidence.MEDIUM if has_direct else FindingConfidence.LOW,
         unresolved_requirements=unresolved,
@@ -859,8 +927,12 @@ def verify_findings_against_evidence(
                 contradicting_refs=(
                     spec.get("contradicting_refs") or spec.get("contradicting_evidence")
                 ),
+                cited_refs=spec.get("cited_refs") or spec.get("cited_evidence"),
                 unresolved_requirements=spec.get("unresolved_requirements"),
                 is_causal_claim=bool(spec.get("is_causal_claim", False)),
+                semantic_verification_performed=bool(
+                    spec.get("semantic_verification_performed", False)
+                ),
                 direct_evidence_tools=direct_evidence_tools,
             )
         )

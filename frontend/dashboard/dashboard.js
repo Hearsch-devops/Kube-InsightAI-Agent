@@ -266,6 +266,14 @@ document.addEventListener("DOMContentLoaded", async () => {
                 querySourcesSection.classList.remove("hidden");
             }
 
+            const invRoot = document.getElementById("investigationExperienceRoot");
+            if (invRoot && window.KubeInvestigationView) {
+                window.KubeInvestigationView.renderInvestigationExperience(invRoot, data, {
+                    clusterId: getActiveClusterId(),
+                    renderAnswer: false
+                });
+            }
+
             if (data.error || data.error_message) {
                 queryError.textContent =
                     data.error_message || data.error;
@@ -2873,7 +2881,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                                         "Content-Type": "application/json"
                                 },
                                 body: JSON.stringify({
-                                        message: userMessage
+                                        message: userMessage,
+                                        cluster_id: getActiveClusterId()
                                 })
                         });
 
@@ -2900,11 +2909,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                                 throw new Error("Backend returned an empty response.");
                         }
 
-                        return data.response;
+                        return data;
 
                 } catch (error) {
                         console.error("Kube-InsightAI API Error:", error);
-                        return `Error: ${error.message}`;
+                        return { response: `Error: ${error.message}`, error: error.message };
                 }
         }
 
@@ -2926,10 +2935,34 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 showTypingIndicator();
 
-                const botReply = await fetchBotReply(message);
+                const botPayload = await fetchBotReply(message);
 
                 removeTypingIndicator();
-                appendAssistantMessage("bot", botReply);
+                const botText = (botPayload && typeof botPayload === "object")
+                        ? (botPayload.response || "No response received.")
+                        : String(botPayload || "");
+                appendAssistantMessage("bot", botText);
+                if (
+                        botPayload &&
+                        typeof botPayload === "object" &&
+                        window.KubeInvestigationView &&
+                        (botPayload.timeline || botPayload.evidence_explorer || botPayload.explainable_rca || botPayload.investigation_trace)
+                ) {
+                        const det = document.createElement("details");
+                        det.className = "inv-details";
+                        const sum = document.createElement("summary");
+                        sum.textContent = "View investigation timeline, evidence & RCA";
+                        const mount = document.createElement("div");
+                        det.appendChild(sum);
+                        det.appendChild(mount);
+                        window.KubeInvestigationView.renderInvestigationExperience(mount, botPayload, {
+                                clusterId: getActiveClusterId(),
+                                renderAnswer: false
+                        });
+                        if (assistantMessages) {
+                                assistantMessages.appendChild(det);
+                        }
+                }
 
                 assistantInput.disabled = false;
                 assistantSendButton.disabled = false;

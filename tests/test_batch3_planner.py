@@ -10,6 +10,7 @@ import pytest
 from app.langgraph.planner import (
     DEFAULT_MAX_PLAN_STEPS,
     OPERATION_SPECS,
+    POD_SCOPED_OPERATIONS,
     MissingClusterContextError,
     PlanValidationError,
     build_investigation_plan,
@@ -112,17 +113,26 @@ def test_valid_metrics_plan_cluster_and_pod_scopes():
 
 
 def test_valid_logs_plan_with_and_without_time_window():
-    recent_intent = StructuredIntent(
+    # Unknown namespace on pod-scoped LOGS must return None (never silently target "default").
+    missing_ns_intent = StructuredIntent(
         category=IntentCategory.LOGS,
         target_kind="Pod",
         target_name="web-1",
     )
-    recent_plan = build_investigation_plan(recent_intent, cluster_id=CLUSTER_ID)
+    assert build_investigation_plan(missing_ns_intent, cluster_id=CLUSTER_ID) is None
+
+    # Explicit "default" namespace IS valid when established by intent.
+    explicit_default_intent = StructuredIntent(
+        category=IntentCategory.LOGS,
+        target_kind="Pod",
+        target_name="web-1",
+        namespace="default",
+    )
+    recent_plan = build_investigation_plan(explicit_default_intent, cluster_id=CLUSTER_ID)
     assert recent_plan is not None
     assert recent_plan.steps[0].operation == "get_pod_logs"
-    # Unknown namespace must NOT be silently defaulted to "default".
-    assert "namespace" not in recent_plan.steps[0].arguments
-    assert recent_plan.namespace is None
+    assert recent_plan.steps[0].arguments["namespace"] == "default"
+    assert recent_plan.namespace == "default"
 
     window_intent = StructuredIntent(
         category=IntentCategory.LOGS,
@@ -208,14 +218,14 @@ def test_unsupported_arguments_and_cluster_id_arg_rejected():
 def test_incorrect_argument_types_rejected():
     bad_tail_bool = InvestigationStep(
         operation="get_pod_logs",
-        arguments={"pod_name": "api-0", "tail_lines": True},
+        arguments={"pod_name": "api-0", "namespace": "prod", "tail_lines": True},
     )
     with pytest.raises(PlanValidationError, match="not bool"):
         validate_operation_step(bad_tail_bool)
 
     bad_tail_str = InvestigationStep(
         operation="get_pod_logs",
-        arguments={"pod_name": "api-0", "tail_lines": "100"},
+        arguments={"pod_name": "api-0", "namespace": "prod", "tail_lines": "100"},
     )
     with pytest.raises(PlanValidationError, match="int"):
         validate_operation_step(bad_tail_str)
@@ -302,3 +312,168 @@ def test_missing_cluster_context_and_no_local_fallback():
     assert optional_plan is not None
     assert optional_plan.cluster_id is None
     assert optional_plan.cluster_id != "local"
+
+
+# ---------------------------------------------------------------------------
+# 4. Phase 3C.2 mandatory namespace safety for all 5 pod-scoped operations
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "pod_op",
+    sorted(
+        [
+            "get_pod_owner",
+            "get_pod_logs",
+            "get_pod_logs_by_time",
+            "get_pod_events",
+            "get_pod_scheduling_details",
+        ]
+    ),
+)
+def test_pod_scoped_operations_reject_missing_namespace_and_accept_explicit(pod_op: str):
+    assert pod_op in POD_SCOPED_OPERATIONS
+
+    # Missing namespace key rejected
+    with pytest.raises(PlanValidationError, match="explicit 'namespace'"):
+        validate_operation_step(
+            InvestigationStep(operation=pod_op, arguments={"pod_name": "api-0"})
+        )
+
+    # Explicit None namespace rejected
+    with pytest.raises(PlanValidationError, match="explicit 'namespace'"):
+        validate_operation_step(
+            InvestigationStep(operation=pod_op, arguments={"pod_name": "api-0", "namespace": None})
+        )
+
+    # Manually constructed plan cannot bypass namespace validation
+    manual_plan = InvestigationPlan(
+        objective="Manual bypass attempt",
+        cluster_id=CLUSTER_ID,
+        steps=[InvestigationStep(operation=pod_op, arguments={"pod_name": "api-0"})],
+    )
+    with pytest.raises(PlanValidationError, match="explicit 'namespace'"):
+        validate_investigation_plan(manual_plan)
+
+    # Explicit "prod" and explicit "default" are both accepted
+    validate_operation_step(
+        InvestigationStep(operation=pod_op, arguments={"pod_name": "api-0", "namespace": "prod"})
+    )
+    validate_operation_step(
+        InvestigationStep(operation=pod_op, arguments={"pod_name": "api-0", "namespace": "default"})
+    )
+
+
+def test_cluster_wide_namespace_optional_ops_remain_valid_without_namespace():
+    for op in ("list_pods", "list_events", "list_deployments", "list_services", "list_ingresses", "get_pod_metrics"):
+        validate_operation_step(InvestigationStep(operation=op, arguments={}))
+        validate_operation_step(InvestigationStep(operation=op, arguments={"namespace": None}))
+
+
+def test_troubleshoot_without_namespace_uses_cluster_wide_ops_only():
+    intent = StructuredIntent(
+        category=IntentCategory.TROUBLESHOOT,
+        target_kind="Pod",
+        target_name="api-0",
+        namespace=None,
+    )
+    plan = build_investigation_plan(intent, cluster_id=CLUSTER_ID)
+    assert plan is not None
+    ops = [step.operation for step in plan.steps]
+    assert ops == ["list_pods", "list_events"]
+    assert all(op not in POD_SCOPED_OPERATIONS for op in ops)
+
+
+# ---------------------------------------------------------------------------
+# 5. AST-based MCP contract consistency against app/mcp/server.py
+# ---------------------------------------------------------------------------
+
+
+def _extract_mcp_tool_contracts():
+    import ast
+    from pathlib import Path
+
+    server_path = Path("app/mcp/server.py")
+    tree = ast.parse(server_path.read_text(encoding="utf-8"))
+    contracts = {}
+
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        is_tool = any(
+            isinstance(dec, ast.Call)
+            and isinstance(dec.func, ast.Attribute)
+            and dec.func.attr == "tool"
+            for dec in node.decorator_list
+        )
+        if not is_tool:
+            continue
+
+        args = node.args.args
+        defaults = node.args.defaults
+        num_required = len(args) - len(defaults)
+        required = set()
+        optional = set()
+        arg_types = {}
+        nullable = set()
+        has_default_ns_literal = False
+
+        for idx, arg in enumerate(args):
+            name = arg.arg
+            if idx < num_required:
+                required.add(name)
+            else:
+                optional.add(name)
+                default_node = defaults[idx - num_required]
+                if name == "namespace" and isinstance(default_node, ast.Constant) and default_node.value == "default":
+                    has_default_ns_literal = True
+
+            ann = ast.unparse(arg.annotation) if arg.annotation else ""
+            if "None" in ann:
+                nullable.add(name)
+            if "int" in ann:
+                arg_types[name] = int
+            elif "str" in ann:
+                arg_types[name] = str
+
+        contracts[node.name] = {
+            "required": frozenset(required),
+            "optional": frozenset(optional),
+            "arg_types": arg_types,
+            "nullable": frozenset(nullable),
+            "requires_explicit_namespace": has_default_ns_literal,
+        }
+
+    return contracts
+
+
+def _assert_specs_match_contracts(specs, contracts):
+    assert frozenset(specs.keys()) == frozenset(contracts.keys())
+    for op, spec in specs.items():
+        actual = contracts[op]
+        assert spec.required == actual["required"], f"{op} required mismatch: {spec.required} != {actual['required']}"
+        assert spec.optional == actual["optional"], f"{op} optional mismatch: {spec.optional} != {actual['optional']}"
+        assert spec.arg_types == actual["arg_types"], f"{op} arg_types mismatch: {spec.arg_types} != {actual['arg_types']}"
+        assert spec.nullable == actual["nullable"], f"{op} nullable mismatch: {spec.nullable} != {actual['nullable']}"
+        assert spec.requires_explicit_namespace == actual["requires_explicit_namespace"], (
+            f"{op} requires_explicit_namespace mismatch"
+        )
+
+
+def test_operation_specs_match_mcp_server_ast_contracts():
+    contracts = _extract_mcp_tool_contracts()
+    assert len(contracts) == 15
+    _assert_specs_match_contracts(OPERATION_SPECS, contracts)
+
+
+def test_deliberately_mismatched_spec_fails_contract_consistency():
+    from dataclasses import replace
+
+    contracts = _extract_mcp_tool_contracts()
+    broken = dict(OPERATION_SPECS)
+    broken["get_pod_logs"] = replace(
+        broken["get_pod_logs"],
+        optional=broken["get_pod_logs"].optional | frozenset({"bogus_arg"}),
+    )
+    with pytest.raises(AssertionError, match="optional mismatch"):
+        _assert_specs_match_contracts(broken, contracts)

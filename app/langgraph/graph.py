@@ -71,6 +71,10 @@ from app.langgraph.evidence import (
     support_classification,
     verify_finding_against_evidence,
 )
+from app.langgraph.explainable_rca import (
+    build_explainable_rca,
+    extract_explainable_rca_trailer,
+)
 from app.langgraph.schemas import IntentCategory, InvestigationPlan, StructuredIntent
 from app.langgraph.state import AgentState
 from app.llm.llm import get_chat_model
@@ -3588,7 +3592,11 @@ Rules:
 
 21. Separate observed facts from interpretations/hypotheses, disclose contradictory evidence and missing diagnostics, and ensure your stated confidence reflects the deterministic evidence quality.
 
-22. Use clear Markdown formatting and practical Kubernetes terminology.
+22. After your Markdown answer, append a single fenced JSON block labelled ```explainable_rca_json containing:
+{"observations": [{"observation_id": "O1", "description": "...", "evidence_refs": ["#1:..."]}], "hypotheses": [{"hypothesis_id": "H1", "description": "...", "supporting_refs": [], "contradicting_refs": [], "unclassified_refs": [], "alternative_explanations": [], "unresolved_requirements": []}], "alternative_explanations": [], "conclusion": "..."}
+Only use exact `evidence_ref` values from <untrusted_kubernetes_evidence>. Never invent references.
+
+23. Use clear Markdown formatting and practical Kubernetes terminology.
 
 Use this response structure:
 
@@ -3634,47 +3642,73 @@ If the evidence does not support a root cause, say so explicitly rather than gue
         )
 
         response = await llm.ainvoke(prompt)
-        answer = str(response.content)
+        raw_answer = str(response.content)
+        answer, parsed_trailer, parse_error = extract_explainable_rca_trailer(raw_answer)
 
-        # Deterministic Phase 3E verification using the single existing LLM call (zero extra calls).
+        explainable_rca = build_explainable_rca(
+            answer_text=answer,
+            evidence_items=evidence_items,
+            cluster_id=state.get("cluster_id"),
+            namespace=state.get("requested_namespace"),
+            parsed_trailer=parsed_trailer,
+            parse_error=parse_error,
+        )
+
+        # Phase 3E fixed verification: unclassified prose citations never enter supporting_refs,
+        # and semantic_verification_performed stays False so findings remain provisional.
         ref_map = build_evidence_ref_map(evidence_items)
         cited_refs = extract_claimed_evidence_refs(answer)
-        valid_cited_supporting = [
-            ref
-            for ref in cited_refs
-            if ref in ref_map and ref_map[ref].status.value == "collected"
-        ]
-        # Fall back to deterministic supporting refs from the normalized evidence assessment
-        # only when the LLM omitted explicit #idx citations (e.g., legacy or prose answers).
-        supporting_for_verification = (
-            cited_refs if cited_refs else list(finding_assessment.supporting_evidence)
-        )
-        verified_finding = verify_finding_against_evidence(
-            finding_id="F1",
-            description=f"RCA conclusion for: {question[:160]}",
-            evidence_items=evidence_items,
-            supporting_refs=supporting_for_verification,
-            contradicting_refs=list(finding_assessment.conflicting_evidence),
-            is_causal_claim=True,
-        )
-        invalid_refs = [ref for ref in cited_refs if ref not in ref_map]
+        verified_findings = []
+        if explainable_rca.hypotheses:
+            for hyp in explainable_rca.hypotheses:
+                verified_findings.append(
+                    verify_finding_against_evidence(
+                        finding_id=hyp.hypothesis_id,
+                        description=hyp.description,
+                        evidence_items=evidence_items,
+                        supporting_refs=hyp.supporting_refs,
+                        contradicting_refs=hyp.contradicting_refs,
+                        cited_refs=hyp.unclassified_refs,
+                        unresolved_requirements=hyp.unresolved_requirements,
+                        is_causal_claim=True,
+                        semantic_verification_performed=False,
+                    )
+                )
+        else:
+            provisional_desc = (
+                explainable_rca.conclusion
+                or "Provisional RCA assessment (structured hypotheses unavailable; reference validation only)."
+            )
+            verified_findings.append(
+                verify_finding_against_evidence(
+                    finding_id="F1",
+                    description=provisional_desc,
+                    evidence_items=evidence_items,
+                    supporting_refs=[],
+                    contradicting_refs=list(finding_assessment.conflicting_evidence),
+                    cited_refs=cited_refs,
+                    is_causal_claim=True,
+                    semantic_verification_performed=False,
+                )
+            )
+
+        invalid_refs = list(explainable_rca.invalid_cited_refs)
         if invalid_refs:
             answer = (
                 answer.rstrip()
                 + "\n\n### Verification Note\n"
                 + "The following cited evidence reference(s) did not match collected records "
-                + "and were excluded from deterministic verification: "
+                + "and were excluded: "
                 + ", ".join(invalid_refs)
-                + f". Deterministic support status: {support_classification(verified_finding.status)} "
-                + f"(confidence: {verified_finding.confidence.value})."
+                + ". Provisional scope: reference validation only (semantic entailment not verified)."
             )
 
         logger.info(
-            "RCA reasoning completed (status=%s, confidence=%s, valid_cited=%d, invalid_cited=%d)",
-            verified_finding.status.value,
-            verified_finding.confidence.value,
-            len(valid_cited_supporting),
+            "RCA reasoning completed (hypotheses=%d, observations=%d, invalid_cited=%d, parse_error=%s)",
+            len(explainable_rca.hypotheses),
+            len(explainable_rca.observations),
             len(invalid_refs),
+            parse_error or "none",
         )
 
         return {
@@ -3682,7 +3716,8 @@ If the evidence does not support a root cause, say so explicitly rather than gue
             "answer": answer,
             "evidence_items": evidence_items,
             "finding_assessment": finding_assessment,
-            "verified_findings": [verified_finding],
+            "verified_findings": verified_findings,
+            "explainable_rca": explainable_rca,
         }
 
     except Exception as exc:

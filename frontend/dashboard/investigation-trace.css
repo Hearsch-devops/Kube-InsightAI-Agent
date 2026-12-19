@@ -1,0 +1,13 @@
+/* Batch 4 Phase 4D — Investigation Trace Rail (Pearl White / Light Spatial Liquid Glass) */
+.trace-rail { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,0.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(15,23,42,0.08); display: flex; align-items: center; gap: 6px; overflow-x: auto; }
+.trace-step-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; min-height: 36px; border-radius: 999px; border: 1px solid rgba(148,163,184,0.35); background: rgba(248,250,252,0.95); color: #0f172a; font-size: 0.75rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.trace-step-btn:hover { background: #e2e8f0; }
+.trace-step-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.trace-dot { width: 8px; height: 8px; border-radius: 999px; background: #94a3b8; }
+.trace-dot.status-completed { background: #16a34a; }
+.trace-dot.status-partial { background: #d97706; }
+.trace-dot.status-failed { background: #dc2626; }
+.trace-dot.status-empty, .trace-dot.status-skipped, .trace-dot.status-unavailable { background: #64748b; }
+.trace-arrow { color: #94a3b8; font-size: 0.78rem; user-select: none; }
+.inv-header-bar { margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,0.78); border: 1px solid rgba(15,23,42,0.08); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.8rem; color: #334155; }
+@media (max-width: 767px) { .trace-rail { position: static; } }

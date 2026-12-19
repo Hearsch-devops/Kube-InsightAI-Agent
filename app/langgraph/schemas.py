@@ -271,21 +271,150 @@ class VerifiedFinding(_StrictModel):
         default=False,
         description="Whether this finding asserts a causal root cause rather than a symptom/observation.",
     )
+    cited_evidence: list[str] = Field(
+        default_factory=list,
+        description="Valid evidence references extracted from prose without explicit supporting/contradicting labels.",
+    )
+    verification_scope: str = Field(
+        default="reference_validation_only",
+        description="Scope of deterministic verification performed (never claims semantic entailment unless verified).",
+    )
+    semantic_verification_performed: bool = Field(
+        default=False,
+        description="True only when an approved independent semantic verifier evaluated claim vs. evidence payload.",
+    )
     evidence_notes: str | None = Field(
         default=None,
         description="Brief deterministic explanation of why the status and confidence were assigned.",
     )
 
 
+class TimelineStatus(str, Enum):
+    """Execution status values for Investigation Timeline stages and events."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    PARTIAL = "partial"
+    EMPTY = "empty"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    UNAVAILABLE = "unavailable"
+
+
+class TimelineEvent(_StrictModel):
+    """Single chronological event in a Kube-InsightAI investigation timeline."""
+
+    event_id: str = Field(..., min_length=1)
+    sequence: int = Field(..., ge=1)
+    stage: str = Field(..., min_length=1)
+    event_type: str = Field(..., min_length=1)
+    label: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    status: TimelineStatus
+    operation: str | None = None
+    evidence_refs: list[str] = Field(default_factory=list)
+    observed_at: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+    duration_ms: float | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class InvestigationTimeline(_StrictModel):
+    """Structured read-only view of an investigation's actual execution progression."""
+
+    investigation_id: str | None = None
+    cluster_id: str | None = None
+    namespace: str | None = None
+    status: TimelineStatus
+    planned_operations: list[str] = Field(default_factory=list)
+    executed_operations: list[str] = Field(default_factory=list)
+    events: list[TimelineEvent] = Field(default_factory=list)
+    started_at: str | None = None
+    completed_at: str | None = None
+    limitations: list[str] = Field(default_factory=list)
+
+
+class RcaObservation(_StrictModel):
+    """Evidence-grounded factual observation (distinct from causal hypotheses)."""
+
+    observation_id: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    evidence_refs: list[str] = Field(default_factory=list)
+    resource_id: str | None = None
+    namespace: str | None = None
+    source: str | None = None
+    status: EvidenceStatus = EvidenceStatus.COLLECTED
+    notes: str | None = None
+
+
+class RcaHypothesis(_StrictModel):
+    """Structured root-cause hypothesis with separated citation buckets and dual confidence."""
+
+    hypothesis_id: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    supporting_refs: list[str] = Field(default_factory=list)
+    contradicting_refs: list[str] = Field(default_factory=list)
+    unclassified_refs: list[str] = Field(default_factory=list)
+    alternative_explanations: list[str] = Field(default_factory=list)
+    unresolved_requirements: list[str] = Field(default_factory=list)
+    status: FindingStatus = FindingStatus.LIKELY
+    collection_confidence: FindingConfidence = FindingConfidence.LOW
+    causal_confidence: FindingConfidence = FindingConfidence.LOW
+    confidence_justification: str = ""
+    verification_scope: str = "reference_validation_only"
+    is_provisional: bool = True
+
+
+class ExplainableRcaPayload(_StrictModel):
+    """Additive structured RCA view separating observations, hypotheses, and limitations."""
+
+    investigation_id: str | None = None
+    cluster_id: str | None = None
+    namespace: str | None = None
+    observations: list[RcaObservation] = Field(default_factory=list)
+    hypotheses: list[RcaHypothesis] = Field(default_factory=list)
+    alternative_explanations: list[str] = Field(default_factory=list)
+    unresolved_requirements: list[str] = Field(default_factory=list)
+    unreferenced_evidence_refs: list[str] = Field(default_factory=list)
+    invalid_cited_refs: list[str] = Field(default_factory=list)
+    conclusion: str | None = None
+    confidence_explanation: str | None = None
+    limitations: list[str] = Field(default_factory=list)
+    is_provisional: bool = True
+
+
+class InvestigationTrace(_StrictModel):
+    """Thin deterministic link index connecting all stages without duplicating evidence text."""
+
+    investigation_id: str | None = None
+    context: dict[str, Any] = Field(default_factory=dict)
+    stage_status: dict[str, str] = Field(default_factory=dict)
+    links: dict[str, Any] = Field(default_factory=dict)
+    verification_ledger: list[dict[str, Any]] = Field(default_factory=list)
+    unreferenced_evidence_refs: list[str] = Field(default_factory=list)
+    valid_cited_refs: list[str] = Field(default_factory=list)
+    invalid_cited_refs: list[str] = Field(default_factory=list)
+    is_provisional: bool = True
+
+
 __all__ = [
     "EvidenceItem",
     "EvidenceStatus",
+    "ExplainableRcaPayload",
     "FindingAssessment",
     "FindingConfidence",
     "FindingStatus",
     "IntentCategory",
     "InvestigationPlan",
     "InvestigationStep",
+    "InvestigationTimeline",
+    "InvestigationTrace",
+    "RcaHypothesis",
+    "RcaObservation",
     "StructuredIntent",
+    "TimelineEvent",
+    "TimelineStatus",
     "VerifiedFinding",
 ]

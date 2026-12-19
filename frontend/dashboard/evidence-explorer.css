@@ -1,0 +1,11 @@
+/* Batch 4 Phase 4B — Evidence Explorer (Pearl White / Light Spatial Liquid Glass) */
+.ev-explorer-card { margin-top: 14px; padding: 18px 20px; border-radius: 16px; background: rgba(255,255,255,0.78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 8px 24px rgba(15,23,42,0.05); color: #0f172a; }
+.ev-summary-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ev-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+.ev-search-input { flex: 1 1 200px; min-height: 36px; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(148,163,184,0.5); background: rgba(255,255,255,0.95); color: #0f172a; font-size: 0.82rem; }
+.ev-filter-select { min-height: 36px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(148,163,184,0.5); background: rgba(255,255,255,0.95); color: #0f172a; font-size: 0.8rem; }
+.ev-list { display: flex; flex-direction: column; gap: 10px; }
+.ev-item { padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,0.9); border: 1px solid rgba(15,23,42,0.07); }
+.ev-item-meta { margin-top: 4px; font-size: 0.74rem; color: #64748b; display: flex; gap: 10px; flex-wrap: wrap; }
+.ev-diagnostics { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; font-size: 0.78rem; color: #78350f; }
+.ev-trunc-badge { background: #fffbeb; color: #92400e; border-color: #fde68a; }

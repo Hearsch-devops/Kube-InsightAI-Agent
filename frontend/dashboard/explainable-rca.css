@@ -1,0 +1,8 @@
+/* Batch 4 Phase 4C — Explainable RCA (Pearl White / Light Spatial Liquid Glass) */
+.rca-card { margin-top: 14px; padding: 18px 20px; border-radius: 16px; background: rgba(255,255,255,0.78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(15,23,42,0.08); box-shadow: 0 8px 24px rgba(15,23,42,0.05); color: #0f172a; }
+.rca-subheading { margin: 12px 0 8px 0; font-size: 0.84rem; font-weight: 600; color: #1e293b; text-transform: uppercase; letter-spacing: 0.03em; }
+.rca-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.rca-box { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.92); border: 1px solid rgba(15,23,42,0.07); font-size: 0.82rem; color: #334155; }
+.rca-box-title { font-weight: 600; color: #0f172a; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.rca-list { margin: 6px 0 0 0; padding-left: 18px; font-size: 0.8rem; color: #334155; }
+.rca-conf-row { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
