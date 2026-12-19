@@ -9,6 +9,7 @@ from app.langgraph.schemas import (
     FindingAssessment,
     InvestigationPlan,
     StructuredIntent,
+    VerifiedFinding,
 )
 
 
@@ -27,6 +28,7 @@ class AgentState(TypedDict, total=False):
     investigation_plan: InvestigationPlan
     evidence_items: list[EvidenceItem]
     finding_assessment: FindingAssessment
+    verified_findings: list[VerifiedFinding]
     route: Literal["kubernetes", "mcp", "general", "remediation"]
 
     remediation_proposal: dict
@@ -37,7 +39,7 @@ class AgentState(TypedDict, total=False):
     investigation_intent: bool
     ownership_intent: bool
     
-    context: str
+    context: dict | str
     sources: list[str]
 
     answer: str

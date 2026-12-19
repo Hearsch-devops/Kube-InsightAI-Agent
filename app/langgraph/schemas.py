@@ -48,6 +48,14 @@ class FindingStatus(str, Enum):
     UNSUPPORTED = "unsupported"
 
 
+class FindingConfidence(str, Enum):
+    """Categorical confidence level derived deterministically from evidence quality."""
+
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
 class _StrictModel(BaseModel):
     """Shared strict base configuration preventing unexpected fields."""
 
@@ -219,13 +227,65 @@ class FindingAssessment(_StrictModel):
     )
 
 
+class VerifiedFinding(_StrictModel):
+    """Traceable RCA finding verified deterministically against normalized EvidenceItem refs.
+
+    Reuses ``FindingStatus`` as the single authoritative epistemic status enum:
+    - ``CONFIRMED``   -> SUPPORTED
+    - ``LIKELY``      -> PARTIALLY_SUPPORTED
+    - ``CONFLICTING`` -> CONTRADICTED
+    - ``INCOMPLETE`` / ``UNSUPPORTED`` -> INSUFFICIENT
+    """
+
+    finding_id: str = Field(
+        ...,
+        min_length=1,
+        description="Stable identifier for this finding within an investigation.",
+    )
+    description: str = Field(
+        ...,
+        min_length=1,
+        description="Statement of the proposed root-cause finding or observation.",
+    )
+    supporting_evidence: list[str] = Field(
+        default_factory=list,
+        description="Validated references resolving to collected EvidenceItem records.",
+    )
+    contradicting_evidence: list[str] = Field(
+        default_factory=list,
+        description="Validated references resolving to contradicting EvidenceItem records.",
+    )
+    status: FindingStatus = Field(
+        ...,
+        description="Authoritative deterministic epistemic status for this finding.",
+    )
+    confidence: FindingConfidence = Field(
+        ...,
+        description="Categorical confidence derived strictly from evidence quality.",
+    )
+    unresolved_requirements: list[str] = Field(
+        default_factory=list,
+        description="Missing, empty, failed, skipped, invalid, or causal gaps blocking certainty.",
+    )
+    is_causal_claim: bool = Field(
+        default=False,
+        description="Whether this finding asserts a causal root cause rather than a symptom/observation.",
+    )
+    evidence_notes: str | None = Field(
+        default=None,
+        description="Brief deterministic explanation of why the status and confidence were assigned.",
+    )
+
+
 __all__ = [
     "EvidenceItem",
     "EvidenceStatus",
     "FindingAssessment",
+    "FindingConfidence",
     "FindingStatus",
     "IntentCategory",
     "InvestigationPlan",
     "InvestigationStep",
     "StructuredIntent",
+    "VerifiedFinding",
 ]
