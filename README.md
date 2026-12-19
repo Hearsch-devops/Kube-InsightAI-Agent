@@ -21,996 +21,1841 @@ investigation and remediation proposals.
 
 ------------------------------------------------------------------------
 
+# Kube-InsightAI-Agentv2.0
+
+**An AI-powered Kubernetes troubleshooting, investigation, and intelligence platform built with LangGraph, LangChain, MCP, FastAPI, and evidence-based root-cause analysis.**
+
+Kube-InsightAI helps DevOps engineers, platform engineers, and Kubernetes administrators investigate infrastructure issues using natural language, live Kubernetes information, AI-powered analysis, and knowledge retrieval.
+
+The platform combines a centralized web dashboard, a FastAPI application backend, LangGraph investigation workflows, Kubernetes MCP integration, PostgreSQL persistence, and a separate remediation executor.
+
+Its architecture is designed to support multiple Kubernetes environments through a centralized cluster registry.
+
+---
+
 ## Table of Contents
 
--   [Overview](#overview)
--   [Key Features](#key-features)
--   [Architecture](#architecture)
--   [Request Workflow](#request-workflow)
--   [Technology Stack](#technology-stack)
--   [Repository Structure](#repository-structure)
--   [Master LLM Configuration](#master-llm-configuration)
--   [RAG and Knowledge Retrieval](#rag-and-knowledge-retrieval)
--   [MCP and Live Kubernetes
-    Investigation](#mcp-and-live-kubernetes-investigation)
--   [Observability, Grafana and
-    Monitoring](#observability-grafana-and-monitoring)
--   [Remediation Safety](#remediation-safety)
--   [Running Locally](#running-locally)
--   [Kubernetes Deployment](#kubernetes-deployment)
--   [Testing](#testing)
--   [Security Notes](#security-notes)
--   [Troubleshooting](#troubleshooting)
+1. [Project Overview](#1-project-overview)
+2. [Key Features](#2-key-features)
+3. [Platform Architecture](#3-platform-architecture)
+4. [Architecture Diagram Color Legend](#4-architecture-diagram-color-legend)
+5. [Technology Stack](#5-technology-stack)
+6. [Application Components](#6-application-components)
+7. [AI Investigation Workflow](#7-ai-investigation-workflow)
+8. [MCP Integration](#8-mcp-integration)
+9. [Retrieval-Augmented Generation](#9-retrieval-augmented-generation)
+10. [Multi-Cluster Architecture](#10-multi-cluster-architecture)
+11. [Remote Cluster Enrollment](#11-remote-cluster-enrollment)
+12. [Remediation and Approval Workflow](#12-remediation-and-approval-workflow)
+13. [Frontend Dashboard](#13-frontend-dashboard)
+14. [Database Architecture](#14-database-architecture)
+15. [Repository Structure](#15-repository-structure)
+16. [Prerequisites](#16-prerequisites)
+17. [Configuration](#17-configuration)
+18. [Local Development](#18-local-development)
+19. [Kubernetes Deployment](#19-kubernetes-deployment)
+20. [Database Migrations](#20-database-migrations)
+21. [Multi-Cluster Management](#21-multi-cluster-management)
+22. [Monitoring and Observability](#22-monitoring-and-observability)
+23. [Testing](#23-testing)
+24. [Security](#24-security)
+25. [Troubleshooting](#25-troubleshooting)
+26. [Current Implementation Status](#26-current-implementation-status)
+27. [Roadmap](#27-roadmap)
+28. [Contributing](#28-contributing)
+29. [Project Vision](#29-project-vision)
 
-------------------------------------------------------------------------
+---
 
-## Overview
+## 1. Project Overview
 
-Kubernetes troubleshooting often requires moving between cluster state,
-pod logs, Kubernetes events, operational documentation, and possible
-corrective actions. Kube-InsightAI brings these activities into a
-conversational workflow.
+Kubernetes environments generate large amounts of operational information across pods, deployments, nodes, events, metrics, and application logs.
 
-The main LangGraph workflow is defined in `app/langgraph/graph.py`. It
-analyzes a user's question, routes it based on intent, and invokes the
-appropriate response path.
+When an application fails or a Kubernetes workload becomes unhealthy, engineers often need to investigate several resources and correlate information before identifying the underlying cause.
 
-### Main workflows
+Kube-InsightAI simplifies this process by combining live Kubernetes investigation with AI-assisted reasoning.
 
-  -----------------------------------------------------------------------
-  Workflow                            What it does
-  ----------------------------------- -----------------------------------
-  Kubernetes documentation            Retrieves relevant Kubernetes SOP
-                                      content through the configured
-                                      LangChain retriever and generates
-                                      an answer using that context.
+### What Kube-InsightAI does
 
-  Live cluster query                  Calls Kubernetes tools through an
-                                      MCP client and the deployed
-                                      Kubernetes MCP server.
+- Connects to Kubernetes environments.
+- Collects live cluster information through MCP tools.
+- Investigates pods, deployments, nodes, events, and logs.
+- Uses AI workflows to analyze collected evidence.
+- Retrieves relevant Kubernetes knowledge through RAG.
+- Presents operational information through a web dashboard.
+- Maintains a centralized cluster registry.
+- Provides controlled remediation proposals and approval workflows.
+- Maintains investigation history and audit records.
 
-  Root-cause analysis (RCA)           Uses live investigation evidence to
-                                      generate an evidence-based
-                                      explanation, confidence level,
-                                      recommendations, and verification
-                                      steps.
+### Core design principles
 
-  General DevOps response             Generates a response for questions
-                                      routed to the general workflow.
+| Principle | Description |
+|---|---|
+| Evidence first | AI conclusions should be grounded in collected Kubernetes information. |
+| Human approval | Destructive remediation requires authorized approval. |
+| Modular architecture | Frontend, backend, MCP, and executor responsibilities are separated. |
+| Multi-cluster ready | Cluster identity and connection metadata are centrally managed. |
+| Secure by design | Credentials, access controls, and audit records are treated as platform requirements. |
+| Operational visibility | Cluster health and investigation results are available through one interface. |
 
-  Remediation proposal                Describes a proposed action and
-                                      target resource without executing
-                                      the operation.
-  -----------------------------------------------------------------------
+---
 
-## Key Features
+## 2. Key Features
 
--   **Intent-based routing with LangGraph** for documentation,
-    live-cluster, general, investigation, and remediation requests.
--   **LangChain-based retrieval** of Kubernetes SOP content for
-    documentation-focused answers.
--   **MCP integration** for retrieving live Kubernetes information
-    through a dedicated server.
--   **Dynamic Master LLM Configuration** supporting multiple providers
-    through LangChain's `ChatOpenAI` interface and OpenAI-compatible
-    APIs.
--   **Admin LLM Configuration UI** for selecting providers, models, API
-    credentials, base URLs, authentication headers, and temperature.
--   **Encrypted credential storage** using Fernet encryption before
-    persisting LLM configuration in the application database.
--   **LLM connection testing** to validate provider configuration.
--   **Prometheus-based observability** for LLM requests, agent runs,
-    LangGraph nodes, RAG retrievals, and MCP tool executions.
--   **Grafana Cloud dashboards** for visualizing application and
-    retrieval/tool-level metrics.
--   **Evidence-based RCA** that distinguishes confirmed evidence, likely
-    causes, possible contributing factors, and uncertainty.
--   **Remediation proposals** that clearly state that no Kubernetes
-    operation was executed.
--   **FastAPI backend** with separate main, authentication,
-    administration, and remediation routers.
--   **Kubernetes manifests** for deploying application components and
-    configuring cluster access.
--   **Automated tests** in the `tests/` and `scripts/` directories.
+### Kubernetes intelligence
 
-------------------------------------------------------------------------
+- Cluster overview and health information.
+- Node readiness visibility.
+- Namespace discovery.
+- Pod status and workload investigation.
+- Deployment information.
+- Kubernetes events and container logs.
+- Pod and cluster metrics where supported.
 
-## Architecture
+### AI-powered investigation
 
-### High-level application architecture
+- Natural-language Kubernetes questions.
+- LangGraph-based workflow orchestration.
+- MCP-powered live cluster investigation.
+- Evidence-based troubleshooting.
+- Kubernetes knowledge retrieval.
+- Context-aware investigation responses.
 
-``` mermaid
+### Multi-cluster management
+
+- Centralized cluster registry.
+- Local cluster registration.
+- Cluster metadata and connection methods.
+- Cluster selection through the dashboard.
+- Namespace discovery for connected clusters.
+- Foundation for remote agent enrollment.
+
+### Controlled remediation
+
+- Remediation proposal creation.
+- Approval workflow.
+- Authorized execution through a separate executor service.
+- Audit events and decision history.
+- Separation between AI recommendations and actual execution.
+
+### Operational dashboard
+
+- Pearl White / Light Spatial Liquid Glass interface.
+- Cluster inventory.
+- Monitoring and logs.
+- AI recommendations.
+- Remediation approvals.
+- Investigation history.
+- LLM configuration.
+- AI assistant.
+
+---
+
+## 3. Platform Architecture
+
+Kube-InsightAI uses a modular architecture.
+
+The frontend communicates with the FastAPI backend. The backend coordinates AI workflows, retrieval, authentication, cluster management, and MCP-based Kubernetes investigation.
+
+The MCP server provides structured Kubernetes information to the investigation layer. A separate executor handles approved remediation operations.
+
+### High-level architecture
+
+```mermaid
 flowchart TB
-    USER([User])
-    UI[Web Dashboard and Assistant]
-    API[FastAPI Application]
-    ROUTES[API Routers<br/>Main · Authentication · Admin · Remediation]
-    GRAPH[LangGraph Workflow]
+    USER["DevOps Engineer / Administrator"]
 
-    LLM[Dynamic Master LLM]
-    CONFIG[LLM Configuration Service]
-    DB[(Application Database)]
-    PROVIDER[Configured LLM Provider]
+    subgraph FRONTEND["Frontend Layer"]
+        UI["Kube-InsightAI Dashboard"]
+        CLUSTER_UI["Cluster Inventory"]
+        MONITOR_UI["Monitoring and Logs"]
+        AI_UI["AI Assistant"]
+        REM_UI["Remediation Approvals"]
+    end
 
-    RETRIEVER[LangChain Retriever]
-    SOP[(Kubernetes SOP Knowledge Base)]
+    subgraph BACKEND["Application Layer"]
+        API["FastAPI Backend"]
+        AUTH["Authentication and Authorization"]
+        REGISTRY["Cluster Registry"]
+        WORKFLOW["LangGraph Orchestration"]
+    end
 
-    MCPCLIENT[MCP Client<br/>Streamable HTTP]
-    SERVICE[Kubernetes MCP ClusterIP Service]
-    MCP[MCP Server Deployment]
-    K8SAPI[Kubernetes API Server]
-    RESOURCES[Pods · Logs · Events · Deployments · Services]
+    subgraph INTELLIGENCE["AI Intelligence Layer"]
+        LLM["LLM Provider"]
+        RAG["LangChain / RAG Retrieval"]
+        ANALYSIS["Evidence-Based Analysis"]
+    end
 
-    USER --> UI --> API
-    API --> ROUTES
-    ROUTES --> GRAPH
-    API <--> DB
+    subgraph KUBERNETES["Kubernetes Integration Layer"]
+        MCP["Kubernetes MCP Server"]
+        TOOLS["Kubernetes MCP Tools"]
+        CLUSTER["Kubernetes Cluster"]
+    end
 
-    GRAPH --> LLM
-    LLM --> CONFIG
-    CONFIG <--> DB
-    LLM --> PROVIDER
+    subgraph EXECUTION["Remediation Layer"]
+        APPROVAL["Approval Workflow"]
+        EXECUTOR["Remediation Executor"]
+    end
 
-    GRAPH --> RETRIEVER
-    SOP --> RETRIEVER
+    subgraph DATA["Persistence Layer"]
+        DB[("PostgreSQL")]
+        VECTOR[("Vector Store")]
+    end
 
-    GRAPH --> MCPCLIENT
-    MCPCLIENT <--> SERVICE
-    SERVICE <--> MCP
-    MCP <--> K8SAPI
-    K8SAPI <--> RESOURCES
+    USER --> UI
+    UI --> CLUSTER_UI
+    UI --> MONITOR_UI
+    UI --> AI_UI
+    UI --> REM_UI
+
+    CLUSTER_UI --> API
+    MONITOR_UI --> API
+    AI_UI --> API
+    REM_UI --> API
+
+    API --> AUTH
+    API --> REGISTRY
+    API --> WORKFLOW
+
+    WORKFLOW --> LLM
+    WORKFLOW --> RAG
+    WORKFLOW --> MCP
+
+    LLM --> ANALYSIS
+    RAG --> ANALYSIS
+
+    MCP --> TOOLS
+    TOOLS --> CLUSTER
+
+    API --> APPROVAL
+    APPROVAL --> EXECUTOR
+    EXECUTOR --> CLUSTER
+
+    REGISTRY --> DB
+    AUTH --> DB
+    APPROVAL --> DB
+    API --> DB
+    RAG --> VECTOR
+
+    classDef frontend fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef execution fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+
+    class USER,UI,CLUSTER_UI,MONITOR_UI,AI_UI,REM_UI frontend;
+    class API,AUTH,REGISTRY,WORKFLOW backend;
+    class LLM,RAG,ANALYSIS ai;
+    class MCP,TOOLS,CLUSTER infrastructure;
+    class DB,VECTOR database;
+    class APPROVAL,EXECUTOR execution;
+
+    style FRONTEND fill:#EFF6FF,stroke:#93C5FD,stroke-width:2px
+    style BACKEND fill:#F5F3FF,stroke:#C4B5FD,stroke-width:2px
+    style INTELLIGENCE fill:#ECFEFF,stroke:#67E8F9,stroke-width:2px
+    style KUBERNETES fill:#ECFDF5,stroke:#6EE7B7,stroke-width:2px
+    style EXECUTION fill:#FEF2F2,stroke:#FCA5A5,stroke-width:2px
+    style DATA fill:#FFFBEB,stroke:#FCD34D,stroke-width:2px
 ```
 
-This is a component-level overview, not a literal trace of every
-request. Individual workflows use only the components needed for the
-request. The exact database engine and schema depend on the active
-database configuration.
+### Typical request lifecycle
 
-### Main LangGraph request flow
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant LG as LangGraph
+    participant MCP as MCP Server
+    participant K8s as Kubernetes API
+    participant LLM as LLM Provider
+    participant DB as PostgreSQL
 
-``` mermaid
+    User->>UI: Submit Kubernetes question
+    UI->>API: Send authenticated request
+    API->>LG: Start investigation workflow
+    LG->>MCP: Request cluster information
+    MCP->>K8s: Execute Kubernetes queries
+    K8s-->>MCP: Return live cluster data
+    MCP-->>LG: Return investigation evidence
+    LG->>LLM: Analyze evidence and context
+    LLM-->>LG: Generate findings
+    LG-->>API: Return investigation result
+    API->>DB: Store investigation history
+    API-->>UI: Return response
+    UI-->>User: Display findings and recommendations
+
+    rect rgb(236, 254, 255)
+        Note over LG,LLM: AI analysis is grounded in collected evidence
+    end
+```
+
+---
+
+## 4. Architecture Diagram Color Legend
+
+All architecture diagrams use a consistent color scheme inspired by the Kube-InsightAI Pearl White / Light Spatial Liquid Glass dashboard.
+
+Each color identifies a specific architectural responsibility. The colors are used consistently across the platform diagrams to make component relationships easier to understand.
+
+### Color meanings
+
+| Color | Category | What it represents | Examples |
+|---|---|---|---|
+| Blue | Frontend / User Interface | User-facing components and dashboard interactions | Dashboard, Cluster Inventory, AI Assistant |
+| Purple | Backend / Application Services | API processing, authentication, orchestration, and business logic | FastAPI, Authentication, Cluster Registry, LangGraph |
+| Cyan | AI Intelligence | AI reasoning, LLM processing, retrieval, and evidence analysis | LLM, LangChain, RAG, AI Analysis |
+| Green | Kubernetes / Infrastructure | Kubernetes environments, cluster resources, and infrastructure integrations | Kubernetes API, MCP tools, Nodes, Pods |
+| Amber / Gold | Database / Persistence | Persistent application data, configuration, and metadata | PostgreSQL, Vector Store, Cluster Registry |
+| Red | Execution / Remediation | Controlled operations that can modify infrastructure | Remediation Executor, Approved Actions |
+| Slate / Gray | External Systems | Third-party or externally managed services | External LLM Providers, External APIs |
+
+### Exact color palette
+
+
+## Exact color palette
+
+The following color convention is used across all Mermaid architecture diagrams.
+
+| Component         | Color         | Background     | Border    | Text      |
+|:---               |:---           |:---            |:---       |:---       |
+| Frontend          | 🟦 Blue       | `#DBEAFE`     | `#2563EB` | `#1E3A8A` |
+| Backend           | 🟪 Purple     | `#EDE9FE`     | `#7C3AED` | `#4C1D95` |
+| AI Intelligence   | 🟦 Cyan       | `#CFFAFE`     | `#0891B2` | `#164E63` |
+| Kubernetes        | 🟩 Green      | `#D1FAE5`     | `#059669` | `#064E3B` |
+| Database          | 🟨 Amber      | `#FEF3C7`     | `#D97706` | `#78350F` |
+| Execution         | 🟥 Red        | `#FEE2E2`     | `#DC2626` | `#7F1D1D` |
+| External Systems  | ⬜ Slate      | `#F1F5F9`     | `#64748B` | `#334155` |
+
+### Color interpretation
+
+- 🟦 Blue — User interface and frontend components.
+- 🟪 Purple — Backend APIs and orchestration.
+- 🟦 Cyan — AI agents, LLMs, and RAG.
+- 🟩 Green — Kubernetes resources and cluster infrastructure.
+- 🟨 Amber — PostgreSQL and persistent storage.
+- 🟥 Red — Execution and remediation operations.
+- ⬜ Slate — External services and integrations.
+
+### How to interpret the colors
+
+- **Blue:** Where users interact with the platform.
+- **Purple:** Where application requests and business logic are processed.
+- **Cyan:** Where AI-powered intelligence and reasoning occur.
+- **Green:** Kubernetes infrastructure and cluster integrations.
+- **Amber:** Where application data and configuration are persisted.
+- **Red:** Operations that can execute changes against infrastructure.
+- **Slate:** Services outside the platform's direct application boundary.
+
+### Important distinction
+
+These colors represent architectural responsibilities, not operational health or status.
+
+For example, a red executor component does not indicate an error. It identifies a component that can perform controlled infrastructure-changing operations.
+
+Similarly, a green Kubernetes component does not necessarily mean the cluster is healthy.
+
+### Mermaid styling conventions
+
+The diagrams use Mermaid `classDef` and `class` declarations to apply consistent node styling.
+
+Example:
+
+```mermaid
+flowchart LR
+    UI["Dashboard"]
+    API["FastAPI Backend"]
+    AI["AI Intelligence"]
+    DB[("PostgreSQL")]
+    K8S["Kubernetes Cluster"]
+
+    UI --> API
+    API --> AI
+    API --> DB
+    AI --> K8S
+
+    classDef frontend fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+
+    class UI frontend;
+    class API backend;
+    class AI ai;
+    class DB database;
+    class K8S infrastructure;
+```
+
+For sequence diagrams, participant and activation colors are configured through Mermaid theme variables where supported. The diagram's participant names and interaction labels still identify the same architectural responsibilities.
+
+---
+
+## 5. Technology Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| Frontend | HTML, CSS, JavaScript | Web dashboard |
+| Backend | Python, FastAPI | REST APIs and application logic |
+| AI orchestration | LangGraph | Stateful investigation workflows |
+| AI framework | LangChain | Retrieval and LLM integration |
+| Kubernetes integration | MCP | Structured access to cluster tools |
+| Kubernetes client | Kubernetes Python Client | Kubernetes API interaction |
+| Database | PostgreSQL | Application and operational metadata |
+| ORM | SQLAlchemy | Database models and persistence |
+| Migrations | Alembic | Database schema management |
+| Vector retrieval | ChromaDB / configured vector store | Knowledge retrieval |
+| Containerization | Docker | Application packaging |
+| Orchestration | Kubernetes | Application deployment |
+| CI/CD | Jenkins | Build and deployment automation |
+| Web server | Nginx | Frontend hosting and API reverse proxy |
+| Testing | Pytest | Automated testing |
+
+---
+
+## 6. Application Components
+
+### 6.1 Frontend
+
+The frontend provides the operational interface for engineers and administrators.
+
+Responsibilities:
+
+- Dashboard rendering.
+- Cluster and namespace selection.
+- Monitoring and log views.
+- AI assistant interaction.
+- LLM configuration.
+- Remediation approval interface.
+- Investigation history.
+- Authentication-related UI.
+
+The dashboard follows a Pearl White / Light Spatial Liquid Glass visual direction, using silver surfaces, translucent panels, and blue, lavender, and cyan accents.
+
+### 6.2 FastAPI backend
+
+The backend is the central application service.
+
+Responsibilities:
+
+- API request handling.
+- Authentication and authorization.
+- Cluster registry operations.
+- AI workflow invocation.
+- MCP integration.
+- LLM configuration.
+- Investigation persistence.
+- Remediation proposal and approval management.
+- Audit logging.
+
+### 6.3 MCP server
+
+The MCP server exposes structured Kubernetes operations to the application.
+
+It separates Kubernetes data collection from AI reasoning.
+
+### 6.4 Remediation executor
+
+The executor is a separate service responsible for executing approved operations.
+
+It is intentionally separated from the AI investigation service to prevent an AI-generated recommendation from directly modifying a cluster.
+
+### 6.5 PostgreSQL
+
+PostgreSQL stores application state, user information, cluster metadata, credentials, remediation records, and investigation history.
+
+---
+
+## 7. AI Investigation Workflow
+
+The AI investigation layer uses LangGraph to coordinate investigation and analysis steps.
+
+A typical investigation:
+
+1. Receives a natural-language question.
+2. Identifies the requested cluster and namespace context.
+3. Determines which Kubernetes information is required.
+4. Invokes relevant MCP tools.
+5. Collects live Kubernetes evidence.
+6. Retrieves relevant Kubernetes documentation or knowledge.
+7. Passes evidence and context to the configured LLM.
+8. Produces an explanation and recommendations.
+9. Returns the result to the dashboard.
+10. Persists investigation history.
+
+### Investigation workflow
+
+```mermaid
 flowchart TD
-    START([User Question]) --> ANALYZE[Analyze Question with LLM]
-    ANALYZE --> ROUTER{Intent Router}
+    START(["User Question"])
+    CONTEXT["Resolve Cluster and Namespace Context"]
+    INTENT["Understand Investigation Intent"]
+    PLAN["Select Investigation Steps"]
+    MCP["Call Kubernetes MCP Tools"]
+    EVIDENCE["Collect Live Kubernetes Evidence"]
+    RETRIEVAL["Retrieve Relevant Knowledge"]
+    ANALYZE["Analyze Evidence with LLM"]
+    VALIDATE["Validate Evidence and Response"]
+    RESULT["Generate Findings and Recommendations"]
+    SAVE["Save Investigation History"]
+    END(["Return Result"])
 
-    ROUTER -->|Kubernetes documentation| RETRIEVE[Retrieve SOP Context]
-    RETRIEVE --> K8S[Generate Kubernetes Answer]
-    K8S --> END1([End])
+    START --> CONTEXT
+    CONTEXT --> INTENT
+    INTENT --> PLAN
+    PLAN --> MCP
+    MCP --> EVIDENCE
+    EVIDENCE --> RETRIEVAL
+    RETRIEVAL --> ANALYZE
+    ANALYZE --> VALIDATE
+    VALIDATE --> RESULT
+    RESULT --> SAVE
+    SAVE --> END
 
-    ROUTER -->|Live cluster query or investigation| MCP[Query Kubernetes through MCP]
-    MCP --> CHECK{Investigation Intent?}
-    CHECK -->|Yes| RCA[Analyze Live Evidence and Recommend Actions]
-    RCA --> END2([End])
-    CHECK -->|No| END3([End])
+    classDef input fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
 
-    ROUTER -->|General question| GENERAL[Generate General Response]
-    GENERAL --> END4([End])
-
-    ROUTER -->|Remediation proposal| REM[Create Proposal Only]
-    REM --> END5([End])
+    class START,END input;
+    class CONTEXT,INTENT,PLAN backend;
+    class MCP,EVIDENCE infrastructure;
+    class RETRIEVAL,ANALYZE,VALIDATE ai;
+    class RESULT,SAVE database;
 ```
 
-The router is intent-based and uses phrase/keyword checks in the current
-implementation. It is not a general-purpose classifier model. The
-graph's MCP branch proceeds to RCA when `investigation_intent` is true;
-ordinary MCP requests can end after the MCP workflow.
+### Example investigation questions
 
-## Request Workflow
+- Why is a pod in CrashLoopBackOff?
+- Which pods are currently Pending?
+- What is causing a deployment to fail?
+- Which nodes are not Ready?
+- Show recent warning events in a namespace.
+- What happened to a workload during a specific time range?
 
-1.  **Receive a request:** The user interacts with the web frontend,
-    which sends requests to the FastAPI backend.
-2.  **Analyze the question:** The main graph invokes the active chat
-    model to create a short analysis of the question.
-3.  **Route by intent:** The router selects the Kubernetes
-    documentation, MCP, general-response, or remediation-proposal path.
-4.  **Retrieve information:** Documentation requests retrieve relevant
-    SOP content; live requests call MCP tools to query Kubernetes.
-5.  **Generate a response:** The relevant response node uses the
-    configured LLM and available context.
-6.  **Return the answer:** The API returns the workflow result to the
-    frontend.
+The investigation response should distinguish between:
 
-For investigation requests, the RCA prompt instructs the model to avoid
-inventing cluster facts, distinguish confirmed evidence from hypotheses,
-state confidence, recommend prioritized actions, and provide manual
-verification steps.
+- Observed facts.
+- Evidence collected from Kubernetes.
+- Possible explanations.
+- Recommended next steps.
 
-------------------------------------------------------------------------
+The model should not present an unverified hypothesis as a confirmed root cause.
 
-## Technology Stack
+---
 
-  ---------------------------------------------------------------------------
-  Area                                Technology / implementation
-  ----------------------------------- ---------------------------------------
-  Frontend                            HTML, CSS, JavaScript
+## 8. MCP Integration
 
-  Backend API                         FastAPI
+The Kubernetes MCP server provides tools that allow the AI workflow to investigate a cluster using structured operations.
 
-  Workflow orchestration              LangGraph
+### MCP architecture
 
-  LLM integration                     LangChain `ChatOpenAI`
+```mermaid
+flowchart TB
+    APP["Kube-InsightAI Backend"]
+    CLIENT["MCP Client"]
+    SERVER["Kubernetes MCP Server"]
+    CONFIG["In-Cluster Kubernetes Configuration"]
+    KAPI["Kubernetes API Server"]
 
-  LLM configuration                   Database-backed Master LLM
-                                      Configuration
+    subgraph TOOLS["MCP Tool Categories"]
+        PODS["Pod Information"]
+        DEPLOY["Deployment Information"]
+        EVENTS["Kubernetes Events"]
+        LOGS["Container Logs"]
+        METRICS["Cluster and Pod Metrics"]
+        OWNERS["Pod Ownership"]
+    end
 
-  Supported LLM providers             OpenAI, NVIDIA, DeepSeek, Hugging Face,
-                                      OpenRouter, Ollama/vLLM, LLMFoundry,
-                                      custom OpenAI-compatible APIs
+    APP --> CLIENT
+    CLIENT <-->|"Streamable HTTP"| SERVER
+    SERVER --> TOOLS
+    SERVER --> CONFIG
+    CONFIG --> KAPI
+    TOOLS --> KAPI
 
-  Credential encryption               Fernet
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
 
-  Retrieval                           LangChain retriever imported by the
-                                      main graph
+    class APP,CLIENT backend;
+    class SERVER ai;
+    class PODS,DEPLOY,EVENTS,LOGS,METRICS,OWNERS infrastructure;
+    class CONFIG,KAPI infrastructure;
 
-  Separate RAG implementation         Custom Python pipeline with ChromaDB
-                                      under
-                                      `retrieval-augmented-generation/rag/`
+    style TOOLS fill:#ECFDF5,stroke:#6EE7B7,stroke-width:2px
+```
 
-  Tool integration                    Model Context Protocol (MCP),
-                                      Streamable HTTP client
+### MCP tool capabilities
 
-  Cluster integration                 Kubernetes Python client in the MCP
-                                      server
+The project includes Kubernetes tools such as:
 
-  Database                            Initialized through `app/database.py`;
-                                      verify the active configuration for the
-                                      selected database engine
+| Tool capability | Description |
+|---|---|
+| `get_cluster_metrics` | Collect cluster-level metrics where supported. |
+| `get_pod_metrics` | Retrieve pod resource metrics where available. |
+| `list_pods` | List pods and their status. |
+| `get_pod_owner` | Identify the owning Kubernetes workload. |
+| `list_deployments` | Retrieve deployment information. |
+| Log retrieval | Collect container logs. |
+| Time-based log retrieval | Investigate logs within a specified time range. |
+| Event retrieval | Retrieve Kubernetes events. |
 
-  Containerization                    Docker
+Tool availability and returned data depend on Kubernetes permissions, API availability, and installed metrics components.
 
-  Orchestration                       Kubernetes
+### MCP communication
 
-  CI/CD                               Jenkins pipeline (`Jenkinsfile`)
+The backend uses the MCP endpoint configured through:
 
-  Testing                             pytest and API/security test scripts
+```bash
+KUBERNETES_MCP_URL=http://kube-insightaiv2-mcp:8001/mcp
+```
 
-  Monitoring                          Prometheus and Grafana Cloud
-  ---------------------------------------------------------------------------
+This is an example for an in-cluster deployment. Use the appropriate service name and endpoint for the actual environment.
 
-------------------------------------------------------------------------
+The MCP server uses in-cluster Kubernetes configuration when running inside Kubernetes.
 
-## Repository Structure
+---
 
-The following is a curated view of the main repository areas. It omits
-generated databases, local vector-store contents, and experimental files
-to keep the overview readable.
+## 9. Retrieval-Augmented Generation
 
-``` text
+Kube-InsightAI combines live cluster investigation with knowledge retrieval.
+
+Live Kubernetes information answers questions about the current environment. Retrieval provides relevant background information, documentation, and technical context.
+
+These are complementary sources, not substitutes for one another.
+
+### RAG architecture
+
+```mermaid
+flowchart TB
+    QUESTION["User Question"]
+
+    subgraph INGESTION["Knowledge Ingestion"]
+        DOCS["Kubernetes Documentation"]
+        CONTENT["Extract and Prepare Content"]
+        CHUNK["Document Chunking"]
+        EMBED["Generate Embeddings"]
+        STORE[("Vector Store")]
+
+        DOCS --> CONTENT
+        CONTENT --> CHUNK
+        CHUNK --> EMBED
+        EMBED --> STORE
+    end
+
+    subgraph RETRIEVAL["Knowledge Retrieval"]
+        QUERY["Create Search Query"]
+        SEARCH["Similarity Search"]
+        CONTEXT["Relevant Knowledge Context"]
+
+        QUERY --> SEARCH
+        SEARCH --> STORE
+        SEARCH --> CONTEXT
+    end
+
+    subgraph GENERATION["Answer Generation"]
+        LIVE["Live Kubernetes Evidence"]
+        PROMPT["Combine Evidence and Retrieved Context"]
+        LLM["Configured LLM"]
+        RESPONSE["Grounded Response"]
+
+        LIVE --> PROMPT
+        CONTEXT --> PROMPT
+        PROMPT --> LLM
+        LLM --> RESPONSE
+    end
+
+    QUESTION --> QUERY
+    QUESTION --> LIVE
+
+    classDef frontend fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+
+    class QUESTION frontend;
+    class DOCS,CONTENT,CHUNK backend;
+    class EMBED,QUERY,SEARCH,CONTEXT,PROMPT,LLM,RESPONSE ai;
+    class STORE database;
+    class LIVE infrastructure;
+
+    style INGESTION fill:#F5F3FF,stroke:#C4B5FD,stroke-width:2px
+    style RETRIEVAL fill:#ECFEFF,stroke:#67E8F9,stroke-width:2px
+    style GENERATION fill:#ECFDF5,stroke:#6EE7B7,stroke-width:2px
+```
+
+### Retrieval components
+
+The repository contains separate retrieval-related implementations and examples, including:
+
+- LangChain retriever demonstrations.
+- LangChain RAG chain examples.
+- A custom ChromaDB-based RAG pipeline under `retrieval-augmented-generation/rag/`.
+
+These should be treated as distinct implementations unless explicitly integrated into the same runtime workflow.
+
+---
+
+## 10. Multi-Cluster Architecture
+
+Kube-InsightAI is designed to manage multiple Kubernetes environments through a centralized cluster registry.
+
+The intended operational model allows administrators to register environments and users to select the appropriate cluster from the dashboard.
+
+### Cluster registry architecture
+
+```mermaid
+flowchart TB
+    ADMIN["Platform Administrator"]
+    UI["Kube-InsightAI Dashboard"]
+    API["Cluster Registry API"]
+
+    subgraph REGISTRY["Central Cluster Registry"]
+        CLUSTERS[("Clusters")]
+        TOKENS[("Registration Tokens")]
+        CREDS[("Agent Credentials")]
+        CONNECTIONS[("Cluster Connections")]
+    end
+
+    subgraph ENVIRONMENTS["Managed Kubernetes Environments"]
+        LOCAL["Local Cluster"]
+        PROD["Production Cluster"]
+        STAGE["Staging Cluster"]
+    end
+
+    ADMIN --> UI
+    UI --> API
+
+    API --> CLUSTERS
+    API --> TOKENS
+    API --> CREDS
+    API --> CONNECTIONS
+
+    CONNECTIONS -.-> LOCAL
+    CONNECTIONS -.-> PROD
+    CONNECTIONS -.-> STAGE
+
+    classDef frontend fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+
+    class ADMIN,UI frontend;
+    class API backend;
+    class CLUSTERS,TOKENS,CREDS,CONNECTIONS database;
+    class LOCAL,PROD,STAGE infrastructure;
+
+    style REGISTRY fill:#FFFBEB,stroke:#FCD34D,stroke-width:2px
+    style ENVIRONMENTS fill:#ECFDF5,stroke:#6EE7B7,stroke-width:2px
+```
+
+### Cluster registry data
+
+The multi-cluster database foundation includes:
+
+| Table | Purpose |
+|---|---|
+| `clusters` | Stores registered cluster metadata. |
+| `cluster_registration_tokens` | Stores registration token records. |
+| `cluster_agent_credentials` | Stores agent credential metadata. |
+| `cluster_connections` | Stores cluster connection information. |
+
+The Local Cluster is seeded in the registry. Existing remediation proposals, audit events, and investigation history were associated with the local cluster during the initial migration.
+
+### Cluster metadata
+
+A registered cluster can include:
+
+- Cluster name.
+- Description.
+- Connection method.
+- Connection status.
+- Registration information.
+- Agent-related metadata.
+- Creation and update timestamps.
+
+A registered cluster record does not, by itself, prove that a remote Kubernetes agent is connected or healthy. Connection status should be based on verified communication and health checks.
+
+---
+
+## 11. Remote Cluster Enrollment
+
+The intended remote-cluster model uses an agent installed in the target Kubernetes environment.
+
+The central platform manages cluster registration, while the remote agent provides a controlled communication path to the target environment.
+
+### Intended enrollment flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as Platform Administrator
+    participant UI as Dashboard
+    participant API as Platform API
+    participant DB as PostgreSQL
+    participant Agent as Remote Agent
+    participant K8s as Target Kubernetes Cluster
+
+    Admin->>UI: Add remote cluster
+    UI->>API: Submit cluster metadata
+    API->>DB: Create cluster registration
+    API->>DB: Create one-time registration token
+    API-->>UI: Return enrollment instructions
+    Admin->>Agent: Run enrollment command
+    Agent->>API: Request registration
+    API->>DB: Validate registration token
+    API->>DB: Register agent credentials
+    API-->>Agent: Return enrollment result
+    Agent->>K8s: Initialize cluster access
+    Agent->>API: Report agent health
+    API->>DB: Update connection status
+
+    rect rgb(255, 247, 237)
+        Note over Admin,K8s: Intended workflow; remote end-to-end connectivity remains to be validated
+    end
+```
+
+### Security requirements
+
+A production-ready remote enrollment system should include:
+
+- One-time registration tokens.
+- Short token expiration periods.
+- Secure token storage and validation.
+- Token revocation.
+- Agent identity and credential rotation.
+- Authenticated agent communication.
+- HTTPS for public enrollment endpoints.
+- Least-privilege Kubernetes RBAC.
+- Agent health reporting.
+- Audit records for enrollment and revocation.
+
+### Deployment considerations
+
+Remote enrollment requires a reachable platform endpoint.
+
+Example:
+
+```bash
+PUBLIC_PLATFORM_URL=https://your-platform.example.com
+```
+
+This is a configuration example, not an existing project URL.
+
+A private HTTP NodePort address is not an appropriate public enrollment endpoint for remote environments outside the same reachable network.
+
+**Implementation note:** The cluster registry and database foundation are implemented, but the complete remote Agent/Gateway enrollment and communication lifecycle has not yet been verified end to end. Treat remote enrollment as a development milestone until connectivity, authentication, health reporting, and remote cluster queries are successfully tested.
+
+---
+
+## 12. Remediation and Approval Workflow
+
+Kube-InsightAI separates AI recommendations from Kubernetes execution.
+
+The AI investigation workflow may identify a problem and recommend an action. The recommendation does not automatically execute the action.
+
+Authorized users must follow the configured approval process.
+
+### Remediation workflow
+
+```mermaid
+flowchart TD
+    START(["Investigation Identifies Issue"])
+    RECOMMEND["AI Generates Recommendation"]
+    PROPOSAL["Create Remediation Proposal"]
+    REVIEW["Authorized User Reviews Proposal"]
+    DECISION{"Approved?"}
+    REJECT["Reject Proposal"]
+    AUDIT_REJECT["Record Rejection and Audit Event"]
+    EXECUTE["Send Approved Request to Executor"]
+    VALIDATE["Validate Request and Authorization"]
+    ACTION["Execute Approved Kubernetes Operation"]
+    RESULT["Capture Execution Result"]
+    AUDIT["Record Execution and Audit Event"]
+    END(["Complete"])
+
+    START --> RECOMMEND
+    RECOMMEND --> PROPOSAL
+    PROPOSAL --> REVIEW
+    REVIEW --> DECISION
+
+    DECISION -->|No| REJECT
+    REJECT --> AUDIT_REJECT
+    AUDIT_REJECT --> END
+
+    DECISION -->|Yes| EXECUTE
+    EXECUTE --> VALIDATE
+    VALIDATE --> ACTION
+    ACTION --> RESULT
+    RESULT --> AUDIT
+    AUDIT --> END
+
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef backend fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:2px;
+    classDef approval fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef execution fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+    classDef database fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+
+    class START,RECOMMEND ai;
+    class PROPOSAL,REVIEW,DECISION,REJECT backend;
+    class EXECUTE,VALIDATE,ACTION execution;
+    class RESULT,AUDIT,AUDIT_REJECT,END database;
+```
+
+### Remediation components
+
+| Component | Responsibility |
+|---|---|
+| AI investigation | Identifies issues and suggests actions. |
+| Proposal service | Creates remediation proposals. |
+| Approval workflow | Captures authorized decisions. |
+| Executor service | Performs approved operations. |
+| Audit service | Records decisions and execution events. |
+
+### Executor endpoints
+
+The executor service includes operations such as:
+
+```text
+/execute/pod-deletion
+/execute/deployment-deletion
+```
+
+These operations must remain protected by authentication, authorization, and the configured execution policy.
+
+The executor runs separately from the main agent and uses its own Kubernetes service account and permissions.
+
+---
+
+## 13. Frontend Dashboard
+
+The dashboard is designed around a clean, modern operational experience.
+
+### Visual direction
+
+**Pearl White / Light Spatial Liquid Glass**
+
+Design characteristics:
+
+- Pearl white and silver surfaces.
+- Soft glass-style panels.
+- Electric blue accents.
+- Lavender and cyan highlights.
+- Deep charcoal typography.
+- Subtle borders and shadows.
+- Clear status indicators.
+- Consistent spacing and component alignment.
+
+### Main navigation
+
+| Section | Purpose |
+|---|---|
+| Dashboard | Operational overview. |
+| Clusters | Cluster inventory and registration. |
+| Query | Natural-language Kubernetes questions. |
+| Logs | Workload and container log investigation. |
+| Recommendations | AI-generated operational recommendations. |
+| Remediation Approvals | Review and approve remediation proposals. |
+| History | Previous investigations and activity. |
+| System Settings | Platform settings. |
+| LLM Configuration | LLM provider and model configuration. |
+| AI Assistant | Interactive AI investigation interface. |
+
+### Cluster overview
+
+The cluster inventory should provide clear visibility into:
+
+- Cluster identity.
+- Connection status.
+- Kubernetes version where available.
+- Node count.
+- Ready and not-ready nodes.
+- Namespace count.
+- Workload health.
+
+Node readiness should be based on Kubernetes node conditions rather than merely the existence of node records.
+
+---
+
+## 14. Database Architecture
+
+PostgreSQL is the primary persistence layer.
+
+SQLAlchemy provides the ORM layer, and Alembic manages database schema changes.
+
+### Database domains
+
+```mermaid
+flowchart TB
+    DB[("PostgreSQL Database")]
+
+    subgraph IDENTITY["Identity and Access"]
+        USERS["Users"]
+        AUTH["Authentication Data"]
+    end
+
+    subgraph CLUSTER_DATA["Cluster Management"]
+        CLUSTERS["Clusters"]
+        TOKENS["Registration Tokens"]
+        AGENT_CREDS["Agent Credentials"]
+        CONNECTIONS["Cluster Connections"]
+    end
+
+    subgraph OPERATIONS["Operations and AI"]
+        HISTORY["Investigation History"]
+        NOTIFICATIONS["User Notifications"]
+        LLM_CONFIG["LLM Configuration"]
+    end
+
+    subgraph GOVERNANCE["Remediation and Governance"]
+        PROPOSALS["Remediation Proposals"]
+        DECISIONS["Approval Decisions"]
+        AUDIT["Audit Events"]
+    end
+
+    DB --- IDENTITY
+    DB --- CLUSTER_DATA
+    DB --- OPERATIONS
+    DB --- GOVERNANCE
+
+    classDef database fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:2px;
+    classDef frontend fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A,stroke-width:2px;
+    classDef infrastructure fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    classDef ai fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    classDef execution fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:2px;
+
+    class DB,CLUSTERS,TOKENS,AGENT_CREDS,CONNECTIONS database;
+    class USERS,AUTH frontend;
+    class HISTORY,NOTIFICATIONS infrastructure;
+    class LLM_CONFIG ai;
+    class PROPOSALS,DECISIONS,AUDIT execution;
+
+    style IDENTITY fill:#EFF6FF,stroke:#93C5FD,stroke-width:2px
+    style CLUSTER_DATA fill:#FFFBEB,stroke:#FCD34D,stroke-width:2px
+    style OPERATIONS fill:#ECFEFF,stroke:#67E8F9,stroke-width:2px
+    style GOVERNANCE fill:#FEF2F2,stroke:#FCA5A5,stroke-width:2px
+```
+
+### Core data entities
+
+The application includes data models and tables for:
+
+- `User`
+- `RemediationProposal`
+- `ApprovalDecision`
+- `AuditEvent`
+- `UserNotification`
+- `InvestigationHistory`
+- `LLMConfig`
+
+The multi-cluster foundation adds:
+
+- `clusters`
+- `cluster_registration_tokens`
+- `cluster_agent_credentials`
+- `cluster_connections`
+
+The exact relationships and constraints are defined by the SQLAlchemy models and Alembic migrations.
+
+### Database configuration
+
+The application uses a PostgreSQL connection string in this format:
+
+```bash
+DATABASE_URL=postgresql+psycopg://USERNAME:PASSWORD@HOST:5432/DATABASE_NAME
+```
+
+SQLite is intended for testing when explicitly enabled:
+
+```bash
+KUBE_INSIGHTAI_TESTING=1
+```
+
+PostgreSQL is required for the normal deployed application configuration.
+
+---
+
+## 15. Repository Structure
+
+The following is a high-level logical overview. Refer to the repository itself for the authoritative current file and directory names.
+
+```text
 Kube-InsightAI-Agentv2.0/
+│
 ├── app/
-│   ├── agent/
-│   │   ├── graph.py
-│   │   └── state.py
-│   ├── api/
-│   │   ├── admin_routes.py
-│   │   ├── auth_routes.py
-│   │   ├── remediation_routes.py
-│   │   └── routes.py
-│   ├── langgraph/
-│   │   ├── graph.py
-│   │   └── state.py
-│   ├── llm/
-│   │   ├── llm.py
-│   │   ├── crypto.py
-│   │   └── config_service.py
-│   ├── mcp/
-│   │   ├── remediation.py
-│   │   ├── client.py
-│   │   └── server.py
 │   ├── main.py
-│   ├── mcp_client.py
-│   ├── auth.py
-│   ├── database.py
-│   └── recommendations.py
+│   ├── api/
+│   │   ├── auth/
+│   │   ├── admin/
+│   │   ├── remediation/
+│   │   └── cluster_routes.py
+│   ├── models/
+│   ├── services/
+│   └── ...
+│
 ├── frontend/
-│   ├── assistant/
-│   │   ├── assistant.html
-│   │   ├── assistant.css
-│   │   └── assistant.js
 │   ├── dashboard/
 │   │   ├── dashboard.html
 │   │   ├── dashboard.css
 │   │   ├── dashboard.js
-│   │   └── auth.js
-│   └── nginx.conf
-├── kubernetes-manifests/
-│   ├── agent.yaml
-│   ├── frontend.yaml
-│   ├── mcp.yaml
-│   ├── namespace.yaml
-│   ├── kube-insightai-pv.yaml
-│   ├── kube-insightai-rbac.yaml
-│   ├── app-admin-rbac.yaml
-│   ├── approval-rbac.yaml
-│   └── testing-files/
+│   │   ├── dashboard-pearl-v2.css
+│   │   └── multi-cluster.js
+│   └── ...
+│
+├── mcp-server/
+│   └── ...
+│
+├── executor/
+│   └── ...
+│
 ├── retrieval-augmented-generation/
-│   ├── knowledge_base/
-│   │   └── kubernetes/
-│   ├── rag/
-│   │   ├── document_loader.py
-│   │   ├── text_splitter.py
-│   │   ├── embeddings.py
-│   │   ├── vector_store.py
-│   │   ├── retriever.py
-│   │   ├── generator.py
-│   │   └── pipeline.py
-│   ├── experiments/
-│   └── Info.md
+│   └── rag/
+│
 ├── lc_demos/
 │   ├── langchain_retriever_demo.py
-│   ├── langchain_rag_chain.py
-│   └── other LangChain learning/demo scripts
+│   └── langchain_rag_chain.py
+│
 ├── scripts/
-│   ├── create_admin.py
-│   ├── switch-to-gemini.sh
-│   ├── switch-to-llmfoundry.sh
-│   └── API and integration test scripts
+│   └── install-agent.sh
+│
+├── alembic/
+│   └── versions/
+│
 ├── tests/
+│
 ├── Dockerfile
-├── Dockerfile.frontend
-├── Dockerfile.mcp
 ├── Jenkinsfile
+├── docker-compose.yml
 ├── requirements.txt
-├── requirements-mcp.txt
-├── pytest.ini
-├── .env.example
 └── README.md
 ```
 
-### Important implementation distinction
+Some directories and filenames may differ between branches or deployment versions. Use the checked-out repository as the source of truth.
 
-The main application graph imports its retriever from
-`lc_demos/langchain_retriever_demo.py` and document formatting from
-`lc_demos/langchain_rag_chain.py`.
+---
 
-The custom pipeline in `retrieval-augmented-generation/rag/` has its own
-document loading, splitting, embedding, ChromaDB, retrieval, and
-generation modules. Treat it as a separate RAG implementation unless it
-is explicitly wired into the main graph.
+## 16. Prerequisites
 
-The repository also contains `app/agent/graph.py`, which is a separate
-graph from the primary workflow in `app/langgraph/graph.py`. Do not
-assume the two graphs are connected without checking the relevant call
-sites.
+### Development environment
 
-------------------------------------------------------------------------
+- Python 3.10 or a compatible project-supported version.
+- Docker.
+- Git.
+- PostgreSQL.
+- Access to an LLM provider.
+- Kubernetes cluster access for live investigation.
 
-## Master LLM Configuration
+### Kubernetes environment
 
-Kube-InsightAI uses a dynamically configurable Master LLM to power its
-LangGraph workflows. The active model is created through LangChain's
-`ChatOpenAI` interface, allowing the application to communicate with
-OpenAI and compatible provider APIs.
+The deployment environment requires:
 
-The implementation is located in `app/llm/`.
+- A functioning Kubernetes cluster.
+- A configured Kubernetes API.
+- Appropriate service accounts and RBAC.
+- Container image registry access.
+- PostgreSQL connectivity.
+- Network access between application components.
+- Metrics Server or another supported metrics source if resource metrics are required.
 
-### Supported providers
+### Example infrastructure versions
 
-The Master LLM Configuration interface supports the following provider
-choices:
+The development environment has used the following versions:
 
-  Provider        Description
-  --------------- -----------------------------------------
-  OpenAI          OpenAI models and API
-  NVIDIA          NVIDIA-hosted model APIs
-  DeepSeek        DeepSeek models and API
-  Hugging Face    Hugging Face inference endpoints
-  OpenRouter      Models available through OpenRouter
-  Ollama / vLLM   Self-hosted OpenAI-compatible endpoints
-  LLMFoundry      LLMFoundry-hosted models
-  Custom          Other OpenAI-compatible APIs
+| Component | Example version |
+|---|---|
+| Ubuntu | 22.04.5 LTS |
+| Kubernetes | v1.34.8 |
+| Docker | 29.1.3 |
+| Jenkins | 2.555.3 |
+| Java | 21.0.13 |
+| Python | 3.10.12 |
 
-Provider availability and compatibility depend on the provider's API
-endpoint, model identifier, authentication requirements, and supported
-request format.
+These are environment references, not universal minimum-version requirements.
 
-### Configuration options
+---
 
-Administrators can configure:
+## 17. Configuration
 
--   **Provider:** LLM service provider.
--   **Model Name:** Model identifier sent to the provider.
--   **API Token:** Provider authentication credential.
--   **API Base URL:** Provider API endpoint.
--   **Authentication Header:** Authentication header format, such as
-    `Authorization: Bearer` or a provider-specific header.
--   **Temperature:** Model response-generation temperature.
+Configuration should be supplied through environment variables and Kubernetes Secrets.
 
-When updating a configuration, the API token can be left blank to retain
-the previously saved credential, where supported by the configuration
-service.
+### Application configuration
 
-### Administration interface
+Example:
 
-Navigate to **LLM Configuration** under the **SYSTEM** section of the
-dashboard.
+```bash
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@POSTGRES_HOST:5432/kube_insightai
 
-The page provides:
+KUBERNETES_MCP_URL=http://kube-insightaiv2-mcp:8001/mcp
 
-1.  Master LLM Settings.
-2.  Provider and model selection.
-3.  API token and endpoint configuration.
-4.  Authentication header configuration.
-5.  Temperature adjustment.
-6.  Test Connection functionality.
-7.  Save Configuration functionality.
-8.  Active LLM Configuration summary, including provider, model, base
-    URL, temperature, and last-updated information.
+LLMFOUNDRY_TOKEN=YOUR_LLM_TOKEN
+PROJECT_NAME=YOUR_PROJECT_NAME
 
-Access to the configuration API is restricted to administrators.
-
-### Backend implementation
-
-  -----------------------------------------------------------------------
-  Component                           Responsibility
-  ----------------------------------- -----------------------------------
-  `app/llm/llm.py`                    Creates and provides the configured
-                                      `ChatOpenAI` model; manages
-                                      reusable HTTP clients and LLM
-                                      metrics callbacks
-
-  `app/llm/crypto.py`                 Encrypts and decrypts stored
-                                      credentials using Fernet
-
-  `app/llm/config_service.py`         Reads and persists the active LLM
-                                      configuration
-
-  `LLMConfig` database model          Stores the active configuration and
-                                      encrypted credential data
-
-  `app/api/routes.py`                 Exposes LLM configuration and
-                                      connection-testing endpoints
-
-  FastAPI lifespan                    Initializes application resources
-                                      and closes reusable LLM HTTP
-                                      clients during shutdown
-  -----------------------------------------------------------------------
-
-### API endpoints
-
-  Method   Endpoint            Purpose
-  -------- ------------------- ----------------------------------------
-  `GET`    `/api/llm/config`   Retrieve the active LLM configuration
-  `PUT`    `/api/llm/config`   Create or update the LLM configuration
-  `POST`   `/api/llm/test`     Test the configured LLM connection
-
-These endpoints require administrator authorization. The API should not
-expose plaintext stored credentials when returning configuration
-details.
-
-### Credential security and encryption key
-
-API credentials are encrypted using Fernet before being persisted in the
-application database.
-
-The encryption key is supplied through the `LLM_ENCRYPTION_KEY`
-environment variable.
-
-Generate a Fernet key for a new environment with:
-
-``` bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+PUBLIC_PLATFORM_URL=https://your-platform.example.com
 ```
 
-Configure the generated key securely in the local environment or
-deployment Secret. Do not commit the key, API tokens, or other
-credentials to source control.
+Only configure variables required by the selected deployment and LLM provider.
 
-**Important:** Back up the encryption key securely. Existing encrypted
-credentials cannot be decrypted without the corresponding key. Do not
-casually rotate or replace the key after credentials have been stored;
-plan a controlled credential re-encryption or reconfiguration procedure
-first.
+Do not commit real credentials, API tokens, database passwords, or private certificates to Git.
 
-### LLM observability
+### LLM configuration
 
-The LLM implementation includes request metrics for monitoring model
-activity, including request counts, token usage where available, and
-request duration. Token usage may not be reported by every provider or
-model.
+The platform supports an OpenAI-compatible LLM integration pattern.
 
-The configured Master LLM is used by the application's LangGraph
-workflows rather than requiring a provider to be hardcoded into the main
-graph.
+A development example previously used:
 
-### Legacy provider-switching scripts
+```text
+Base URL:
+https://llmfoundry.straive.com/gemini/v1beta/openai
 
-The repository may contain scripts such as:
-
--   `scripts/switch-to-llmfoundry.sh`
--   `scripts/switch-to-gemini.sh`
-
-Treat these as legacy or environment-specific utilities. The
-dashboard-backed Master LLM Configuration is the primary provider
-configuration mechanism in the current implementation. Review a script
-before running it, and do not assume it updates the database-backed
-active configuration.
-
-------------------------------------------------------------------------
-
-## RAG and Knowledge Retrieval
-
-The main graph's documentation workflow uses a LangChain retriever to
-find relevant Kubernetes SOP content.
-
-### Main application path
-
-``` mermaid
-flowchart LR
-    Q[User Kubernetes Question]
-    R[LangChain Retriever]
-    DOCS[Retrieved SOP Documents]
-    FORMAT[Format Document Context]
-    PROMPT[Question + Analysis + Context]
-    LLM[Configured Master LLM]
-    A[Markdown Answer]
-
-    Q --> R --> DOCS --> FORMAT --> PROMPT --> LLM --> A
+Model:
+models/gemini-2.5-flash
 ```
 
-The `retrieve_context()` node:
+Provider endpoints and model names should be verified against the selected provider's current documentation.
 
-1.  Extracts the user's question.
-2.  Invokes the configured retriever.
-3.  Formats the returned documents.
-4.  Stores the context and source metadata in graph state.
-5.  Handles retrieval errors by returning empty context and an error
-    message.
+The LLM configuration interface allows administrators to configure and test the selected provider.
 
-The `kubernetes_response()` node uses the retrieved context as its
-primary information source and instructs the model not to invent
-live-cluster details.
+Relevant backend endpoints include:
 
-### Separate custom RAG pipeline
-
-The `retrieval-augmented-generation/rag/` directory contains a separate
-implementation with modules for:
-
--   Loading Kubernetes knowledge-base documents.
--   Splitting Markdown content into chunks.
--   Creating embeddings.
--   Persisting vectors in ChromaDB.
--   Retrieving relevant documents.
--   Generating an answer from retrieved content.
--   Running the pipeline through `pipeline.py`.
-
-The directory also includes retrieval experiments such as basic
-retrieval, structure-aware retrieval, hybrid retrieval, MMR, and LLM
-reranking. These are repository experiments; do not assume every
-experiment is enabled in the production request path.
-
-------------------------------------------------------------------------
-
-## MCP and Live Kubernetes Investigation
-
-The main application's MCP client is `app/mcp_client.py`. It uses the
-MCP Python client with **Streamable HTTP** and connects to the
-configured Kubernetes MCP endpoint.
-
-The Kubernetes manifest `kubernetes-manifests/mcp.yaml` defines a
-Kubernetes MCP server Deployment and a ClusterIP Service on port `8001`
-in the `kube-insightaiv2` namespace.
-
-### Live investigation path
-
-``` mermaid
-flowchart LR
-    GRAPH[LangGraph MCP Workflow]
-    CLIENT[app/mcp_client.py]
-    SVC[ClusterIP Service<br/>Port 8001]
-    SERVER[MCP Server]
-    PYCLIENT[Kubernetes Python Client]
-    API[Kubernetes API Server]
-    OBJECTS[Cluster Resources]
-
-    GRAPH <--> CLIENT
-    CLIENT <--> SVC
-    SVC <--> SERVER
-    SERVER <--> PYCLIENT
-    PYCLIENT <--> API
-    API <--> OBJECTS
+```text
+/api/llm/config
+/api/llm/test
 ```
 
-The MCP server exposes tools for retrieving Kubernetes information. The
-exact set of available operations and access scope depend on
-`app/mcp/server.py`, the Kubernetes Python client configuration, and the
-applicable RBAC manifests.
+---
 
-### Namespace behavior
+## 18. Local Development
 
-The shared `mcp_response()` implementation attempts to extract a
-namespace from the question. When none is specified, it defaults to:
+### Clone the repository
 
-``` text
-kube-insightaiv2
+```bash
+git clone https://gitlab.com/ai-agent8610233/kube-insight-ai-agentv-2.git
+
+cd Kube-InsightAI-Agentv2.0
 ```
 
-For requests involving logs, health checks, ownership, or investigation,
-the workflow first retrieves pods from the selected namespace and uses
-that information to resolve the requested pod or component.
+Use the actual repository checkout directory if it differs from the example.
 
-------------------------------------------------------------------------
+### Create a Python environment
 
-## Observability, Grafana and Monitoring
-
-Kube-InsightAI includes Prometheus instrumentation across the main
-AI-agent execution path. The metrics help make LLM usage, graph
-execution, knowledge retrieval, and live Kubernetes tool calls
-measurable.
-
-The application exposes its Prometheus metrics through the `/metrics`
-endpoint. Prometheus can scrape the application metrics, and the
-collected data can be visualized in Grafana. The monitoring setup also
-uses Grafana Cloud dashboards.
-
-### Observability coverage
-
-  ----------------------------------------------------------------------------------------------------
-  Layer                   What is measured          Example Prometheus metrics
-  ----------------------- ------------------------- --------------------------------------------------
-  LLM                     Request counts by model   `kube_insightai_llm_requests_total`,
-                          and status, input/output  `kube_insightai_llm_input_tokens_total`,
-                          token usage,              `kube_insightai_llm_output_tokens_total`,
-                          token-usage-unavailable   `kube_insightai_llm_request_duration_seconds`
-                          events, and request       
-                          duration                  
-
-  Agent                   Agent run counts by       `kube_insightai_agent_runs_total`,
-                          status, run duration, and `kube_insightai_agent_run_duration_seconds`,
-                          errors by error type      `kube_insightai_agent_errors_total`
-
-  LangGraph               Execution counts,         `kube_insightai_agent_node_executions_total`,
-                          duration, and errors for  `kube_insightai_agent_node_duration_seconds`,
-                          individual graph nodes    `kube_insightai_agent_node_errors_total`
-
-  RAG                     Retrieval outcomes,       `kube_insightai_rag_retrievals_total`,
-                          retrieval duration,       `kube_insightai_rag_retrieval_duration_seconds`,
-                          number of retrieved       `kube_insightai_rag_documents_retrieved`,
-                          documents, and            `kube_insightai_rag_errors_total`
-                          retrieval/processing      
-                          errors                    
-
-  MCP                     Tool invocation counts by `kube_insightai_mcp_tool_calls_total`,
-                          server/tool/status,       `kube_insightai_mcp_tool_duration_seconds`,
-                          invocation duration, and  `kube_insightai_mcp_tool_errors_total`
-                          errors                    
-  ----------------------------------------------------------------------------------------------------
-
-The LangGraph node metrics identify activity in the instrumented nodes,
-including `analyze`, `router`, `retrieve_context`, `kubernetes`, `mcp`,
-`rca`, `general`, and `remediation`.
-
-MCP duration measures the complete client-side invocation, including
-session initialization, the tool call, and session cleanup. It should
-therefore be interpreted as end-to-end MCP client invocation time rather
-than only the remote tool's internal processing time.
-
-### Monitoring architecture
-
-``` mermaid
-flowchart LR
-    APP[Kube-InsightAI FastAPI Agent]
-    METRICS["/metrics endpoint"]
-    PROM[Prometheus]
-    CLOUD[Grafana Cloud]
-    DASH[Observability Dashboards]
-
-    APP --> METRICS
-    PROM -->|Scrapes metrics| METRICS
-    PROM -->|Remote write| CLOUD
-    CLOUD --> DASH
-```
-
-------------------------------------------------------------------------
-
-## Remediation Safety
-
-Kube-InsightAI currently has two distinct remediation-related behaviors:
-
-1.  **Standalone proposal workflow:** Builds a remediation proposal from
-    the request and returns the action, resource kind, resource name,
-    namespace, and reason. It explicitly states that no Kubernetes
-    operation was executed.
-2.  **Evidence-based remediation request:** When the request explicitly
-    asks for remediation based on live evidence, the router sends it
-    through MCP investigation and RCA so recommendations can be based on
-    collected evidence.
-
-The RCA prompt directs the model to:
-
--   Avoid inventing resource state, events, logs, timestamps, or
-    configuration.
--   Distinguish confirmed evidence from likely causes and possible
-    contributing factors.
--   State a confidence level and explain uncertainty.
--   Prioritize targeted diagnostics and low-risk checks before
-    disruptive changes.
--   Flag risky operations and provide manual verification steps.
-
-**No automatic remediation execution is established by the reviewed
-graph code.** Any future execution feature should include explicit
-authorization, least-privilege RBAC, approval gates where appropriate,
-audit logging, and post-action verification.
-
-------------------------------------------------------------------------
-
-## Running Locally
-
-The exact dependency set and startup command should match your current
-environment and `requirements.txt`. The following is a general local
-setup for the FastAPI application.
-
-### 1. Clone the repository
-
-``` bash
-git clone <your-repository-url>
-cd <your-repository-directory>
-```
-
-Replace the placeholders with your repository URL and directory name.
-
-### 2. Create and activate a virtual environment
-
-Linux/macOS:
-
-``` bash
+```bash
 python3 -m venv .venv
+
 source .venv/bin/activate
-```
 
-Windows PowerShell:
-
-``` powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-### 3. Install dependencies
-
-``` bash
 python -m pip install --upgrade pip
+```
+
+### Install dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-If you are developing or running the MCP server separately, review
-`requirements-mcp.txt` and install the dependencies required for that
-component.
+### Configure environment variables
 
-### 4. Configure environment variables
+Set the database, MCP, and LLM configuration required by the selected development setup.
 
-Create `.env` from `.env.example` if it contains the settings for your
-current environment.
+### Start the backend
 
-The Master LLM credential encryption key must be available to the
-backend:
+For a development setup:
 
-``` dotenv
-LLM_ENCRYPTION_KEY=your_fernet_encryption_key
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-Generate a key with:
+The backend requires its configured dependencies, including PostgreSQL and MCP, to be reachable for full functionality.
 
-``` bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+---
+
+## 19. Kubernetes Deployment
+
+Kube-InsightAI is designed to run as separate Kubernetes workloads.
+
+### Application workloads
+
+| Workload | Responsibility |
+|---|---|
+| Agent | FastAPI backend and AI application logic. |
+| MCP server | Kubernetes investigation tools. |
+| Executor | Approved remediation operations. |
+| Frontend | Dashboard and Nginx reverse proxy. |
+| PostgreSQL | Application database, deployed separately. |
+
+### Example namespace
+
+```bash
+kubectl create namespace kube-insightaiv2
 ```
 
-Also configure the database, authentication, MCP endpoint, and other
-application settings required by your local environment. The LLM
-provider, model, token, base URL, authentication header, and temperature
-are configured through the administrator dashboard after the application
-is running.
+PostgreSQL is maintained separately in the `postgresql` namespace in the current environment.
 
-Do not commit `.env`, encryption keys, API tokens, or real credentials
-to source control.
+### Inspect deployments
 
-### 5. Start the API
-
-From the repository root:
-
-``` bash
-uvicorn app.main:app --reload
-```
-
-The FastAPI application defines a root health endpoint at `/` that
-returns a simple service status. With the default Uvicorn port, it is
-available at:
-
-``` text
-http://127.0.0.1:8000/
-```
-
-FastAPI's interactive API documentation is normally available at `/docs`
-when enabled by the application configuration.
-
-> The API process alone does not guarantee that the frontend, database,
-> LLM provider, or MCP server is configured and reachable. Configure and
-> start each required dependency for the workflows you want to test.
-
-------------------------------------------------------------------------
-
-## Kubernetes Deployment
-
-Kubernetes manifests are stored in `kubernetes-manifests/`.
-
-Relevant files include:
-
-  -----------------------------------------------------------------------
-  Manifest                            Purpose indicated by the filename
-  ----------------------------------- -----------------------------------
-  `namespace.yaml`                    Application namespace
-
-  `agent.yaml`                        Agent/backend deployment resources
-
-  `frontend.yaml`                     Frontend deployment/service
-                                      resources
-
-  `mcp.yaml`                          Kubernetes MCP server Deployment
-                                      and ClusterIP Service
-
-  `kube-insightai-rbac.yaml`          Kubernetes access permissions for
-                                      the application
-
-  `app-admin-rbac.yaml`               Application administration-related
-                                      RBAC resources
-
-  `approval-rbac.yaml`                Approval-related RBAC resources
-
-  `kube-insightai-pv.yaml`            Persistent volume resources
-  -----------------------------------------------------------------------
-
-Before deploying:
-
-1.  Review image names and tags in the manifests.
-2.  Confirm the namespace and Service names match the application
-    configuration.
-3.  Create or update Kubernetes Secrets for database credentials,
-    `LLM_ENCRYPTION_KEY`, and other sensitive configuration.
-4.  Verify ServiceAccount bindings and RBAC permissions grant only the
-    required access.
-5.  Confirm storage configuration matches your cluster's available
-    storage.
-6.  Apply manifests in the order required by their dependencies.
-7.  Verify pod readiness, Services, and logs after deployment.
-
-Example inspection commands:
-
-``` bash
-kubectl get namespaces
-kubectl get pods -n kube-insightaiv2
-kubectl get services -n kube-insightaiv2
+```bash
 kubectl get deployments -n kube-insightaiv2
-kubectl logs deployment/kube-insightaiv2-mcp -n kube-insightaiv2
 ```
 
-The final command assumes the MCP Deployment is named
-`kube-insightaiv2-mcp`, as shown in the supplied manifest. Confirm
-actual resource names before running commands in a different
-environment.
+### Inspect pods
 
-The repository includes a `Jenkinsfile` and Dockerfiles for the
-application, frontend, and MCP server. Review those files for the
-current build, image-tagging, and deployment pipeline details.
+```bash
+kubectl get pods -n kube-insightaiv2 -o wide
+```
 
-------------------------------------------------------------------------
+### Inspect services
 
-## Testing
+```bash
+kubectl get svc -n kube-insightaiv2
+```
 
-The repository contains tests under `tests/` and additional
-API/integration scripts under `scripts/`.
+### Inspect application logs
 
-Run the configured pytest suite from the repository root:
+Agent:
 
-``` bash
+```bash
+kubectl logs deployment/kube-insightaiv2-agent \
+  -n kube-insightaiv2
+```
+
+MCP server:
+
+```bash
+kubectl logs deployment/kube-insightaiv2-mcp \
+  -n kube-insightaiv2
+```
+
+Executor:
+
+```bash
+kubectl logs deployment/kube-insightaiv2-executor \
+  -n kube-insightaiv2
+```
+
+Frontend:
+
+```bash
+kubectl logs deployment/kube-insightaiv2-frontend \
+  -n kube-insightaiv2
+```
+
+Deployment names should be checked against the active manifests before running commands.
+
+### Container images
+
+The project uses separate images for its main application components.
+
+Example image naming:
+
+```text
+95337/kube-insightaiv2-agent
+95337/kube-insightaiv2-execution-image
+95337/kube-insightaiv2-frontend
+95337/kube-insightaiv2-mcp-server
+```
+
+Use the image tags produced by the current CI/CD build rather than assuming a fixed tag.
+
+### CI/CD
+
+The Jenkins pipeline builds and deploys the application components using the build number as the image tag.
+
+The pipeline is responsible for:
+
+1. Checking out source code.
+2. Building application images.
+3. Tagging images.
+4. Publishing images to the configured registry.
+5. Updating Kubernetes workloads.
+6. Verifying deployment results.
+
+Actual deployment behavior is defined by the current `Jenkinsfile`.
+
+---
+
+## 20. Database Migrations
+
+Alembic manages PostgreSQL schema changes.
+
+### Inspect current migration state
+
+```bash
+alembic current
+```
+
+### Inspect migration history
+
+```bash
+alembic history
+```
+
+### Apply migrations
+
+```bash
+alembic upgrade head
+```
+
+### Multi-cluster migration
+
+The initial multi-cluster registry migration is identified as:
+
+```text
+20261216_0001
+```
+
+It introduced the initial cluster registry tables and associated existing local-cluster records.
+
+Before applying database migrations in a production environment:
+
+1. Verify the database connection.
+2. Create and validate a database backup.
+3. Review the migration.
+4. Apply the migration.
+5. Confirm the Alembic revision.
+6. Verify the affected tables and records.
+
+Never assume a migration succeeded without checking its output and database state.
+
+---
+
+## 21. Multi-Cluster Management
+
+The cluster registry provides the foundation for centralized cluster management.
+
+### Local cluster
+
+The existing local Kubernetes environment is represented as a registered cluster.
+
+### Adding a cluster
+
+The intended administrator workflow is:
+
+1. Open the Clusters section.
+2. Select Add Cluster.
+3. Enter the cluster name and description.
+4. Select the connection method.
+5. Create the registration record.
+6. Follow the enrollment instructions for the selected connection method.
+7. Verify connectivity before treating the cluster as operational.
+
+### Cluster selection
+
+The dashboard provides cluster and namespace selection.
+
+Cluster-specific requests should use the selected cluster context rather than silently falling back to the local environment.
+
+### Important implementation distinction
+
+Cluster metadata, registration credentials, agent connectivity, and live Kubernetes access are separate concerns.
+
+A cluster can exist in the registry without being connected. The application should communicate this distinction clearly through its connection status and health reporting.
+
+---
+
+## 22. Monitoring and Observability
+
+Kube-InsightAI exposes application and operational information for monitoring.
+
+### Backend metrics
+
+The backend includes:
+
+```text
+/metrics
+```
+
+### Application endpoints
+
+The application includes API endpoints for cluster information and operational data, including:
+
+```text
+/api/cluster/namespaces
+```
+
+The exact API routes should be confirmed against the current FastAPI router definitions.
+
+### Kubernetes diagnostics
+
+Useful commands:
+
+```bash
+kubectl get nodes -o wide
+
+kubectl get pods -A
+
+kubectl get events -A --sort-by=.lastTimestamp
+
+kubectl top nodes
+
+kubectl top pods -A
+```
+
+The `kubectl top` commands require a functioning metrics pipeline.
+
+### Health verification
+
+Verify the following independently:
+
+- Frontend responds.
+- Backend responds.
+- PostgreSQL is reachable.
+- MCP server is reachable.
+- Kubernetes API access works.
+- Executor is healthy.
+- LLM provider configuration is valid.
+
+A running pod alone does not prove that the complete application workflow is functional.
+
+---
+
+## 23. Testing
+
+The project uses automated tests to validate application behavior.
+
+Run the test suite:
+
+```bash
 pytest
 ```
 
-You can also run an individual test file, for example:
+For more detailed output:
 
-``` bash
-pytest tests/test_remediation.py
-pytest tests/test_remediation_api.py
-pytest tests/test_remediation_persistence.py
-pytest tests/test_database_migration.py
+```bash
+pytest -v
 ```
 
-Additional scripts cover areas such as authentication,
-authorization/RBAC, administration APIs, audit APIs, MCP clients,
-LangGraph, and remediation. Inspect each script before running it
-because some may require a live API, a Kubernetes cluster, configured
-credentials, or other services.
+For coverage, if the coverage dependency is installed:
 
-For CI/CD, configure the pipeline to fail when the required automated
-tests fail. Run tests before building and publishing deployment images.
+```bash
+pytest --cov=app --cov-report=term-missing
+```
 
-------------------------------------------------------------------------
+### Suggested validation areas
 
-## Security Notes
+| Area | Validation |
+|---|---|
+| Authentication | Login, permissions, and protected endpoints. |
+| Cluster registry | Cluster creation, retrieval, and metadata. |
+| Kubernetes integration | MCP tool responses and access permissions. |
+| AI workflows | Investigation orchestration and evidence handling. |
+| RAG | Retrieval and context generation. |
+| LLM configuration | Provider configuration and connection tests. |
+| Remediation | Proposal, approval, execution authorization, and audit. |
+| Database | Models, migrations, and persistence. |
+| Frontend | Navigation, dashboard data, and API integration. |
 
--   Keep `.env`, API tokens, passwords, encryption keys, and Kubernetes
-    Secret values out of Git.
--   Use `.env.example` for placeholder values only.
--   Protect `LLM_ENCRYPTION_KEY` and retain a secure backup. Losing the
-    key can make previously encrypted LLM credentials unusable.
--   Restrict Kubernetes access through least-privilege RBAC and a
-    dedicated ServiceAccount.
--   Review the exact permissions granted to the agent and MCP server
-    before exposing them to a cluster.
--   Protect authentication and administrative endpoints.
--   Avoid logging credentials or sensitive application data.
--   Treat live-cluster output and logs as operationally sensitive.
--   Validate remediation targets and require appropriate authorization
-    before any future execution capability.
--   Do not grant broad permissions or remove control-plane taints just
-    to make a workload schedule.
--   Use image tags that can be traced to a specific build and follow
-    your organization's image-scanning and deployment practices.
+Live cluster integration tests should be run against a controlled Kubernetes environment.
 
-------------------------------------------------------------------------
+---
 
-## Troubleshooting
+## 24. Security
 
-### LLM configuration or connection failure
+Security is a core requirement because Kube-InsightAI can access operational infrastructure and execute approved Kubernetes actions.
 
-1.  Confirm that the application database is reachable.
-2.  Verify that `LLM_ENCRYPTION_KEY` is configured in the backend
-    environment.
-3.  Confirm that the selected provider, model name, and API Base URL are
-    correct.
-4.  Verify that the provider API token is valid and has the required
-    permissions.
-5.  Use the dashboard's **Test Connection** function.
-6.  Inspect backend logs for provider, network, TLS, or authentication
-    errors.
+### Authentication and authorization
 
-If encrypted credentials cannot be decrypted, verify that the
-application is using the same Fernet encryption key that was used to
-encrypt them. Do not replace the key casually after credentials have
-been stored.
+- Protect application APIs.
+- Enforce role-based access.
+- Restrict administrative configuration.
+- Restrict remediation approval to authorized users.
+- Validate user identity for protected operations.
 
-Do not paste tokens or encryption keys into logs, issue trackers, or
-public repositories.
+### Kubernetes access
 
-### MCP connection failure
+- Use dedicated service accounts.
+- Apply least-privilege RBAC.
+- Separate investigation permissions from remediation permissions.
+- Avoid granting cluster-admin access unless strictly required and explicitly justified.
 
-1.  Confirm the MCP Deployment is ready.
-2.  Check the ClusterIP Service name and port.
-3.  Confirm the configured `KUBERNETES_MCP_URL` matches the in-cluster
-    Service and MCP endpoint path.
-4.  Inspect MCP server logs.
-5.  Verify the ServiceAccount and RBAC permissions allow the requested
-    operation.
+### Secrets
 
-### RAG returns no useful context
+- Store database credentials in Kubernetes Secrets or an appropriate secrets manager.
+- Protect LLM tokens.
+- Do not commit secrets to source control.
+- Avoid logging sensitive credentials.
+- Rotate credentials when required.
 
-1.  Confirm the configured main retriever is available.
-2.  Verify the Kubernetes SOP documents are present and indexed as
-    expected.
-3.  Inspect retrieval logs and document metadata.
-4.  Remember that the main graph uses the retriever from `lc_demos/`;
-    the separate custom pipeline under
-    `retrieval-augmented-generation/rag/` is not automatically the
-    active main-graph retriever.
+### Remediation controls
 
-### Live investigation lacks enough evidence
+- Do not execute AI recommendations automatically.
+- Validate approval and authorization.
+- Validate target cluster and namespace.
+- Record execution results.
+- Maintain audit history.
 
-The RCA workflow is designed to acknowledge insufficient evidence
-instead of inventing a cause. Check that the MCP tool call succeeded and
-that the returned context includes relevant pod state, owner
-information, events, and logs.
+### Remote agent security
 
-### Kubernetes resource not found
+Remote enrollment must use authenticated communication and protected credentials. Registration tokens should be short-lived, one-time-use, and revocable.
 
-1.  Confirm the requested namespace.
-2.  Remember that the MCP workflow defaults to `kube-insightaiv2` if no
-    namespace is detected.
-3.  Verify the resource name against the actual cluster.
-4.  Check that the MCP server's Kubernetes identity has permission to
-    list or inspect the resource.
+---
 
-------------------------------------------------------------------------
+## 25. Troubleshooting
 
-**Project:** Kube-InsightAI-Agent v2.0\
-**Documentation:** This README describes the documented application
-architecture and configuration. Verify implementation details against
-the current source code and deployment manifests before applying
-operational changes.
+### Backend is not starting
+
+Inspect the agent logs:
+
+```bash
+kubectl logs deployment/kube-insightaiv2-agent \
+  -n kube-insightaiv2
+```
+
+Check:
+
+- Database URL.
+- Database credentials.
+- PostgreSQL availability.
+- Required environment variables.
+- Application import errors.
+
+### PostgreSQL connection failure
+
+Verify the database service and credentials:
+
+```bash
+kubectl get pods -n postgresql
+
+kubectl get svc -n postgresql
+```
+
+Check that the application uses the expected PostgreSQL driver URL:
+
+```text
+postgresql+psycopg://
+```
+
+### MCP server unavailable
+
+Check the MCP deployment:
+
+```bash
+kubectl get pods -n kube-insightaiv2
+
+kubectl get svc -n kube-insightaiv2
+```
+
+Verify the configured endpoint:
+
+```bash
+KUBERNETES_MCP_URL=http://kube-insightaiv2-mcp:8001/mcp
+```
+
+Also verify:
+
+- Service DNS.
+- Service endpoints.
+- MCP server logs.
+- Network connectivity.
+- Kubernetes service account permissions.
+
+### Kubernetes metrics unavailable
+
+Check:
+
+```bash
+kubectl top nodes
+
+kubectl top pods -A
+```
+
+If metrics are unavailable, verify Metrics Server and its API registration.
+
+### Pods cannot pull images
+
+Inspect pod events:
+
+```bash
+kubectl describe pod POD_NAME \
+  -n kube-insightaiv2
+```
+
+Check:
+
+- Image name.
+- Image tag.
+- Registry credentials.
+- DNS resolution.
+- Network connectivity.
+- Image pull policy.
+
+### Node readiness is missing
+
+Inspect node conditions:
+
+```bash
+kubectl get nodes
+
+kubectl describe node NODE_NAME
+```
+
+The dashboard should use Kubernetes node conditions to determine Ready and NotReady counts.
+
+### Frontend cannot reach the backend
+
+Verify:
+
+- Nginx API proxy configuration.
+- Backend service name.
+- Backend service port.
+- Kubernetes service endpoints.
+- Browser network requests.
+- Frontend and backend logs.
+
+### LLM request fails
+
+Check:
+
+- Provider endpoint.
+- Model name.
+- API token.
+- Project name if required by the provider.
+- Authorization header.
+- Provider availability.
+- Backend LLM configuration and test response.
+
+---
+
+## 26. Current Implementation Status
+
+The following table distinguishes implemented foundations from functionality that still requires further validation.
+
+| Area | Status |
+|---|---|
+| FastAPI application | Implemented |
+| PostgreSQL integration | Implemented |
+| Alembic migrations | Implemented |
+| Kubernetes MCP integration | Implemented |
+| AI investigation workflows | Implemented |
+| LLM configuration | Implemented |
+| RAG components | Present in repository |
+| Pearl White dashboard | Implemented |
+| Cluster registry database | Implemented |
+| Local cluster registration | Implemented |
+| Existing operational record association | Completed for initial migration |
+| Cluster inventory interface | Implemented |
+| Node readiness dashboard visibility | Implemented |
+| Remediation proposal and approval foundation | Implemented |
+| Separate executor service | Implemented |
+| Remote Agent/Gateway enrollment | Requires end-to-end validation |
+| Remote cluster connectivity | Pending validation |
+| Production-grade remote agent lifecycle | Further development required |
+
+### Multi-cluster migration result
+
+The initial migration added the cluster registry tables and associated existing records with the seeded Local Cluster.
+
+The migration was applied successfully in the current development environment.
+
+Remote enrollment and remote Kubernetes connectivity should not be considered production-validated until tested across separate reachable environments.
+
+---
+
+## 27. Roadmap
+
+### Phase 1 — Core platform
+
+- [x] FastAPI backend.
+- [x] PostgreSQL persistence.
+- [x] Kubernetes MCP integration.
+- [x] AI investigation workflow foundation.
+- [x] LLM configuration.
+- [x] Dashboard foundation.
+- [x] Initial remediation workflow.
+
+### Phase 2 — Multi-cluster foundation
+
+- [x] Cluster registry database models.
+- [x] Initial Alembic migration.
+- [x] Local cluster registration.
+- [x] Cluster inventory UI foundation.
+- [x] Existing record association with Local Cluster.
+- [x] Cluster and namespace selection foundation.
+
+### Phase 3 — Remote cluster connectivity
+
+- [ ] Complete remote agent enrollment lifecycle.
+- [ ] Validate secure one-time registration.
+- [ ] Implement and validate agent health reporting.
+- [ ] Validate remote cluster authentication.
+- [ ] Validate remote MCP or gateway communication.
+- [ ] Test remote namespace and workload discovery.
+- [ ] Test credential rotation and revocation.
+
+### Phase 4 — AI intelligence improvements
+
+- [ ] More advanced investigation planning.
+- [ ] Improved evidence correlation.
+- [ ] Stronger root-cause validation.
+- [ ] Investigation confidence and evidence presentation.
+- [ ] Expanded Kubernetes knowledge coverage.
+
+### Phase 5 — Enterprise readiness
+
+- [ ] Comprehensive role and permission model.
+- [ ] Production-grade secret management.
+- [ ] Improved audit reporting.
+- [ ] Resilience and recovery testing.
+- [ ] Multi-cluster operational testing.
+- [ ] Performance and scalability testing.
+
+---
+
+## 28. Contributing
+
+Contributions should follow the project's modular architecture and security principles.
+
+### Development guidelines
+
+1. Keep frontend, backend, MCP, and executor responsibilities separated.
+2. Use database migrations for schema changes.
+3. Add tests for new backend behavior.
+4. Validate Kubernetes permissions before introducing new tools.
+5. Keep secrets out of source control.
+6. Preserve approval requirements for destructive remediation.
+7. Document new environment variables and deployment requirements.
+8. Update architecture diagrams when component relationships change.
+9. Follow the architecture color legend when creating new diagrams.
+
+### Suggested contribution workflow
+
+```bash
+git checkout -b feature/your-feature-name
+
+git add .
+
+git commit -m "Add: describe your change"
+
+git push origin feature/your-feature-name
+```
+
+Open a merge request and include relevant tests and deployment notes.
+
+---
+
+## 29. Project Vision
+
+Kube-InsightAI aims to evolve into an intelligent Kubernetes operations platform that helps teams understand, investigate, and manage complex Kubernetes environments.
+
+The long-term direction is to combine:
+
+- Centralized multi-cluster management.
+- Live Kubernetes intelligence.
+- AI-assisted root-cause analysis.
+- Knowledge-grounded troubleshooting.
+- Controlled remediation.
+- Operational auditability.
+- Secure remote cluster connectivity.
+
+The guiding principle is simple:
+
+**Understand the evidence. Explain the problem. Recommend the action. Require authorization before execution.**
+
+---
+
+## License
+
+Add the project's selected license and copyright information here before publishing or distributing the repository.
