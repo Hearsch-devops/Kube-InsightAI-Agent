@@ -53,6 +53,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 from app.mcp.remediation import build_remediation_proposal
 
+from pydantic import ValidationError
+from app.langgraph.schemas import IntentCategory, StructuredIntent
 from app.langgraph.state import AgentState
 from app.llm.llm import get_chat_model
 
@@ -237,14 +239,92 @@ def extract_question(state: AgentState) -> str:
 
     raise ValueError("No user question found in graph state")
 
+_MARKDOWN_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+
+
+def _extract_analysis_and_intent(raw_text: str) -> tuple[str, StructuredIntent | None]:
+    """Parse single-call LLM analysis JSON into (analysis_text, structured_intent).
+
+    Falls back cleanly to preserving the original analysis text with structured_intent=None
+    on malformed JSON, missing keys, or Pydantic validation failures. Never fabricates an intent.
+    """
+
+    cleaned = raw_text.strip() if isinstance(raw_text, str) else ""
+    if not cleaned:
+        logger.warning("Structured intent extraction skipped: empty LLM response")
+        return "", None
+
+    candidate = cleaned
+    fence_match = _MARKDOWN_FENCE_RE.match(cleaned)
+    if fence_match:
+        candidate = fence_match.group(1).strip()
+
+    try:
+        payload = json.loads(candidate)
+    except json.JSONDecodeError:
+        logger.warning("Structured intent extraction skipped: response was not valid JSON")
+        return cleaned, None
+
+    if not isinstance(payload, dict):
+        logger.warning("Structured intent extraction skipped: JSON payload was not an object")
+        return cleaned, None
+
+    raw_analysis = payload.get("analysis")
+    if isinstance(raw_analysis, str):
+        analysis_text = raw_analysis.strip()
+    else:
+        logger.warning("Structured intent extraction: missing or non-string 'analysis' field")
+        analysis_text = cleaned
+
+    intent_payload = payload.get("structured_intent")
+    if not isinstance(intent_payload, dict):
+        logger.warning("Structured intent extraction skipped: missing or invalid 'structured_intent' object")
+        return analysis_text, None
+
+    try:
+        intent = StructuredIntent.model_validate(intent_payload)
+    except ValidationError as exc:
+        error_fields = sorted(
+            {
+                ".".join(str(part) for part in err.get("loc", ())) or "<root>"
+                for err in exc.errors()
+            }
+        )
+        logger.warning(
+            "Structured intent validation failed for fields: %s",
+            ", ".join(error_fields),
+        )
+        return analysis_text, None
+
+    return analysis_text, intent
+
+
 async def analyze_question(state: AgentState) -> dict:
-    """Analyze the user's question using the configured LLM."""
+    """Analyze the user's question and extract validated StructuredIntent in one LLM call."""
 
     question = extract_question(state)
     llm = get_chat_model()
+    valid_categories = ", ".join(category.value for category in IntentCategory)
 
     prompt = f"""
-Analyze the following user question in one short, useful sentence.
+Analyze the following user question and return ONLY a JSON object with this exact shape:
+{{
+  "analysis": "<one short, useful sentence analyzing the user question>",
+  "structured_intent": {{
+    "category": "<one of: {valid_categories}>",
+    "target_kind": "<Kubernetes resource kind or null>",
+    "target_name": "<explicit resource name or null>",
+    "namespace": "<explicit namespace or null>",
+    "time_window": "<explicit time window or null>",
+    "needs_rca": <true or false>,
+    "ambiguity_reason": "<short reason if ambiguous, otherwise null>"
+  }}
+}}
+
+Rules:
+- Return valid JSON only (no markdown prose outside the JSON object).
+- Do not include any extra keys.
+- Use null for optional fields that are not explicitly present in the question.
 
 Question:
 {question}
@@ -252,11 +332,16 @@ Question:
 
     try:
         response = await llm.ainvoke(prompt)
+        raw_content = "" if response is None or response.content is None else str(response.content)
+        analysis_text, structured_intent = _extract_analysis_and_intent(raw_content)
 
-        return {
+        result: dict = {
             "question": question,
-            "analysis": str(response.content),
+            "analysis": analysis_text,
         }
+        if structured_intent is not None:
+            result["structured_intent"] = structured_intent
+        return result
 
     except Exception:
         logger.exception("Question analysis failed")

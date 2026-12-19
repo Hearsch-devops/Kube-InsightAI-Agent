@@ -4,6 +4,8 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
+from app.langgraph.schemas import StructuredIntent
+
 
 class AgentState(TypedDict, total=False):
     """Shared state passed between LangGraph nodes."""
@@ -16,6 +18,7 @@ class AgentState(TypedDict, total=False):
 
     question: str
     analysis: str
+    structured_intent: StructuredIntent
     route: Literal["kubernetes", "mcp", "general", "remediation"]
 
     remediation_proposal: dict
