@@ -708,6 +708,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             const memoryUsagePercent =
                 data.resources?.memory?.usage_percent;
 
+            const clustersNodesReadyElement =
+                document.getElementById("clustersNodesReady");
             const readyNodesElement =
                 document.getElementById("readyNodes");
             const notReadyNodesElement =
@@ -720,6 +722,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                 document.getElementById("cpuUsage");
             const memoryUsageElement =
                 document.getElementById("memoryUsage");
+
+            if (clustersNodesReadyElement) {
+                clustersNodesReadyElement.textContent =
+                    `${readyNodes} / ${totalNodes}`;
+            }
 
             if (readyNodesElement) {
                 readyNodesElement.textContent = `${readyNodes} ready`;
