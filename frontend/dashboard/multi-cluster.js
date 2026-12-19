@@ -92,18 +92,45 @@
     }
 
     async function copyToClipboard(text, buttonEl, label) {
-        if (!text) return;
+        if (!text) {
+            showToast(`Nothing to copy for ${label.toLowerCase()}.`);
+            return;
+        }
+
         try {
-            await navigator.clipboard.writeText(text);
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const textarea = document.createElement("textarea");
+                textarea.value = text;
+                textarea.style.position = "fixed";
+                textarea.style.opacity = "0";
+                textarea.style.pointerEvents = "none";
+
+                document.body.appendChild(textarea);
+                textarea.focus();
+                textarea.select();
+
+                const copied = document.execCommand("copy");
+                textarea.remove();
+
+                if (!copied) {
+                    throw new Error("Clipboard fallback failed");
+                }
+            }
+
             showToast(`${label} copied.`);
+
             if (buttonEl) {
                 const orig = buttonEl.textContent;
                 buttonEl.textContent = "Copied";
+
                 window.setTimeout(() => {
                     buttonEl.textContent = orig;
                 }, 1500);
             }
-        } catch {
+        } catch (error) {
+            console.error("Clipboard copy failed:", error);
             showToast(`Could not copy ${label.toLowerCase()}.`);
         }
     }
