@@ -18,12 +18,22 @@ from app.auth import (
     require_roles,
 )
 
+from fastapi import Query
 from app.database import (
     ApprovalDecision,
     AuditEvent,
+    Cluster,
     RemediationProposal,
     User,
     UserNotification,
+)
+from app.monitoring.incident_metrics import INCIDENT_AUTH_DENIALS_TOTAL
+from app.services.cluster_registry import (
+    ClusterAccessDeniedError,
+    ClusterNotFoundError,
+    ClusterRevokedError,
+    get_cluster,
+    list_clusters,
 )
 
 router = APIRouter(prefix="/remediation", tags=["Remediation"])
@@ -40,6 +50,7 @@ class ExecutionRequest(BaseModel):
 
 class ProposalResponse(BaseModel):
     id: int
+    cluster_id: str | None = None
     action: str
     namespace: str
     deployment: str | None
@@ -63,6 +74,7 @@ def proposal_response(proposal: RemediationProposal) -> dict:
 
     return {
         "id": proposal.id,
+        "cluster_id": str(proposal.cluster_id) if proposal.cluster_id is not None else None,
         "action": proposal.action,
         "namespace": proposal.namespace,
         "deployment": (
@@ -80,12 +92,48 @@ def proposal_response(proposal: RemediationProposal) -> dict:
         "created_at": proposal.created_at.isoformat(),
     }
 
+
+
+def _authorize_proposal_cluster(
+    db: Session,
+    proposal: RemediationProposal | None,
+    current_user: User,
+    *,
+    surface: str,
+) -> Cluster:
+    """Authorize access to a proposal's cluster; return uniform 404 to prevent IDOR."""
+    if proposal is None or proposal.cluster_id is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    try:
+        return get_cluster(db, proposal.cluster_id, current_user)
+    except (ClusterNotFoundError, ClusterAccessDeniedError, ClusterRevokedError) as exc:
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface=surface).inc()
+        raise HTTPException(status_code=404, detail="Proposal not found") from exc
+
+
 @router.get("/proposals", response_model=list[ProposalResponse])
 def list_proposals(
+    cluster_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = select(RemediationProposal)
+    if cluster_id is not None:
+        try:
+            target = get_cluster(db, cluster_id, current_user)
+        except (ClusterNotFoundError, ClusterAccessDeniedError, ClusterRevokedError) as exc:
+            INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_list").inc()
+            raise HTTPException(status_code=404, detail="Cluster not found") from exc
+        allowed_cluster_ids = [target.id]
+    else:
+        allowed_clusters = list_clusters(db, current_user)
+        allowed_cluster_ids = [c.id for c in allowed_clusters if c.status != "revoked"]
+
+    if not allowed_cluster_ids:
+        return []
+
+    query = select(RemediationProposal).where(
+        RemediationProposal.cluster_id.in_(allowed_cluster_ids)
+    )
 
     if current_user.role == "user":
         query = query.where(
@@ -108,12 +156,7 @@ def get_proposal(
     current_user: User = Depends(get_current_user),
 ):
     proposal = db.get(RemediationProposal, proposal_id)
-
-    if proposal is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Proposal not found",
-        )
+    _authorize_proposal_cluster(db, proposal, current_user, surface="remediation_get")
 
     if (
         current_user.role == "user"
@@ -133,12 +176,7 @@ def get_proposal_history(
     current_user: User = Depends(require_roles("admin", "approver")),
 ):
     proposal = db.get(RemediationProposal, proposal_id)
-
-    if proposal is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Proposal not found",
-        )
+    _authorize_proposal_cluster(db, proposal, current_user, surface="remediation_history")
 
     decisions = db.scalars(
         select(ApprovalDecision)
@@ -191,6 +229,14 @@ def decide_proposal(
         "proposal_approved"
         if decision == "approve"
         else "proposal_rejected"
+    )
+
+    target_proposal = db.get(RemediationProposal, proposal_id)
+    _authorize_proposal_cluster(
+        db,
+        target_proposal,
+        current_user,
+        surface=f"remediation_{decision}",
     )
 
     try:
@@ -248,6 +294,7 @@ def decide_proposal(
 
         db.add(
             AuditEvent(
+                cluster_id=proposal.cluster_id,
                 proposal_id=proposal_id,
                 actor=current_user.username,
                 event_type=event_type,
@@ -362,11 +409,17 @@ def execute_proposal(
         )
 
     proposal = db.get(RemediationProposal, proposal_id)
-
-    if proposal is None:
+    target_cluster = _authorize_proposal_cluster(
+        db,
+        proposal,
+        current_user,
+        surface="remediation_execute",
+    )
+    if target_cluster.connection_method != "local":
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_remote_blocked").inc()
         raise HTTPException(
-            status_code=404,
-            detail="Proposal not found.",
+            status_code=403,
+            detail="Remote cluster remediation execution is not supported.",
         )
 
     if proposal.status != "approved":

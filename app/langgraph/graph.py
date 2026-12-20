@@ -3515,6 +3515,41 @@ async def rca_response(state: AgentState) -> dict:
         assessment=finding_assessment,
     )
 
+    related_incidents: list[dict] = []
+    incident_retrieval_status = "empty"
+    historical_incidents_section = ""
+    try:
+        from app.database import SessionLocal
+        from app.langgraph.incident_memory import (
+            extract_symptom_codes_from_evidence,
+            format_historical_incidents_for_prompt,
+        )
+        from app.services.incident_retrieval import retrieve_related_incidents
+
+        cluster_id_val = state.get("cluster_id")
+        if cluster_id_val:
+            _symptom_codes = extract_symptom_codes_from_evidence(evidence_items)
+            with SessionLocal() as _inc_db:
+                _items, _status = retrieve_related_incidents(
+                    _inc_db,
+                    cluster_id=cluster_id_val,
+                    namespace=state.get("requested_namespace"),
+                    symptom_codes=_symptom_codes,
+                    limit=5,
+                )
+            incident_retrieval_status = str(_status or "empty")
+            related_incidents = list(_items or [])
+            if related_incidents:
+                historical_incidents_section = (
+                    "\n" + format_historical_incidents_for_prompt(related_incidents) + "\n"
+                )
+        else:
+            incident_retrieval_status = "empty"
+    except Exception:
+        logger.exception("Historical incident retrieval failed inside rca_response")
+        incident_retrieval_status = "failed"
+        related_incidents = []
+
     prompt = f"""
 You are Kube-InsightAI, a Kubernetes Root Cause Analysis and Recommendations assistant.
 
@@ -3524,7 +3559,7 @@ User question:
 {question}
 
 {untrusted_evidence_section}
-
+{historical_incidents_section}
 Your task is to explain what the evidence reveals and recommend appropriate next steps based on that evidence.
 
 Rules:
@@ -3718,6 +3753,8 @@ If the evidence does not support a root cause, say so explicitly rather than gue
             "finding_assessment": finding_assessment,
             "verified_findings": verified_findings,
             "explainable_rca": explainable_rca,
+            "related_incidents": related_incidents,
+            "incident_retrieval_status": incident_retrieval_status,
         }
 
     except Exception as exc:

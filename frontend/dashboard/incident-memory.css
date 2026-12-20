@@ -1,0 +1,163 @@
+/* Batch 5: Incident Memory, Resolution Verification & Knowledge Lifecycle
+ * Pearl White / Light Spatial Liquid Glass styling.
+ */
+
+.im-panel {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: #0f172a;
+}
+
+.im-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.im-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: #0f172a;
+}
+
+.im-retrieval-status {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+    color: #334155;
+}
+
+.im-empty-note {
+    font-size: 0.78rem;
+    color: #475569;
+    margin: 2px 0 0;
+}
+
+.im-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.im-card {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(248, 250, 252, 0.88);
+    border: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.im-card-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #0f172a;
+    margin-bottom: 6px;
+}
+
+.im-card-meta {
+    font-size: 0.73rem;
+    color: #475569;
+    margin-top: 4px;
+    font-family: "JetBrains Mono", monospace;
+}
+
+.im-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.im-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+/* Lifecycle badges */
+.im-badge-lifecycle-open,
+.im-badge-lifecycle-investigating {
+    background: rgba(59, 130, 246, 0.12);
+    color: #1d4ed8;
+    border-color: rgba(59, 130, 246, 0.25);
+}
+
+.im-badge-lifecycle-mitigating,
+.im-badge-lifecycle-reopened {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border-color: rgba(245, 158, 11, 0.28);
+}
+
+.im-badge-lifecycle-resolved,
+.im-badge-lifecycle-closed {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.25);
+}
+
+/* Verification badges */
+.im-badge-verification-recovered,
+.im-badge-check-symptom_absent {
+    background: rgba(16, 185, 129, 0.14);
+    color: #065f46;
+    border-color: rgba(16, 185, 129, 0.3);
+}
+
+.im-badge-verification-partially_recovered,
+.im-badge-verification-inconclusive,
+.im-badge-check-evidence_unavailable,
+.im-badge-check-unsupported {
+    background: rgba(245, 158, 11, 0.14);
+    color: #92400e;
+    border-color: rgba(245, 158, 11, 0.28);
+}
+
+.im-badge-verification-unresolved,
+.im-badge-check-symptom_persists {
+    background: rgba(239, 68, 68, 0.12);
+    color: #b91c1c;
+    border-color: rgba(239, 68, 68, 0.28);
+}
+
+.im-badge-verification-pending,
+.im-badge-check-not_applicable {
+    background: rgba(148, 163, 184, 0.18);
+    color: #334155;
+    border-color: rgba(148, 163, 184, 0.3);
+}
+
+/* Knowledge tier badges */
+.im-badge-tier-verified_outcome {
+    background: rgba(79, 70, 229, 0.12);
+    color: #4338ca;
+    border-color: rgba(79, 70, 229, 0.28);
+}
+
+.im-badge-tier-evidence_supported {
+    background: rgba(14, 165, 233, 0.12);
+    color: #0369a1;
+    border-color: rgba(14, 165, 233, 0.26);
+}
+
+.im-badge-tier-provisional,
+.im-badge-tier-historical_only {
+    background: rgba(100, 116, 139, 0.12);
+    color: #334155;
+    border-color: rgba(100, 116, 139, 0.24);
+}

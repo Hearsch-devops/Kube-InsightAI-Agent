@@ -17,6 +17,7 @@ from app.api.remediation_routes import router as remediation_router
 from app.api.cluster_routes import router as cluster_router
 from app.llm.llm import close_llm_http_clients
 from app.api.agent_ws_routes import router as agent_ws_router
+from app.api.incident_routes import router as incident_router
 from app.services.agent_connection_manager import agent_connection_manager
 
 logging.basicConfig(level=logging.INFO)
@@ -97,3 +98,4 @@ app.include_router(admin_router, prefix="/api")
 app.include_router(remediation_router, prefix="/api")
 app.include_router(cluster_router, prefix="/api")
 app.include_router(agent_ws_router, prefix="/api")
+app.include_router(incident_router, prefix="/api")

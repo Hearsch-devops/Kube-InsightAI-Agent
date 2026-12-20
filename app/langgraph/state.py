@@ -31,6 +31,8 @@ class AgentState(TypedDict, total=False):
     finding_assessment: FindingAssessment
     verified_findings: list[VerifiedFinding]
     explainable_rca: ExplainableRcaPayload
+    related_incidents: list[dict]
+    incident_retrieval_status: str
     route: Literal["kubernetes", "mcp", "general", "remediation"]
 
     remediation_proposal: dict

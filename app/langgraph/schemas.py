@@ -399,6 +399,27 @@ class InvestigationTrace(_StrictModel):
     is_provisional: bool = True
 
 
+
+class RelatedIncidentReference(_StrictModel):
+    """Sanitized same-cluster historical incident reference returned with RCA."""
+
+    incident_id: str = Field(..., min_length=1)
+    title: str = ""
+    lifecycle_status: str = "open"
+    verification_status: str = "pending"
+    knowledge_tier: str = "historical_only"
+    knowledge_status: str = "not_eligible"
+    rca_provenance: str = "llm_classified"
+    namespace: str | None = None
+    resource_kind: str | None = None
+    resource_name: str | None = None
+    primary_symptom: str | None = None
+    occurrence_count: int = 1
+    match_reason: str = "symptom_match"
+    is_retracted: bool = False
+    last_seen_at: str | None = None
+
+
 __all__ = [
     "EvidenceItem",
     "EvidenceStatus",
@@ -413,6 +434,7 @@ __all__ = [
     "InvestigationTrace",
     "RcaHypothesis",
     "RcaObservation",
+    "RelatedIncidentReference",
     "StructuredIntent",
     "TimelineEvent",
     "TimelineStatus",

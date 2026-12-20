@@ -68,6 +68,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     document.getElementById("logoutButton").addEventListener("click", () => {
+        if (typeof invalidateIncidentMemoryContext === "function") invalidateIncidentMemoryContext({ clearCurrentInvestigation: true });
         // Hide privileged remediation UI immediately.
         remediationTab.classList.add("hidden");
         remediationPage.classList.add("hidden");
@@ -3449,8 +3450,33 @@ async function loadRemediations() {
     document.getElementById("refreshRemediations")
         ?.addEventListener("click", loadRemediations);
 
+    let incidentMemoryAbortController = null;
+    let incidentMemoryContextSeq = 0;
+
+    function invalidateIncidentMemoryContext(options) {
+        const opts = options || {};
+        incidentMemoryContextSeq += 1;
+        if (incidentMemoryAbortController) {
+            incidentMemoryAbortController.abort();
+            incidentMemoryAbortController = null;
+        }
+        if (!window.KubeInvestigationView) return;
+        if (opts.clearCurrentInvestigation && typeof window.KubeInvestigationView.clearInvestigationState === "function") {
+            window.KubeInvestigationView.clearInvestigationState();
+        } else if (typeof window.KubeInvestigationView.clearHistoricalIncidentState === "function") {
+            window.KubeInvestigationView.clearHistoricalIncidentState();
+        }
+    }
+
+    if (namespaceSelector) {
+        namespaceSelector.addEventListener("change", () => {
+            invalidateIncidentMemoryContext({ clearCurrentInvestigation: false });
+        });
+    }
+
     window.addEventListener("kube:cluster-changed", () => {
         activeClusterSeq += 1;
+        invalidateIncidentMemoryContext({ clearCurrentInvestigation: true });
         logsRequestInProgress = false;
         if (logsRefreshButton) logsRefreshButton.disabled = false;
         if (!window.KubeAuth || !window.KubeAuth.getToken()) return;

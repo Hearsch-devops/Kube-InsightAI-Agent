@@ -63,6 +63,8 @@ class ChatResponse(BaseModel):
     evidence_explorer: dict | None = None
     explainable_rca: dict | None = None
     investigation_trace: dict | None = None
+    related_incidents: list[dict] = Field(default_factory=list)
+    incident_retrieval_status: str | None = None
 
 
 class LLMConfigUpdateRequest(BaseModel):
@@ -208,13 +210,15 @@ async def chat(
         proposal_id = int(execution_match.group(1))
 
         with SessionLocal() as db:
-            proposal = db.get(RemediationProposal, proposal_id)
+            from app.api.remediation_routes import _authorize_proposal_cluster
 
-            if proposal is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Proposal not found.",
-                )
+            proposal = db.get(RemediationProposal, proposal_id)
+            _authorize_proposal_cluster(
+                db,
+                proposal,
+                current_user,
+                surface="chat_execute_prompt",
+            )
 
             if proposal.status != "approved":
                 raise HTTPException(
@@ -423,6 +427,7 @@ async def chat(
                     persist_remediation_proposal(
                         proposal,
                         requested_by=current_user.username,
+                        cluster_id=target_cluster.id,
                     )
                 )
 
@@ -519,6 +524,8 @@ async def chat(
             evidence_explorer=evidence_explorer_payload,
             explainable_rca=explainable_rca_payload,
             investigation_trace=trace_payload,
+            related_incidents=list(result.get("related_incidents") or []),
+            incident_retrieval_status=result.get("incident_retrieval_status"),
         )
 
         # Save successful investigations without failing the chat request
@@ -563,6 +570,7 @@ async def chat(
 def persist_remediation_proposal(
     proposal: dict,
     requested_by: str,
+    cluster_id=None,
 ) -> dict:
     """Persist a valid proposal without executing Kubernetes operations."""
 
@@ -666,22 +674,25 @@ def persist_remediation_proposal(
         "execution_enabled": False,
     }
 
+    if cluster_id is None:
+        raise ValueError("Authorized cluster_id is required to persist a remediation proposal.")
+
+    import uuid as _uuid
+    resolved_cluster_id = cluster_id if isinstance(cluster_id, _uuid.UUID) else _uuid.UUID(str(cluster_id))
+
     with SessionLocal() as db:
         try:
-            local_cluster = (
-                db.query(Cluster)
-                .filter(Cluster.connection_method == "local")
-                .one_or_none()
-            )
-
-            if local_cluster is None:
+            target_cluster = db.get(Cluster, resolved_cluster_id)
+            if target_cluster is None:
                 raise RuntimeError(
-                    "Local Cluster is not initialized. "
+                    "Authorized cluster not found. "
                     "Complete the database migration before persisting proposals."
                 )
+            if target_cluster.status == "revoked" or target_cluster.revoked_at is not None:
+                raise ValueError("Cannot persist remediation proposal for a revoked cluster.")
 
             record = RemediationProposal(
-                cluster_id=local_cluster.id,
+                cluster_id=target_cluster.id,
                 action=action,
                 namespace=namespace,
                 deployment=deployment,
@@ -698,7 +709,7 @@ def persist_remediation_proposal(
             db.flush()
 
             audit_event = AuditEvent(
-                cluster_id=local_cluster.id,
+                cluster_id=target_cluster.id,
                 proposal_id=record.id,
                 actor=requested_by,
                 event_type="proposal_created",
@@ -743,6 +754,7 @@ def persist_remediation_proposal(
             db.commit()
 
             proposal_record["id"] = record.id
+            proposal_record["cluster_id"] = str(target_cluster.id)
             proposal_record["notification_message"] = notification_message
 
             return proposal_record

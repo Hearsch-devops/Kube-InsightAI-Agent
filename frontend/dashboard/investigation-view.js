@@ -67,6 +67,17 @@
         }
     }
 
+    function clearHistoricalIncidentState(rootEl) {
+        const scope = rootEl && typeof rootEl.querySelectorAll === "function" ? rootEl : document;
+        if (!scope || typeof scope.querySelectorAll !== "function") return;
+        const panels = scope.querySelectorAll('[data-inv-section="related-incidents"]');
+        for (const panel of panels) {
+            if (panel && panel.parentNode) {
+                panel.parentNode.removeChild(panel);
+            }
+        }
+    }
+
     function temporaryHighlight(node) {
         if (!node) return;
         node.classList.add("inv-highlight");
@@ -418,7 +429,7 @@
         containerEl.classList.remove("hidden");
         containerEl.dataset.activeInvestigationId = invId;
 
-        const hasAny = Boolean(data.timeline || data.evidence_explorer || data.explainable_rca || data.investigation_trace);
+        const hasAny = Boolean(data.timeline || data.evidence_explorer || data.explainable_rca || data.investigation_trace || (Array.isArray(data.related_incidents) && data.related_incidents.length) || data.incident_retrieval_status);
         if (!hasAny) {
             containerEl.appendChild(el("p", "inv-empty", "Detailed investigation metadata is unavailable for this response."));
             return invId;
@@ -453,6 +464,8 @@
         containerEl.appendChild(renderExplainableRca(data.explainable_rca, invId));
         containerEl.appendChild(renderTimeline(data.timeline, invId));
         containerEl.appendChild(renderEvidenceExplorer(data.evidence_explorer, invId));
+        const relatedEl = renderRelatedIncidents(data.related_incidents, data.incident_retrieval_status, invId);
+        if (relatedEl) containerEl.appendChild(relatedEl);
 
         if (!containerEl.dataset.invDelegated) {
             containerEl.addEventListener("click", evt => {
@@ -473,9 +486,92 @@
         return invId;
     }
 
+
+    function safeBadgeSuffix(val) {
+        return String(val || "unknown").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    }
+
+    function renderRelatedIncidents(incidents, retrievalStatus, invId) {
+        const list = Array.isArray(incidents) ? incidents : [];
+        const hasStatus = Boolean(retrievalStatus && retrievalStatus !== "empty");
+        if (!list.length && !hasStatus) return null;
+
+        const section = el("section", "im-panel");
+        section.dataset.investigationId = invId;
+        section.dataset.invSection = "related-incidents";
+
+        const header = el("div", "im-header");
+        header.appendChild(el("h3", "im-title", "Related Historical Incidents"));
+        if (retrievalStatus) {
+            header.appendChild(el("span", "im-retrieval-status", `retrieval: ${retrievalStatus}`));
+        }
+        section.appendChild(header);
+
+        if (!list.length) {
+            section.appendChild(
+                el(
+                    "p",
+                    "im-empty-note",
+                    retrievalStatus === "schema_unready"
+                        ? "Incident memory schema is not migrated yet."
+                        : retrievalStatus === "failed" || retrievalStatus === "unavailable"
+                            ? "Historical incident retrieval was unavailable; live RCA was not blocked."
+                            : "No matching same-cluster historical incidents found."
+                )
+            );
+            return section;
+        }
+
+        const listEl = el("div", "im-list");
+        for (const inc of list) {
+            if (!inc || typeof inc !== "object") continue;
+            const card = el("div", "im-card");
+            card.appendChild(el("div", "im-card-title", inc.title || "Historical Incident"));
+
+            const badges = el("div", "im-badges");
+            const lifecycle = inc.lifecycle_status || "open";
+            const verification = inc.verification_status || "pending";
+            const tier = inc.knowledge_tier || "historical_only";
+            const kStatus = inc.knowledge_status || "not_eligible";
+            const provenance = inc.rca_provenance || "llm_classified";
+
+            badges.appendChild(
+                badge(`lifecycle: ${lifecycle}`, `im-badge im-badge-lifecycle-${safeBadgeSuffix(lifecycle)}`)
+            );
+            badges.appendChild(
+                badge(`verification: ${verification}`, `im-badge im-badge-verification-${safeBadgeSuffix(verification)}`)
+            );
+            badges.appendChild(
+                badge(`tier: ${tier}`, `im-badge im-badge-tier-${safeBadgeSuffix(tier)}`)
+            );
+            badges.appendChild(
+                badge(`knowledge: ${kStatus}`, `im-badge im-badge-verification-pending`)
+            );
+            badges.appendChild(
+                badge(`rca: ${provenance}`, `im-badge im-badge-verification-pending`)
+            );
+            card.appendChild(badges);
+
+            const metaParts = [];
+            if (inc.namespace) metaParts.push(`ns=${inc.namespace}`);
+            if (inc.resource_kind && inc.resource_name) {
+                metaParts.push(`${inc.resource_kind}/${inc.resource_name}`);
+            }
+            if (inc.occurrence_count) metaParts.push(`occurrences=${inc.occurrence_count}`);
+            if (inc.match_reason) metaParts.push(`match=${inc.match_reason}`);
+            if (metaParts.length) {
+                card.appendChild(el("div", "im-card-meta", metaParts.join(" · ")));
+            }
+            listEl.appendChild(card);
+        }
+        section.appendChild(listEl);
+        return section;
+    }
+
     global.KubeInvestigationView = {
         renderInvestigationExperience,
         navigateToInvestigationRef,
-        clearInvestigationState
+        clearInvestigationState,
+        clearHistoricalIncidentState
     };
 })(window);
