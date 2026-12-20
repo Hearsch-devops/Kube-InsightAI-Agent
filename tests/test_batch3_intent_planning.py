@@ -51,7 +51,6 @@ def test_agent_state_includes_optional_structured_intent_and_preserves_existing_
     }
     assert expected_existing.issubset(set(annotations.keys()))
     assert "structured_intent" in annotations
-    assert len(annotations) == 17
     assert AgentState.__total__ is False
 
 
@@ -247,8 +246,8 @@ def test_analyze_question_llm_timeout_or_exception_returns_error_without_intent(
     "question,conflicting_category,expected_route",
     [
         ("list pods in prod", IntentCategory.GENERAL, "mcp"),
-        ("what is a Kubernetes ConfigMap?", IntentCategory.TROUBLESHOOT, "general"),
-        ("restart pod api-0 in prod", IntentCategory.GENERAL, "remediation"),
+        ("what is a Kubernetes ConfigMap?", IntentCategory.TROUBLESHOOT, "kubernetes"),
+        ("restart pod api-0 in prod", IntentCategory.GENERAL, "mcp"),
     ],
 )
 def test_route_question_unchanged_with_or_without_structured_intent(

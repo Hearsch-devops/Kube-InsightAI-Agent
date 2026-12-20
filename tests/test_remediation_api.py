@@ -12,9 +12,11 @@ from app.database import (
     Base,
     ApprovalDecision,
     AuditEvent,
+    Cluster,
     RemediationProposal,
     User,
 )
+from app.services.cluster_registry import ensure_local_cluster
 from app.api.remediation_routes import (
     DecisionRequest,
     decide_proposal,
@@ -46,14 +48,24 @@ def db():
     )
 
     with TestingSession() as session:
+        ensure_local_cluster(session)
         yield session
 
     Base.metadata.drop_all(engine)
     engine.dispose()
 
 
+def _local_cluster_id(db):
+    cluster_id = db.scalar(
+        select(Cluster.id).where(Cluster.connection_method == "local")
+    )
+    assert cluster_id is not None, "Test Local Cluster was not initialized."
+    return cluster_id
+
+
 def add_proposal(db, resource_kind, resource_name):
     proposal = RemediationProposal(
+        cluster_id=_local_cluster_id(db),
         action=(
             "restart_deployment"
             if resource_kind == "Deployment"
@@ -117,6 +129,7 @@ def test_decision_records_audit_without_execution(
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used-in-this-test",
     )
 
@@ -168,6 +181,7 @@ def test_cannot_decide_proposal_twice(db):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used-in-this-test",
     )
 
@@ -184,6 +198,7 @@ def test_cannot_decide_proposal_twice(db):
 
 def add_deletion_proposal(db, status="approved"):
     proposal = RemediationProposal(
+        cluster_id=_local_cluster_id(db),
         action="delete_all_pods",
         namespace="testing-files",
         deployment="",
@@ -202,6 +217,7 @@ def add_deletion_proposal(db, status="approved"):
 
 def add_single_pod_deletion_proposal(db, status="approved"):
     proposal = RemediationProposal(
+        cluster_id=_local_cluster_id(db),
         action="delete_pod",
         namespace="testing-files",
         deployment="",
@@ -220,6 +236,7 @@ def add_single_pod_deletion_proposal(db, status="approved"):
 
 def add_deployment_deletion_proposal(db, status="approved"):
     proposal = RemediationProposal(
+        cluster_id=_local_cluster_id(db),
         action="delete_deployment",
         namespace="testing-files",
         deployment="executor-deployment-test",
@@ -242,6 +259,7 @@ def test_execution_requires_approved_proposal(db):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -263,6 +281,7 @@ def test_execution_requires_confirmation(db):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -286,6 +305,7 @@ def test_execution_rejects_unsupported_action(db):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -307,6 +327,7 @@ def test_execution_forwards_request_to_executor(db, monkeypatch):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -372,6 +393,7 @@ def test_single_pod_execution_forwards_request_to_executor(
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -434,6 +456,7 @@ def test_deployment_execution_forwards_request_to_executor(
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -496,6 +519,7 @@ def test_execution_fails_when_executor_config_missing(db, monkeypatch):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -519,6 +543,7 @@ def test_execution_handles_executor_unavailable(db, monkeypatch):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 
@@ -550,6 +575,7 @@ def test_execution_propagates_executor_rejection(db, monkeypatch):
     user = User(
         username="test-approver",
         role="approver",
+        is_active=True,
         password_hash="not-used",
     )
 

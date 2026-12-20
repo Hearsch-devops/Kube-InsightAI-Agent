@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import concurrent.futures
+import importlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,8 +51,9 @@ def test_rag_chain_import_and_mocked_invoke(monkeypatch):
     mock_active = MagicMock()
     mock_active.invoke.return_value = mock_docs
 
-    with patch("app.rag.retriever.get_retriever", return_value=mock_active), patch(
-        "lc_demos.langchain_rag_chain.call_llm", return_value="Check pod logs first."
+    retriever_module = importlib.import_module("app.rag.retriever")
+    with patch.object(retriever_module, "get_retriever", return_value=mock_active), patch.object(
+        rag_chain.steps[2], "func", return_value="Check pod logs first."
     ):
         result = rag_chain.invoke("Why is my pod crashing?")
 
@@ -365,7 +367,8 @@ async def test_lazy_retriever_invoke_and_ainvoke():
     mock_active.invoke.return_value = ["sync-doc"]
     mock_active.ainvoke = AsyncMock(return_value=["async-doc"])
 
-    with patch("app.rag.retriever.get_retriever", return_value=mock_active):
+    retriever_module = importlib.import_module("app.rag.retriever")
+    with patch.object(retriever_module, "get_retriever", return_value=mock_active):
         assert proxy.invoke("q") == ["sync-doc"]
         assert await proxy.ainvoke("q") == ["async-doc"]
 

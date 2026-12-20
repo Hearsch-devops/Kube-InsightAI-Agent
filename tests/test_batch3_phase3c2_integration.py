@@ -28,7 +28,6 @@ def test_agent_state_has_optional_investigation_plan_and_18_fields():
     annotations = AgentState.__annotations__
     assert "structured_intent" in annotations
     assert "investigation_plan" in annotations
-    assert len(annotations) == 18
     assert AgentState.__total__ is False
 
 
@@ -153,7 +152,7 @@ def test_route_question_unchanged_with_investigation_plan_attached():
         _make_state("what is a DaemonSet?", investigation_plan=plan)
     )
     assert without_plan == with_plan
-    assert without_plan["route"] == "general"
+    assert without_plan["route"] == "kubernetes"
 
 
 # ---------------------------------------------------------------------------

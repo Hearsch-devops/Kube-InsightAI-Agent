@@ -3628,7 +3628,7 @@ Rules:
 21. Separate observed facts from interpretations/hypotheses, disclose contradictory evidence and missing diagnostics, and ensure your stated confidence reflects the deterministic evidence quality.
 
 22. After your Markdown answer, append a single fenced JSON block labelled ```explainable_rca_json containing:
-{"observations": [{"observation_id": "O1", "description": "...", "evidence_refs": ["#1:..."]}], "hypotheses": [{"hypothesis_id": "H1", "description": "...", "supporting_refs": [], "contradicting_refs": [], "unclassified_refs": [], "alternative_explanations": [], "unresolved_requirements": []}], "alternative_explanations": [], "conclusion": "..."}
+{{"observations": [{{"observation_id": "O1", "description": "...", "evidence_refs": ["#1:..."]}}], "hypotheses": [{{"hypothesis_id": "H1", "description": "...", "supporting_refs": [], "contradicting_refs": [], "unclassified_refs": [], "alternative_explanations": [], "unresolved_requirements": []}}], "alternative_explanations": [], "conclusion": "..."}}
 Only use exact `evidence_ref` values from <untrusted_kubernetes_evidence>. Never invent references.
 
 23. Use clear Markdown formatting and practical Kubernetes terminology.

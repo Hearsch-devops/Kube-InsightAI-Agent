@@ -41,6 +41,7 @@ deployment = persist_remediation_proposal(
         "execution_enabled": True,
     },
     requested_by="test-admin",
+    cluster_id=local_cluster_id,
 )
 
 pod = persist_remediation_proposal(
@@ -54,6 +55,7 @@ pod = persist_remediation_proposal(
         "execution_enabled": True,
     },
     requested_by="test-admin",
+    cluster_id=local_cluster_id,
 )
 
 assert deployment["execution_enabled"] is False

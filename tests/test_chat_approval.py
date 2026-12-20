@@ -12,7 +12,10 @@ from app.database import (
     RemediationProposal,
     ApprovalDecision,
     AuditEvent,
+    Cluster,
 )
+from app.services.cluster_registry import ensure_local_cluster
+from sqlalchemy import select
 from app.main import app
 from app.api.routes import SessionLocal
 
@@ -33,6 +36,12 @@ def chat_client(monkeypatch):
     )
 
     db = TestingSession()
+    ensure_local_cluster(db)
+    local_cluster_id = db.scalar(
+        select(Cluster.id).where(Cluster.connection_method == "local")
+    )
+    if local_cluster_id is None:
+        raise RuntimeError("Test Local Cluster was not initialized.")
 
     approver = User(
         username="test-approver",
@@ -51,7 +60,7 @@ def chat_client(monkeypatch):
     )
 
     with TestClient(app) as client:
-        yield client, db, approver
+        yield client, db, approver, local_cluster_id
 
     app.dependency_overrides.clear()
     db.close()
@@ -59,8 +68,13 @@ def chat_client(monkeypatch):
     engine.dispose()
 
 
-def add_pending_proposal(db, requested_by="another-user"):
+def add_pending_proposal(
+    db,
+    cluster_id,
+    requested_by="another-user",
+):
     proposal = RemediationProposal(
+        cluster_id=cluster_id,
         action="delete_pod",
         namespace="testing-files",
         deployment="",
@@ -79,8 +93,8 @@ def add_pending_proposal(db, requested_by="another-user"):
 
 
 def test_approver_can_approve_another_users_proposal(chat_client):
-    client, db, approver = chat_client
-    proposal = add_pending_proposal(db)
+    client, db, approver, local_cluster_id = chat_client
+    proposal = add_pending_proposal(db, local_cluster_id)
 
     response = client.post(
         "/api/chat",
@@ -107,11 +121,11 @@ def test_approver_can_approve_another_users_proposal(chat_client):
 
 
 def test_approve_requires_approver_role(chat_client):
-    client, db, approver = chat_client
+    client, db, approver, local_cluster_id = chat_client
     approver.role = "user"
     db.commit()
 
-    add_pending_proposal(db)
+    add_pending_proposal(db, local_cluster_id)
 
     response = client.post(
         "/api/chat",
@@ -122,7 +136,7 @@ def test_approve_requires_approver_role(chat_client):
 
 
 def test_approve_reports_no_pending_proposals(chat_client):
-    client, _, _ = chat_client
+    client, _, _, _ = chat_client
 
     response = client.post(
         "/api/chat",
@@ -135,10 +149,10 @@ def test_approve_reports_no_pending_proposals(chat_client):
 
 
 def test_approve_requires_id_when_multiple_proposals_are_pending(chat_client):
-    client, db, _ = chat_client
+    client, db, _, local_cluster_id = chat_client
 
-    first = add_pending_proposal(db)
-    second = add_pending_proposal(db)
+    first = add_pending_proposal(db, local_cluster_id)
+    second = add_pending_proposal(db, local_cluster_id)
 
     response = client.post(
         "/api/chat",
@@ -157,10 +171,10 @@ def test_approve_requires_id_when_multiple_proposals_are_pending(chat_client):
 
 
 def test_approve_by_id_selects_requested_proposal(chat_client):
-    client, db, _ = chat_client
+    client, db, _, local_cluster_id = chat_client
 
-    first = add_pending_proposal(db)
-    second = add_pending_proposal(db)
+    first = add_pending_proposal(db, local_cluster_id)
+    second = add_pending_proposal(db, local_cluster_id)
 
     response = client.post(
         "/api/chat",
