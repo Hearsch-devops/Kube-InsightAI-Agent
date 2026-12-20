@@ -201,3 +201,71 @@ def test_bounded_summary_envelope_and_nan_inf_rejection():
         compute_median([1.0, float("nan")])
     assert normalize_utc_timestamp("2026-12-20T05:30:00+05:30") == "2026-12-20T00:00:00Z"
     assert json.loads(serialize_deterministic_json({"b": 1, "a": 2})) == {"a": 2, "b": 1}
+
+
+def test_phase6b_fixed_gates_and_hard_limits():
+    with pytest.raises(ValueError):
+        compute_modified_z_score(1.0, [1.0] * 12, min_baseline_samples=1)
+    with pytest.raises(ValueError):
+        compute_modified_z_score(1.0, [1.0] * 12, threshold=2.0)
+
+    points = [
+        (datetime(2026, 12, 20, 0, i, tzinfo=timezone.utc), float(i))
+        for i in range(6)
+    ]
+    with pytest.raises(ValueError):
+        compute_linear_trend(points, min_unique_timestamps=2)
+
+    with pytest.raises(ValueError):
+        enforce_series_bounds({}, max_metrics=26)
+    with pytest.raises(ValueError):
+        enforce_series_bounds({}, max_samples_per_metric=1001)
+    with pytest.raises(ValueError):
+        enforce_series_bounds({}, max_window_seconds=86401)
+
+    with pytest.raises(ValueError):
+        build_bounded_summary_envelope([], max_bytes=MAX_SUMMARY_ENVELOPE_BYTES + 1)
+
+
+def test_phase6b_extreme_finite_median_and_percentile():
+    largest = float.fromhex("0x1.fffffffffffffp+1023")
+    assert compute_median([largest, largest]) == largest
+    assert compute_median([-largest, largest]) == 0.0
+
+    # Convex R-7 interpolation remains finite across opposite-sign endpoints.
+    result = compute_r7_percentiles([-largest, -largest, 0.0, largest, largest])
+    assert result["p50"]["status"] == "ok"
+    assert math.isfinite(result["p50"]["value"])
+
+
+def test_phase6b_summary_byte_count_includes_its_own_field():
+    findings = [{"message": "é漢字", "id": str(i)} for i in range(200)]
+    envelope = build_bounded_summary_envelope(findings)
+    actual = len(serialize_deterministic_json(envelope).encode("utf-8"))
+    assert envelope["serialized_utf8_bytes"] == actual
+    assert actual <= MAX_SUMMARY_ENVELOPE_BYTES
+
+
+def test_phase6b_truncation_disclosure_uses_complete_identity():
+    base = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    first = _identity("same_metric", "cluster-a")
+    second = SeriesIdentity(
+        cluster_id="cluster-b",
+        namespace="default",
+        resource_kind="Pod",
+        resource_name="api-0",
+        subresource_or_container="api",
+        metric_name="same_metric",
+        unit="cores",
+        source_semantics="gauge",
+    )
+    data = {
+        first: [(base + timedelta(seconds=i), float(i)) for i in range(1001)],
+        second: [(base + timedelta(seconds=i), float(i)) for i in range(1001)],
+    }
+    _, disclosure = enforce_series_bounds(data)
+    assert disclosure["samples_truncated_metrics"] == ["same_metric"]
+    assert len(disclosure["samples_truncated_series"]) == 2
+    assert {
+        item["cluster_id"] for item in disclosure["samples_truncated_series"]
+    } == {"cluster-a", "cluster-b"}

@@ -221,13 +221,22 @@ def compute_median(values: Sequence[float]) -> float:
     mid = n // 2
     if n % 2 == 1:
         return cleaned[mid]
-    return (cleaned[mid - 1] + cleaned[mid]) / 2.0
+    left, right = cleaned[mid - 1], cleaned[mid]
+    # Same-sign subtraction is bounded; opposite-sign halving avoids overflow.
+    if math.copysign(1.0, left) == math.copysign(1.0, right):
+        result = left + (right - left) / 2.0
+    else:
+        result = left / 2.0 + right / 2.0
+    return _ensure_finite_float(result, field_name="median")
 
 
 def compute_mad(values: Sequence[float]) -> tuple[float, float]:
     """Return (median, mad) deterministically for a non-empty sequence."""
     med = compute_median(values)
-    abs_devs = [abs(_ensure_finite_float(v, field_name="values[]") - med) for v in values]
+    abs_devs = []
+    for value in values:
+        deviation = abs(_ensure_finite_float(value, field_name="values[]") - med)
+        abs_devs.append(_ensure_finite_float(deviation, field_name="absolute_deviation"))
     mad = compute_median(abs_devs)
     return med, mad
 
@@ -246,6 +255,25 @@ def compute_modified_z_score(
     - If MAD == 0: status="zero_mad", modified_z_score=None, severity="unsupported".
     - Anomaly flag: abs(modified_z_score) > 3.5.
     """
+    if (
+        isinstance(min_baseline_samples, bool)
+        or not isinstance(min_baseline_samples, int)
+        or min_baseline_samples < MIN_MODIFIED_Z_BASELINE_SAMPLES
+    ):
+        raise ValueError(
+            f"min_baseline_samples cannot be lower than "
+            f"{MIN_MODIFIED_Z_BASELINE_SAMPLES}."
+        )
+    if (
+        isinstance(threshold, bool)
+        or not isinstance(threshold, (int, float))
+        or not math.isfinite(float(threshold))
+        or float(threshold) != MODIFIED_Z_THRESHOLD
+    ):
+        raise ValueError(
+            f"threshold is fixed at {MODIFIED_Z_THRESHOLD} for Phase 6B-Core."
+        )
+
     obs = _ensure_finite_float(observed_value, field_name="observed_value")
     valid_baseline = [_ensure_finite_float(v, field_name="baseline_values[]") for v in baseline_values]
 
@@ -276,8 +304,16 @@ def compute_modified_z_score(
             "mad": 0.0,
         }
 
-    z_score = (MODIFIED_Z_CONSISTENCY_CONSTANT * (obs - med)) / mad
-    is_anomaly = abs(z_score) > threshold
+    try:
+        delta = _ensure_finite_float(obs - med, field_name="modified_z_delta")
+        z_score = _ensure_finite_float(
+            (MODIFIED_Z_CONSISTENCY_CONSTANT * delta) / mad,
+            field_name="modified_z_score",
+        )
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError("Modified Z-score arithmetic overflowed.") from exc
+
+    is_anomaly = abs(z_score) > MODIFIED_Z_THRESHOLD
     if not is_anomaly:
         severity = "normal"
     elif abs(z_score) > 5.0:
@@ -311,7 +347,10 @@ def _r7_percentile(sorted_values: Sequence[float], q: float) -> float:
     lo = math.floor(h)
     hi = math.ceil(h)
     frac = h - lo
-    return sorted_values[lo] + frac * (sorted_values[hi] - sorted_values[lo])
+    # Convex interpolation avoids overflowing the difference between
+    # opposite-sign finite endpoints.
+    result = (1.0 - frac) * sorted_values[lo] + frac * sorted_values[hi]
+    return _ensure_finite_float(result, field_name="r7_percentile")
 
 
 def compute_r7_percentiles(values: Sequence[float]) -> dict[str, Any]:
@@ -361,6 +400,16 @@ def compute_linear_trend(
     Handles invalid timestamps, duplicate timestamps, insufficient unique UTC
     timestamps (< 6), and zero variance cleanly. Never claims causal inference.
     """
+    if (
+        isinstance(min_unique_timestamps, bool)
+        or not isinstance(min_unique_timestamps, int)
+        or min_unique_timestamps < MIN_TREND_UNIQUE_TIMESTAMPS
+    ):
+        raise ValueError(
+            f"min_unique_timestamps cannot be lower than "
+            f"{MIN_TREND_UNIQUE_TIMESTAMPS}."
+        )
+
     invalid_timestamp_count = 0
     invalid_value_count = 0
     duplicate_timestamp_count = 0
@@ -524,7 +573,11 @@ def compute_capacity_ratio(
     if limit == 0.0:
         return {"metric_name": metric_name, "status": "zero_denominator", "ratio": None}
 
-    ratio = used / limit
+    try:
+        ratio = _ensure_finite_float(used / limit, field_name="capacity_ratio")
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError("Capacity ratio arithmetic overflowed.") from exc
+
     return {
         "metric_name": metric_name,
         "status": "ok",
@@ -545,6 +598,17 @@ def enforce_series_bounds(
     max_window_seconds: int = MAX_WINDOW_SECONDS,
 ) -> tuple[dict[tuple[str, ...], list[tuple[str, float]]], dict[str, Any]]:
     """Enforce Phase 6B-Core investigation limits and disclose all truncation."""
+    limits = (
+        ("max_metrics", max_metrics, MAX_METRICS_PER_INVESTIGATION),
+        ("max_samples_per_metric", max_samples_per_metric, MAX_SAMPLES_PER_METRIC),
+        ("max_window_seconds", max_window_seconds, MAX_WINDOW_SECONDS),
+    )
+    for name, value, hard_max in limits:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name} must be a positive integer.")
+        if value > hard_max:
+            raise ValueError(f"{name} cannot exceed the hard limit of {hard_max}.")
+
     items = sorted(series_map.items(), key=lambda kv: kv[0].as_tuple())
     total_metrics = len(items)
     metrics_truncated = total_metrics > max_metrics
@@ -553,6 +617,8 @@ def enforce_series_bounds(
     bounded: dict[tuple[str, ...], list[tuple[str, float]]] = {}
     samples_truncated_metrics: list[str] = []
     window_truncated_metrics: list[str] = []
+    samples_truncated_series: list[tuple[str, ...]] = []
+    window_truncated_series: list[tuple[str, ...]] = []
 
     for identity, raw_points in retained_items:
         identity.validate_for_aggregation()
@@ -570,10 +636,12 @@ def enforce_series_bounds(
             in_window = [p for p in parsed_points if p[0] >= cutoff]
             if len(in_window) < len(parsed_points):
                 window_truncated_metrics.append(identity.metric_name)
+                window_truncated_series.append(identity.as_tuple())
             parsed_points = in_window
 
         if len(parsed_points) > max_samples_per_metric:
             samples_truncated_metrics.append(identity.metric_name)
+            samples_truncated_series.append(identity.as_tuple())
             parsed_points = parsed_points[-max_samples_per_metric:]
 
         bounded[identity.as_tuple()] = [(iso, val) for _, iso, val in parsed_points]
@@ -584,6 +652,22 @@ def enforce_series_bounds(
         "metrics_truncated": metrics_truncated,
         "samples_truncated_metrics": sorted(set(samples_truncated_metrics)),
         "window_truncated_metrics": sorted(set(window_truncated_metrics)),
+        "samples_truncated_series": [
+            dict(zip(
+                ("cluster_id", "namespace", "resource_kind", "resource_name",
+                 "subresource_or_container", "metric_name", "unit", "source_semantics"),
+                identity,
+            ))
+            for identity in sorted(set(samples_truncated_series))
+        ],
+        "window_truncated_series": [
+            dict(zip(
+                ("cluster_id", "namespace", "resource_kind", "resource_name",
+                 "subresource_or_container", "metric_name", "unit", "source_semantics"),
+                identity,
+            ))
+            for identity in sorted(set(window_truncated_series))
+        ],
         "any_truncated": bool(
             metrics_truncated or samples_truncated_metrics or window_truncated_metrics
         ),
@@ -613,13 +697,15 @@ def build_bounded_summary_envelope(
     truncation_disclosure: Mapping[str, Any] | None = None,
     max_bytes: int = MAX_SUMMARY_ENVELOPE_BYTES,
 ) -> dict[str, Any]:
-    """Build a deterministic prompt-summary JSON envelope <= 32,768 UTF-8 bytes.
+    """Build a deterministic UTF-8 bounded summary including its byte count."""
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("max_bytes must be a positive integer.")
+    if max_bytes > MAX_SUMMARY_ENVELOPE_BYTES:
+        raise ValueError(
+            f"max_bytes cannot exceed the hard limit of {MAX_SUMMARY_ENVELOPE_BYTES}."
+        )
 
-    Discloses truncation explicitly and never silently discards findings.
-    """
     ordered_findings = list(findings)
-    kept: list[Mapping[str, Any]] = []
-    envelope_truncated = False
 
     def _assemble(items: list[Mapping[str, Any]], truncated_flag: bool) -> dict[str, Any]:
         return {
@@ -634,17 +720,30 @@ def build_bounded_summary_envelope(
             "dropped_finding_count": len(ordered_findings) - len(items),
             "max_bytes": max_bytes,
             "truncation_disclosure": dict(truncation_disclosure or {}),
+            "serialized_utf8_bytes": 0,
         }
 
-    # Check empty envelope fits
-    empty_json = serialize_deterministic_json(_assemble([], len(ordered_findings) > 0))
-    if len(empty_json.encode("utf-8")) > max_bytes:
+    def _finalize(items: list[Mapping[str, Any]], truncated_flag: bool):
+        result = _assemble(items, truncated_flag)
+        # Iterate until the decimal byte-count field reaches its fixed point.
+        for _ in range(8):
+            actual = len(serialize_deterministic_json(result).encode("utf-8"))
+            if result["serialized_utf8_bytes"] == actual:
+                return result, actual
+            result["serialized_utf8_bytes"] = actual
+        raise ValueError("Summary envelope byte accounting did not converge.")
+
+    kept: list[Mapping[str, Any]] = []
+    envelope_truncated = False
+
+    empty_result, empty_size = _finalize([], bool(ordered_findings))
+    if empty_size > max_bytes:
         raise ValueError(f"Summary envelope metadata alone exceeds max_bytes={max_bytes}.")
 
     for item in ordered_findings:
         candidate = kept + [item]
-        encoded = serialize_deterministic_json(_assemble(candidate, envelope_truncated))
-        if len(encoded.encode("utf-8")) <= max_bytes:
+        candidate_result, candidate_size = _finalize(candidate, envelope_truncated)
+        if candidate_size <= max_bytes:
             kept.append(item)
         else:
             envelope_truncated = True
@@ -653,9 +752,7 @@ def build_bounded_summary_envelope(
     if len(kept) < len(ordered_findings):
         envelope_truncated = True
 
-    result = _assemble(kept, envelope_truncated)
-    final_bytes = len(serialize_deterministic_json(result).encode("utf-8"))
+    result, final_bytes = _finalize(kept, envelope_truncated)
     if final_bytes > max_bytes:
-        raise ValueError(f"Summary envelope unexpectedly exceeded max_bytes={max_bytes}.")
-    result["serialized_utf8_bytes"] = final_bytes
+        raise ValueError(f"Summary envelope exceeds max_bytes={max_bytes}.")
     return result
