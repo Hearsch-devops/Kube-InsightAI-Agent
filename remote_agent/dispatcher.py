@@ -528,6 +528,7 @@ class OperationDispatcher:
                 limit,
             )
 
+        observed_at_utc = datetime.now(timezone.utc).isoformat()
         results: list[dict[str, Any]] = []
         for pod in pod_items:
             ready = any(
@@ -553,6 +554,21 @@ class OperationDispatcher:
                         reason = cs.state.terminated.reason
                         message = cs.state.terminated.message
                         exit_code = cs.state.terminated.exit_code
+                last_state = None
+                previous = getattr(cs, "last_state", None)
+                terminated = getattr(previous, "terminated", None)
+                if terminated is not None:
+                    started_at = getattr(terminated, "started_at", None)
+                    finished_at = getattr(terminated, "finished_at", None)
+                    last_state = {
+                        "reason": getattr(terminated, "reason", None),
+                        "message": getattr(terminated, "message", None),
+                        "exit_code": getattr(terminated, "exit_code", None),
+                        "signal": getattr(terminated, "signal", None),
+                        "started_at": started_at.isoformat() if started_at else None,
+                        "finished_at": finished_at.isoformat() if finished_at else None,
+                    }
+
                 containers.append(
                     {
                         "name": cs.name,
@@ -562,12 +578,15 @@ class OperationDispatcher:
                         "reason": reason,
                         "message": message,
                         "exit_code": exit_code,
+                        "last_state": last_state,
                     }
                 )
             results.append(
                 {
                     "name": pod.metadata.name,
                     "namespace": pod.metadata.namespace,
+                    "uid": getattr(pod.metadata, "uid", None),
+                    "observed_at_utc": observed_at_utc,
                     "status": pod.status.phase if pod.status else "Unknown",
                     "ready": ready,
                     "ready_containers": sum(1 for cs in statuses if cs.ready),

@@ -1297,3 +1297,76 @@ def test_pod_scheduling_details_use_kubernetes_request_timeout():
     call = dispatcher._k8s.core_v1.read_namespaced_pod.call_args
     assert call.kwargs["_request_timeout"] == 5
     assert "request_timeout_seconds" not in call.kwargs
+
+
+def test_list_pods_response_includes_restart_observation_contract():
+    dispatcher = _make_mock_dispatcher()
+
+    container = SimpleNamespace(
+        name="api",
+        ready=False,
+        restart_count=4,
+        state=None,
+        last_state=SimpleNamespace(
+            terminated=SimpleNamespace(
+                reason="Error",
+                started_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+                finished_at=datetime(2026, 12, 20, tzinfo=timezone.utc),
+            )
+        ),
+    )
+
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api-0",
+            namespace="default",
+            uid="pod-uid-123",
+            creation_timestamp=datetime(2026, 12, 19, tzinfo=timezone.utc),
+        ),
+        status=SimpleNamespace(
+            phase="Running",
+            conditions=[],
+            container_statuses=[container],
+        ),
+        spec=SimpleNamespace(node_name="worker-1"),
+    )
+
+    second_pod = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api-1",
+            namespace="default",
+            uid="pod-uid-456",
+        ),
+        status=SimpleNamespace(
+            phase="Running",
+            conditions=[],
+            container_statuses=[],
+        ),
+        spec=SimpleNamespace(node_name="worker-2"),
+    )
+
+    dispatcher._k8s.core_v1.list_namespaced_pod.return_value = SimpleNamespace(
+        items=[pod, second_pod],
+        metadata=SimpleNamespace(_continue=None),
+    )
+
+    result = dispatcher._list_pods({"namespace": "default"})
+
+    assert len(result) == 2
+    assert result[0]["uid"] == "pod-uid-123"
+    assert result[1]["uid"] == "pod-uid-456"
+    assert result[0]["observed_at_utc"] == result[1]["observed_at_utc"]
+    assert result[0]["observed_at_utc"]
+    observed_at = datetime.fromisoformat(
+        result[0]["observed_at_utc"].replace("Z", "+00:00")
+    )
+    assert observed_at.utcoffset() == timezone.utc.utcoffset(observed_at)
+    assert result[0]["containers"][0]["restart_count"] == 4
+    assert result[0]["containers"][0]["last_state"] == {
+        "reason": "Error",
+        "message": None,
+        "exit_code": None,
+        "signal": None,
+        "started_at": datetime(2026, 12, 20, tzinfo=timezone.utc).isoformat(),
+        "finished_at": datetime(2026, 12, 20, tzinfo=timezone.utc).isoformat(),
+    }

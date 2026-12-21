@@ -370,6 +370,7 @@ def list_pods(namespace: str | None = None) -> list[dict]:
         else:
             pods = v1.list_pod_for_all_namespaces()
 
+        observed_at_utc = datetime.now(timezone.utc).isoformat()
         results = []
 
         for pod in pods.items:
@@ -470,6 +471,8 @@ def list_pods(namespace: str | None = None) -> list[dict]:
             results.append({
                 "name": pod.metadata.name,
                 "namespace": pod.metadata.namespace,
+                "uid": getattr(pod.metadata, "uid", None),
+                "observed_at_utc": observed_at_utc,
                 "status": (
                     pod.status.phase
                     if pod.status

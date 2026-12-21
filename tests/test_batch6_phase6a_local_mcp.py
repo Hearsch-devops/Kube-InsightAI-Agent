@@ -668,3 +668,70 @@ def test_local_bounded_page_uses_bounded_invocation(monkeypatch):
     }
     assert result["source"] == "local"
     assert result["page_limit_used"] == 25
+
+
+def test_local_list_pods_exposes_restart_observation_contract(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    terminated = SimpleNamespace(
+        reason="Error",
+        message=None,
+        exit_code=None,
+        signal=None,
+        started_at=None,
+        finished_at=None,
+    )
+    container = SimpleNamespace(
+        name="api",
+        ready=False,
+        restart_count=4,
+        state=None,
+        last_state=SimpleNamespace(terminated=terminated),
+    )
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api-0",
+            namespace="default",
+            uid="pod-uid-123",
+        ),
+        status=SimpleNamespace(
+            conditions=[],
+            phase="Running",
+            container_statuses=[container],
+        ),
+        spec=SimpleNamespace(
+            node_name="worker-1",
+            containers=[SimpleNamespace(
+                name="api",
+                image="example/api:latest",
+                command=None,
+                args=None,
+            )],
+        ),
+    )
+
+    class FakeCoreV1:
+        def list_namespaced_pod(self, namespace):
+            return SimpleNamespace(items=[pod])
+
+    monkeypatch.setattr(mcp_server, "get_kubernetes_client", FakeCoreV1)
+
+    result = mcp_server.list_pods(namespace="default")
+
+    assert len(result) == 1
+    assert result[0]["uid"] == "pod-uid-123"
+    assert result[0]["observed_at_utc"]
+    observed_at = datetime.fromisoformat(
+        result[0]["observed_at_utc"].replace("Z", "+00:00")
+    )
+    assert observed_at.utcoffset() == timezone.utc.utcoffset(observed_at)
+    assert result[0]["containers"][0]["restart_count"] == 4
+    assert result[0]["containers"][0]["last_state"] == {
+        "reason": "Error",
+        "message": None,
+        "exit_code": None,
+        "signal": None,
+        "started_at": None,
+        "finished_at": None,
+    }
