@@ -1,0 +1,13 @@
+# Dedicated least-privilege identity for the isolated CA signer workload.
+# The signer receives CA private-key and mTLS Secrets strictly via read-only
+# kubelet volume mounts and requires ZERO Kubernetes API permissions.
+# No ClusterRole, ClusterRoleBinding, or Secrets API verbs are granted.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-insightai-ca-signer
+  namespace: kube-insightai-ca-signer
+  labels:
+    app.kubernetes.io/part-of: kube-insightai
+    app.kubernetes.io/component: ca-signer
+automountServiceAccountToken: false

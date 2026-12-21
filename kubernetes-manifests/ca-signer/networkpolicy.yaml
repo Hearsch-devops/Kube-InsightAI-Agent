@@ -1,0 +1,70 @@
+# ADR-AUTH-03-A1 Batch 4: NetworkPolicy manifests for kube-insightai-ca-signer.
+#
+# CRITICAL CNI LIMITATION:
+#   Default Flannel CNI does NOT enforce Kubernetes NetworkPolicy objects.
+#   These manifests declare the intended network boundary, NOT proven runtime
+#   isolation. Effective enforcement requires a policy-enforcing CNI (such as
+#   Calico, Cilium, or Canal) verified in the live cluster.
+#   NetworkPolicy is defense-in-depth and does NOT replace Batch 3 mTLS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: kube-insightai-ca-signer
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-agent-mtls-ingress
+  namespace: kube-insightai-ca-signer
+spec:
+  podSelector:
+    matchLabels:
+      app: kube-insightai-ca-signer
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-insightaiv2
+          podSelector:
+            matchLabels:
+              app: kube-insightaiv2-agent
+      ports:
+        - protocol: TCP
+          port: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-and-postgres-egress
+  namespace: kube-insightai-ca-signer
+spec:
+  podSelector:
+    matchLabels:
+      app: kube-insightai-ca-signer
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: postgresql
+      ports:
+        - protocol: TCP
+          port: 5432

@@ -1,4 +1,3 @@
-
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,6 +14,13 @@ spec:
         app: kube-insightaiv2-executor
     spec:
       serviceAccountName: kube-insightaiv2-executor
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: executor
           image: 95337/kube-insightaiv2-execution-image:BUILD_TAG
@@ -30,34 +36,41 @@ spec:
             - name: http
               containerPort: 8001
               protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: EXECUTOR_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: kube-insightaiv2-executor-auth
                   key: EXECUTOR_TOKEN
-
             - name: AUTH_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: kube-insightai-auth
                   key: AUTH_SECRET_KEY
-
+            # Dedicated executor DB credential Secret (separated from central agent).
             - name: DB_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: kube-insightai-db-credentials
+                  name: kube-insightai-executor-db-credentials
                   key: DB_USERNAME
-
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: kube-insightai-db-credentials
+                  name: kube-insightai-executor-db-credentials
                   key: DB_PASSWORD
-
             - name: DATABASE_URL
               value: "postgresql+psycopg://$(DB_USERNAME):$(DB_PASSWORD)@postgres.postgresql.svc.cluster.local:5432/kube_insightai"
-
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           readinessProbe:
             httpGet:
               path: /healthz

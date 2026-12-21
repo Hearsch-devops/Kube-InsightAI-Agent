@@ -28,6 +28,9 @@ spec:
             - name: agent-ca-public
               mountPath: /etc/kube-insightai/agent-ca
               readOnly: true
+            - name: signer-client-tls
+              mountPath: /etc/kube-insightai/signer-client-tls
+              readOnly: true
           env:
             - name: LLMFOUNDRY_TOKEN
               valueFrom:
@@ -73,10 +76,20 @@ spec:
                 secretKeyRef:
                   name: kube-insightai-gateway-auth
                   key: GATEWAY_AUTH_TOKEN
+            # Public CA certificate ONLY — CA private key is isolated in kube-insightai-ca-signer.
             - name: AGENT_CA_CERT_PATH
               value: /etc/kube-insightai/agent-ca/ca.crt
-            - name: AGENT_CA_KEY_PATH
-              value: /etc/kube-insightai/agent-ca/ca.key
+            # Batch 3 remote authenticated mTLS signer configuration (no in-process fallback).
+            - name: SIGNER_TRANSPORT_MODE
+              value: remote
+            - name: CA_SIGNER_URL
+              value: "https://kube-insightai-ca-signer.kube-insightai-ca-signer.svc.cluster.local:8443"
+            - name: CA_SIGNER_CLIENT_CERT_PATH
+              value: /etc/kube-insightai/signer-client-tls/tls.crt
+            - name: CA_SIGNER_CLIENT_KEY_PATH
+              value: /etc/kube-insightai/signer-client-tls/tls.key
+            - name: CA_SIGNER_CA_CERT_PATH
+              value: /etc/kube-insightai/signer-client-tls/ca.crt
           resources:
             requests:
               cpu: 200m
@@ -90,12 +103,24 @@ spec:
             claimName: kube-insightai-data-pvc
         - name: agent-ca-public
           secret:
-            secretName: kube-insightai-agent-ca
+            secretName: kube-insightai-agent-ca-public
             items:
               - key: ca.crt
                 path: ca.crt
-              - key: ca.key
-                path: ca.key
+        - name: signer-client-tls
+          secret:
+            secretName: kube-insightai-signer-client-tls
+            defaultMode: 0400
+            items:
+              - key: tls.crt
+                path: tls.crt
+                mode: 0444
+              - key: tls.key
+                path: tls.key
+                mode: 0400
+              - key: ca.crt
+                path: ca.crt
+                mode: 0444
 ---
 apiVersion: v1
 kind: Service

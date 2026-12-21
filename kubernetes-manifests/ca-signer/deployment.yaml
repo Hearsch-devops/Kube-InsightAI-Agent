@@ -1,0 +1,162 @@
+# ADR-AUTH-03-A1 Batch 4: Isolated CA Signer Deployment & Internal Service.
+#
+# External Secrets required in namespace `kube-insightai-ca-signer` (NEVER commit values):
+#   1. kube-insightai-ca-private-key    keys: ca.crt, ca.key
+#   2. kube-insightai-signer-server-tls keys: tls.crt, tls.key, client-ca.crt
+#   3. kube-insightai-signer-db-credentials keys: DB_USERNAME (svc_ca_signer), DB_PASSWORD
+#
+# Mount paths (all read-only):
+#   - /etc/kube-insightai/ca/ca.crt
+#   - /etc/kube-insightai/ca/ca.key (mode 0400)
+#   - /etc/kube-insightai/server-tls/tls.crt
+#   - /etc/kube-insightai/server-tls/tls.key (mode 0400)
+#   - /etc/kube-insightai/server-tls/client-ca.crt
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-insightai-ca-signer
+  namespace: kube-insightai-ca-signer
+  labels:
+    app: kube-insightai-ca-signer
+    app.kubernetes.io/part-of: kube-insightai
+    app.kubernetes.io/component: ca-signer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kube-insightai-ca-signer
+  template:
+    metadata:
+      labels:
+        app: kube-insightai-ca-signer
+        app.kubernetes.io/part-of: kube-insightai
+        app.kubernetes.io/component: ca-signer
+    spec:
+      serviceAccountName: kube-insightai-ca-signer
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ca-signer
+          image: 95337/kube-insightaiv2-agent:BUILD_TAG
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn"]
+          args:
+            - "app.signer.main:app"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8443"
+            - "--http"
+            - "app.signer.tls_protocol:MTLSHeaderSanitizingH11Protocol"
+            - "--ssl-certfile"
+            - "/etc/kube-insightai/server-tls/tls.crt"
+            - "--ssl-keyfile"
+            - "/etc/kube-insightai/server-tls/tls.key"
+            - "--ssl-ca-certs"
+            - "/etc/kube-insightai/server-tls/client-ca.crt"
+            - "--ssl-cert-reqs"
+            - "2"
+          ports:
+            - name: https-mtls
+              containerPort: 8443
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AGENT_CA_CERT_PATH
+              value: /etc/kube-insightai/ca/ca.crt
+            - name: AGENT_CA_KEY_PATH
+              value: /etc/kube-insightai/ca/ca.key
+            - name: SIGNER_CLIENT_CA_CERT_PATH
+              value: /etc/kube-insightai/server-tls/client-ca.crt
+            - name: SIGNER_ALLOWED_CALLER_CNS
+              value: "enrollment-authority"
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-signer-db-credentials
+                  key: DB_USERNAME
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-signer-db-credentials
+                  key: DB_PASSWORD
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://$(DB_USERNAME):$(DB_PASSWORD)@postgres.postgresql.svc.cluster.local:5432/kube_insightai"
+          volumeMounts:
+            - name: ca-private-key
+              mountPath: /etc/kube-insightai/ca
+              readOnly: true
+            - name: signer-server-tls
+              mountPath: /etc/kube-insightai/server-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: ca-private-key
+          secret:
+            secretName: kube-insightai-ca-private-key
+            defaultMode: 0400
+            items:
+              - key: ca.crt
+                path: ca.crt
+                mode: 0444
+              - key: ca.key
+                path: ca.key
+                mode: 0400
+        - name: signer-server-tls
+          secret:
+            secretName: kube-insightai-signer-server-tls
+            defaultMode: 0400
+            items:
+              - key: tls.crt
+                path: tls.crt
+                mode: 0444
+              - key: tls.key
+                path: tls.key
+                mode: 0400
+              - key: client-ca.crt
+                path: client-ca.crt
+                mode: 0444
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-insightai-ca-signer
+  namespace: kube-insightai-ca-signer
+  labels:
+    app: kube-insightai-ca-signer
+    app.kubernetes.io/part-of: kube-insightai
+    app.kubernetes.io/component: ca-signer
+spec:
+  type: ClusterIP
+  selector:
+    app: kube-insightai-ca-signer
+  ports:
+    - name: https-mtls
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
