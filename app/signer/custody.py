@@ -216,3 +216,33 @@ class CAKeyMaterial:
             ca_cert_pem=ca_cert_bytes.decode("utf-8"),
             issuer_cert_sha256=issuer_sha256,
         )
+
+def verify_cert_issued_by(
+    cert: x509.Certificate,
+    issuer_cert: x509.Certificate,
+) -> None:
+    """Verify cert was directly signed by issuer_cert across cryptography 38.x and 45.x+."""
+    if hasattr(cert, "verify_directly_issued_by"):
+        cert.verify_directly_issued_by(issuer_cert)
+        return
+    if cert.issuer != issuer_cert.subject:
+        raise ValueError("Certificate issuer DN does not match CA subject DN.")
+    issuer_pub = issuer_cert.public_key()
+    from cryptography.hazmat.primitives.asymmetric import padding as _asym_padding
+    if isinstance(issuer_pub, rsa.RSAPublicKey):
+        issuer_pub.verify(
+            cert.signature,
+            cert.tbs_certificate_bytes,
+            _asym_padding.PKCS1v15(),
+            cert.signature_hash_algorithm,  # type: ignore[arg-type]
+        )
+    elif isinstance(issuer_pub, ec.EllipticCurvePublicKey):
+        issuer_pub.verify(
+            cert.signature,
+            cert.tbs_certificate_bytes,
+            ec.ECDSA(cert.signature_hash_algorithm),  # type: ignore[arg-type]
+        )
+    elif isinstance(issuer_pub, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
+        issuer_pub.verify(cert.signature, cert.tbs_certificate_bytes)
+    else:
+        raise ValueError("Unsupported CA signature algorithm.")

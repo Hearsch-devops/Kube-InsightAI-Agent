@@ -1,4 +1,11 @@
-"""mTLS client certificate authentication against the Batch 2 CA and database credentials."""
+"""mTLS client certificate authentication against the Batch 2 CA and database credentials.
+
+ADR-AUTH-03-A1 Batch 3 adds:
+- ``authenticate_agent_peer_der()`` verifying raw DER bytes from trusted ASGI
+  ``scope["kiai_verified_peer_der"]`` populated by MTLSHeaderSanitizingH11Protocol.
+- ``cryptography 38.x`` / ``45.x+`` UTC validity helper compatibility.
+- Authoritative revocation verification via ``RevocationCache`` (fail closed on DB errors).
+"""
 
 from __future__ import annotations
 
@@ -9,6 +16,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -16,7 +24,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database import Cluster, ClusterAgentCredential
+from app.database import Cluster, ClusterAgentCredential, InternalRevokedCert
+from app.services.revocation_cache import RevocationCache
+from app.signer.custody import cert_not_after_utc, cert_not_before_utc, verify_cert_issued_by
 
 
 class AgentAuthError(PermissionError):
@@ -57,9 +67,9 @@ def load_trusted_ca_certificate(
         raise AgentAuthError("Trusted CA certificate could not be loaded.") from exc
 
     now = datetime.now(timezone.utc)
-    if ca_cert.not_valid_before_utc > now:
+    if cert_not_before_utc(ca_cert) > now:
         raise AgentAuthError("Trusted CA certificate is not yet valid.")
-    if ca_cert.not_valid_after_utc <= now:
+    if cert_not_after_utc(ca_cert) <= now:
         raise AgentAuthError("Trusted CA certificate has expired.")
 
     try:
@@ -85,33 +95,15 @@ def load_trusted_ca_certificate(
     return ca_cert
 
 
-def authenticate_agent_certificate(
-    db: Session,
-    *,
-    client_cert_pem: str | bytes | None,
-    ca_cert_pem: str | bytes | None = None,
-    now: datetime | None = None,
-) -> AuthenticatedAgentIdentity:
-    """Validate client certificate chain, expiry, identity, and registered DB credential."""
-    if not client_cert_pem:
-        raise AgentAuthError("Client certificate is required.")
-
-    check_time = _ensure_utc(now or datetime.now(timezone.utc))
-    ca_cert = load_trusted_ca_certificate(ca_cert_pem)
-
-    cert_bytes = (
-        client_cert_pem.encode("utf-8")
-        if isinstance(client_cert_pem, str)
-        else client_cert_pem
-    )
-    try:
-        cert = x509.load_pem_x509_certificate(cert_bytes)
-    except Exception as exc:
-        raise AgentAuthError("Invalid client certificate.") from exc
-
-    if cert.not_valid_before_utc > check_time:
+def _validate_x509_agent_cert(
+    cert: x509.Certificate,
+    ca_cert: x509.Certificate,
+    check_time: datetime,
+) -> tuple[uuid.UUID, uuid.UUID, str, str, str]:
+    """Validate X.509 constraints, issuer, identity, and return canonical identifiers."""
+    if cert_not_before_utc(cert) > check_time:
         raise AgentAuthError("Client certificate is not yet valid.")
-    if cert.not_valid_after_utc <= check_time:
+    if cert_not_after_utc(cert) <= check_time:
         raise AgentAuthError("Client certificate has expired.")
 
     try:
@@ -143,7 +135,7 @@ def authenticate_agent_certificate(
         raise AgentAuthError("Certificate is not authorized for TLS client authentication.")
 
     try:
-        cert.verify_directly_issued_by(ca_cert)
+        verify_cert_issued_by(cert, ca_cert)
     except Exception as exc:
         raise AgentAuthError("Client certificate is not issued by the trusted CA.") from exc
 
@@ -167,9 +159,7 @@ def authenticate_agent_certificate(
     except ValueError as exc:
         raise AgentAuthError("Client certificate contains invalid UUID identity.") from exc
 
-    expected_san = (
-        f"urn:kube-insightai:cluster:{cluster_uuid}:agent:{agent_uuid}"
-    )
+    expected_san = f"urn:kube-insightai:cluster:{cluster_uuid}:agent:{agent_uuid}"
     try:
         san = cert.extensions.get_extension_for_class(
             x509.SubjectAlternativeName
@@ -185,6 +175,56 @@ def authenticate_agent_certificate(
     fingerprint = hashlib.sha256(
         cert.public_bytes(serialization.Encoding.DER)
     ).hexdigest()
+    issuer_sha256 = hashlib.sha256(
+        ca_cert.public_bytes(serialization.Encoding.DER)
+    ).hexdigest()
+    return cluster_uuid, agent_uuid, serial_hex, fingerprint, issuer_sha256
+
+
+def _is_revoked_in_db(db: Session, issuer_sha256: str, serial_hex: str) -> bool:
+    row = db.scalar(
+        select(InternalRevokedCert).where(
+            InternalRevokedCert.issuer_cert_sha256 == issuer_sha256,
+            InternalRevokedCert.serial_canonical_hex == serial_hex,
+        )
+    )
+    return row is not None
+
+
+def _verify_against_db(
+    db: Session,
+    *,
+    cluster_uuid: uuid.UUID,
+    agent_uuid: uuid.UUID,
+    serial_hex: str,
+    fingerprint: str,
+    issuer_sha256: str,
+    check_time: datetime,
+    revocation_cache: RevocationCache | None = None,
+    revocation_db_lookup: Callable[[str, str], bool] | None = None,
+) -> AuthenticatedAgentIdentity:
+    lookup_fn = (
+        revocation_db_lookup
+        if revocation_db_lookup is not None
+        else lambda iss, ser: _is_revoked_in_db(db, iss, ser)
+    )
+
+    try:
+        if revocation_cache is not None:
+            rev_result = revocation_cache.is_revoked(
+                issuer_cert_sha256=issuer_sha256,
+                serial_canonical_hex=serial_hex,
+                db_lookup=lookup_fn,
+            )
+            if rev_result.is_revoked:
+                raise AgentAuthError("Agent certificate has been revoked.")
+        elif lookup_fn(issuer_sha256, serial_hex):
+            raise AgentAuthError("Agent certificate has been revoked.")
+    except AgentAuthError:
+        raise
+    except Exception as exc:
+        # Fail closed on any revocation database failure.
+        raise AgentAuthError("Certificate revocation check failed.") from exc
 
     credential = db.scalar(
         select(ClusterAgentCredential).where(
@@ -220,4 +260,81 @@ def authenticate_agent_certificate(
         certificate_serial=serial_hex,
         certificate_fingerprint=fingerprint,
         expires_at=_ensure_utc(credential.expires_at),
+    )
+
+
+def authenticate_agent_peer_der(
+    db: Session,
+    *,
+    peer_cert_der: bytes | None,
+    ca_cert_pem: str | bytes | None = None,
+    revocation_cache: RevocationCache | None = None,
+    revocation_db_lookup: Callable[[str, str], bool] | None = None,
+    now: datetime | None = None,
+) -> AuthenticatedAgentIdentity:
+    """Authenticate an agent strictly from connection-bound TLS peer DER bytes."""
+    if not isinstance(peer_cert_der, (bytes, bytearray)) or not peer_cert_der:
+        raise AgentAuthError("Verified TLS peer certificate is required.")
+
+    check_time = _ensure_utc(now or datetime.now(timezone.utc))
+    ca_cert = load_trusted_ca_certificate(ca_cert_pem)
+
+    try:
+        cert = x509.load_der_x509_certificate(bytes(peer_cert_der))
+    except Exception as exc:
+        raise AgentAuthError("Invalid TLS peer certificate DER.") from exc
+
+    cluster_uuid, agent_uuid, serial_hex, fingerprint, issuer_sha256 = (
+        _validate_x509_agent_cert(cert, ca_cert, check_time)
+    )
+    return _verify_against_db(
+        db,
+        cluster_uuid=cluster_uuid,
+        agent_uuid=agent_uuid,
+        serial_hex=serial_hex,
+        fingerprint=fingerprint,
+        issuer_sha256=issuer_sha256,
+        check_time=check_time,
+        revocation_cache=revocation_cache,
+        revocation_db_lookup=revocation_db_lookup,
+    )
+
+
+def authenticate_agent_certificate(
+    db: Session,
+    *,
+    client_cert_pem: str | bytes | None,
+    ca_cert_pem: str | bytes | None = None,
+    revocation_cache: RevocationCache | None = None,
+    now: datetime | None = None,
+) -> AuthenticatedAgentIdentity:
+    """Validate client certificate chain, expiry, identity, and registered DB credential."""
+    if not client_cert_pem:
+        raise AgentAuthError("Client certificate is required.")
+
+    check_time = _ensure_utc(now or datetime.now(timezone.utc))
+    ca_cert = load_trusted_ca_certificate(ca_cert_pem)
+
+    cert_bytes = (
+        client_cert_pem.encode("utf-8")
+        if isinstance(client_cert_pem, str)
+        else client_cert_pem
+    )
+    try:
+        cert = x509.load_pem_x509_certificate(cert_bytes)
+    except Exception as exc:
+        raise AgentAuthError("Invalid client certificate.") from exc
+
+    cluster_uuid, agent_uuid, serial_hex, fingerprint, issuer_sha256 = (
+        _validate_x509_agent_cert(cert, ca_cert, check_time)
+    )
+    return _verify_against_db(
+        db,
+        cluster_uuid=cluster_uuid,
+        agent_uuid=agent_uuid,
+        serial_hex=serial_hex,
+        fingerprint=fingerprint,
+        issuer_sha256=issuer_sha256,
+        check_time=check_time,
+        revocation_cache=revocation_cache,
     )
