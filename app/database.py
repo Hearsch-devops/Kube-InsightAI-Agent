@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     MetaData,
     String,
     Table,
@@ -852,6 +853,150 @@ INCIDENT_MEMORY_TABLE_NAMES = frozenset(
         "incident_knowledge_records",
     }
 )
+
+
+
+class EnrollmentTransaction(Base):
+    """Canonical v2 enrollment authorization, challenge, lease, and issuance record (ADR-AUTH-03-A1)."""
+
+    __tablename__ = "enrollment_transactions"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_enrollment_transactions_token_hash"),
+        CheckConstraint(
+            "state IN ('AUTHORIZED', 'PROCESSING', 'ISSUED', 'ACKNOWLEDGED', 'REVOKED', 'EXPIRED')",
+            name="ck_enrollment_transactions_state",
+        ),
+        CheckConstraint(
+            "lease_token_hash IS NULL OR octet_length(lease_token_hash) = 32",
+            name="ck_enrollment_transactions_lease_hash_len",
+        ),
+        CheckConstraint(
+            "state <> 'PROCESSING' OR ("
+            "lease_token_hash IS NOT NULL "
+            "AND lease_owner IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL "
+            "AND request_fingerprint IS NOT NULL)",
+            name="ck_enrollment_transactions_processing_requires_lease",
+        ),
+        Index(
+            "ix_enrollment_transactions_cluster_state",
+            "cluster_id",
+            "state",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    cluster_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("clusters.id"), nullable=False, index=True
+    )
+    expected_agent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), nullable=False
+    )
+    expected_pubkey_sha256: Mapped[str] = mapped_column(
+        String(64), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    challenge_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_fingerprint: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
+    state: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="AUTHORIZED"
+    )
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_token_hash: Mapped[bytes | None] = mapped_column(
+        LargeBinary(32), nullable=True
+    )
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    issued_credential_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("cluster_agent_credentials.id"),
+        nullable=True,
+    )
+    cert_bundle_enc: Mapped[bytes | None] = mapped_column(
+        LargeBinary, nullable=True
+    )
+    recovery_key_version: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+    recovery_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+    )
+
+
+class AdminAuthNonce(Base):
+    """Single-use replay protection for Ed25519 administrator authorization-intent JWS."""
+
+    __tablename__ = "admin_auth_nonces"
+
+    nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class InternalRequestNonce(Base):
+    """Single-use replay protection for internal mTLS signer requests."""
+
+    __tablename__ = "internal_request_nonces"
+
+    nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
+    client_san: Mapped[str] = mapped_column(String(256), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class InternalRevokedCert(Base):
+    """Issuer-bound revocation record for internal mTLS client certificates."""
+
+    __tablename__ = "internal_revoked_certs"
+    __table_args__ = (
+        CheckConstraint(
+            "octet_length(decode(issuer_cert_sha256, 'hex')) = 32",
+            name="ck_internal_revoked_certs_issuer_len",
+        ),
+    )
+
+    issuer_cert_sha256: Mapped[str] = mapped_column(
+        String(64), primary_key=True
+    )
+    serial_canonical_hex: Mapped[str] = mapped_column(
+        String(40), primary_key=True
+    )
+    revoked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    reason: Mapped[str] = mapped_column(String(256), nullable=False)
+    revoked_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    cert_not_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
 
 
 def _multi_cluster_schema_ready() -> bool:
