@@ -23,15 +23,29 @@ class KubernetesClientManager:
         apps_v1: Any | None = None,
         networking_v1: Any | None = None,
         custom_objects: Any | None = None,
+        batch_v1: Any | None = None,
+        autoscaling_v2: Any | None = None,
+        discovery_v1: Any | None = None,
     ) -> None:
         self.request_timeout_seconds = max(1, request_timeout_seconds)
         self._core_v1 = core_v1
         self._apps_v1 = apps_v1
         self._networking_v1 = networking_v1
         self._custom_objects = custom_objects
+        self._batch_v1 = batch_v1
+        self._autoscaling_v2 = autoscaling_v2
+        self._discovery_v1 = discovery_v1
         self._configured = any(
             obj is not None
-            for obj in (core_v1, apps_v1, networking_v1, custom_objects)
+            for obj in (
+                core_v1,
+                apps_v1,
+                networking_v1,
+                custom_objects,
+                batch_v1,
+                autoscaling_v2,
+                discovery_v1,
+            )
         )
 
     def _ensure_configured(self) -> None:
@@ -87,6 +101,39 @@ class KubernetesClientManager:
 
             self._custom_objects = client.CustomObjectsApi(api_client=self.core_v1.api_client)
         return self._custom_objects
+
+    @property
+    def batch_v1(self) -> Any:
+        if self._batch_v1 is None:
+            self._ensure_configured()
+            from kubernetes import client
+
+            self._batch_v1 = client.BatchV1Api(
+                api_client=self.core_v1.api_client
+            )
+        return self._batch_v1
+
+    @property
+    def autoscaling_v2(self) -> Any:
+        if self._autoscaling_v2 is None:
+            self._ensure_configured()
+            from kubernetes import client
+
+            self._autoscaling_v2 = client.AutoscalingV2Api(
+                api_client=self.core_v1.api_client
+            )
+        return self._autoscaling_v2
+
+    @property
+    def discovery_v1(self) -> Any:
+        if self._discovery_v1 is None:
+            self._ensure_configured()
+            from kubernetes import client
+
+            self._discovery_v1 = client.DiscoveryV1Api(
+                api_client=self.core_v1.api_client
+            )
+        return self._discovery_v1
 
     def check_connectivity(self) -> bool:
         """Return True if the Kubernetes API responds within timeout."""

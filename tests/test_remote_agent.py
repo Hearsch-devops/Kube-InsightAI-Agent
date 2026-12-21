@@ -273,6 +273,9 @@ def _make_mock_dispatcher(**kwargs) -> OperationDispatcher:
     core_v1 = MagicMock()
     apps_v1 = MagicMock()
     networking_v1 = MagicMock()
+    batch_v1 = MagicMock()
+    autoscaling_v2 = MagicMock()
+    discovery_v1 = MagicMock()
     custom_objects = MagicMock()
     ns = SimpleNamespace(
         metadata=SimpleNamespace(name="default"),
@@ -285,6 +288,9 @@ def _make_mock_dispatcher(**kwargs) -> OperationDispatcher:
         core_v1=core_v1,
         apps_v1=apps_v1,
         networking_v1=networking_v1,
+        batch_v1=batch_v1,
+        autoscaling_v2=autoscaling_v2,
+        discovery_v1=discovery_v1,
         custom_objects=custom_objects,
     )
     return OperationDispatcher(mgr, **kwargs)
@@ -357,6 +363,24 @@ def test_dispatcher_pagination_rejects_repeated_token():
 
     assert list_method.call_count == 2
 
+
+
+def test_bounded_pagination_dispatch_bypasses_legacy_response_truncation():
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.apps_v1.list_stateful_set_for_all_namespaces.return_value = (
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue=None))
+    )
+    dispatcher._enforce_response_size = MagicMock(
+        side_effect=AssertionError("legacy truncation must not run")
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(operation="list_statefulsets")
+    )
+
+    assert response.success is True
+    assert response.data["items"] == []
+    dispatcher._enforce_response_size.assert_not_called()
 
 def test_dispatcher_allowed_and_rejected_operations():
     dispatcher = _make_mock_dispatcher()
@@ -639,3 +663,637 @@ def test_installer_and_uninstaller_safety():
     uninstall_text = uninstall_script.read_text()
     assert "does NOT revoke" in uninstall_text
     assert "POST /api/clusters/{cluster_id}/revoke" in uninstall_text
+
+
+def test_kubernetes_client_manager_exposes_batch_autoscaling_and_discovery(monkeypatch):
+    from kubernetes import client
+
+    core_v1 = MagicMock()
+    core_v1.api_client = MagicMock()
+
+    created = {}
+
+    def make_api(name):
+        def factory(*, api_client):
+            created[name] = api_client
+            return MagicMock(name=name)
+        return factory
+
+    monkeypatch.setattr(client, "BatchV1Api", make_api("batch_v1"))
+    monkeypatch.setattr(client, "AutoscalingV2Api", make_api("autoscaling_v2"))
+    monkeypatch.setattr(client, "DiscoveryV1Api", make_api("discovery_v1"))
+
+    manager = KubernetesClientManager(core_v1=core_v1)
+
+    assert manager.batch_v1 is not None
+    assert manager.autoscaling_v2 is not None
+    assert manager.discovery_v1 is not None
+
+    assert created == {
+        "batch_v1": core_v1.api_client,
+        "autoscaling_v2": core_v1.api_client,
+        "discovery_v1": core_v1.api_client,
+    }
+
+
+def test_remote_list_statefulsets_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    statefulset = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="web",
+            namespace="default",
+            uid="uid-web",
+        )
+    )
+    dispatcher._k8s.apps_v1.list_stateful_set_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[statefulset],
+            metadata=SimpleNamespace(_continue="next-page"),
+        )
+    )
+
+    dispatcher._k8s.apps_v1.list_stateful_set_for_all_namespaces.side_effect = [
+        dispatcher._k8s.apps_v1.list_stateful_set_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_statefulsets",
+            request_id="phase6a-statefulsets",
+            params={"page_limit": 25},
+        )
+    )
+
+    assert response.success is True
+    assert response.operation == "list_statefulsets"
+    assert response.data["count"] == 1
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 25
+    assert response.data["continuable"] is False
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "web"
+
+    call = (
+        dispatcher._k8s.apps_v1
+        .list_stateful_set_for_all_namespaces.call_args_list[0]
+    )
+    assert call.kwargs["limit"] == 25
+    assert call.kwargs["_request_timeout"] == 5
+    assert "_continue" not in call.kwargs
+
+
+
+def test_remote_list_statefulsets_follows_multiple_pages_with_request_timeout():
+    dispatcher = _make_mock_dispatcher()
+
+    first_item = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="web-a", namespace="default", uid="uid-web-a"
+        )
+    )
+    second_item = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="web-b", namespace="default", uid="uid-web-b"
+        )
+    )
+
+    list_method = (
+        dispatcher._k8s.apps_v1.list_stateful_set_for_all_namespaces
+    )
+    list_method.side_effect = [
+        SimpleNamespace(
+            items=[first_item],
+            metadata=SimpleNamespace(_continue="cursor-page-2"),
+        ),
+        SimpleNamespace(
+            items=[second_item],
+            metadata=SimpleNamespace(_continue=""),
+        ),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_statefulsets",
+            request_id="phase6a-statefulsets-multipage",
+            params={"page_limit": 1},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 2
+    assert response.data["truncated"] is False
+    assert response.data["continuable"] is False
+    assert response.data["continue_token"] is None
+    assert [
+        item["metadata"]["name"] for item in response.data["items"]
+    ] == ["web-a", "web-b"]
+
+    assert list_method.call_count == 2
+    first_call, second_call = list_method.call_args_list
+    assert first_call.kwargs["limit"] == 1
+    assert first_call.kwargs["_request_timeout"] == 5
+    assert "_continue" not in first_call.kwargs
+    assert second_call.kwargs["limit"] == 1
+    assert second_call.kwargs["_continue"] == "cursor-page-2"
+    assert second_call.kwargs["_request_timeout"] == 5
+
+def test_remote_list_statefulsets_supports_namespace_scope():
+    dispatcher = _make_mock_dispatcher()
+    statefulset = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="web",
+            namespace="production",
+            uid="uid-web",
+        )
+    )
+    dispatcher._k8s.apps_v1.list_namespaced_stateful_set.return_value = (
+        SimpleNamespace(
+            items=[statefulset],
+            metadata=SimpleNamespace(_continue=""),
+        )
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_statefulsets",
+            request_id="phase6a-statefulsets-ns",
+            params={
+                "namespace": "production",
+                "page_limit": 10,
+                "continue_token": "input-cursor",
+            },
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["items"][0]["metadata"]["namespace"] == "production"
+    assert response.data["continue_token"] is None
+    assert response.data["source"] == "remote"
+
+    call = dispatcher._k8s.apps_v1.list_namespaced_stateful_set.call_args
+    assert call.kwargs == {
+        "namespace": "production",
+        "limit": 10,
+        "_continue": "input-cursor",
+        "_request_timeout": 5,
+    }
+
+
+def test_remote_list_daemonsets_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    daemonset = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="node-agent",
+            namespace="default",
+            uid="uid-daemonset",
+        )
+    )
+    dispatcher._k8s.apps_v1.list_daemon_set_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[daemonset],
+            metadata=SimpleNamespace(_continue="next-daemonsets"),
+        )
+    )
+
+    dispatcher._k8s.apps_v1.list_daemon_set_for_all_namespaces.side_effect = [
+        dispatcher._k8s.apps_v1.list_daemon_set_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_daemonsets",
+            request_id="phase6a-daemonsets",
+            params={"page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "apps/v1"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "node-agent"
+
+
+def test_remote_list_jobs_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    job = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="nightly-report",
+            namespace="default",
+            uid="uid-job",
+        )
+    )
+    dispatcher._k8s.batch_v1.list_job_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[job],
+            metadata=SimpleNamespace(_continue="next-jobs"),
+        )
+    )
+
+    dispatcher._k8s.batch_v1.list_job_for_all_namespaces.side_effect = [
+        dispatcher._k8s.batch_v1.list_job_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_jobs",
+            request_id="phase6a-jobs",
+            params={"page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "batch/v1"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "nightly-report"
+
+
+def test_remote_list_cronjobs_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    cronjob = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="nightly-cleanup",
+            namespace="default",
+            uid="uid-cronjob",
+        )
+    )
+    dispatcher._k8s.batch_v1.list_cron_job_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[cronjob],
+            metadata=SimpleNamespace(_continue="next-cronjobs"),
+        )
+    )
+
+    dispatcher._k8s.batch_v1.list_cron_job_for_all_namespaces.side_effect = [
+        dispatcher._k8s.batch_v1.list_cron_job_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_cronjobs",
+            request_id="phase6a-cronjobs",
+            params={"page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "batch/v1"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "nightly-cleanup"
+
+
+def test_remote_list_pvcs_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    pvc = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="data-volume",
+            namespace="default",
+            uid="uid-pvc",
+        )
+    )
+    dispatcher._k8s.core_v1.list_persistent_volume_claim_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[pvc],
+            metadata=SimpleNamespace(_continue="next-pvcs"),
+        )
+    )
+
+    dispatcher._k8s.core_v1.list_persistent_volume_claim_for_all_namespaces.side_effect = [
+        dispatcher._k8s.core_v1.list_persistent_volume_claim_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_pvcs",
+            request_id="phase6a-pvcs",
+            params={"page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "v1"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "data-volume"
+
+
+def test_remote_get_service_endpoints_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    endpoint_slice = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api-abc",
+            namespace="default",
+            uid="uid-endpoint-slice",
+        )
+    )
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.return_value = (
+        SimpleNamespace(
+            items=[endpoint_slice],
+            metadata=SimpleNamespace(_continue="next-endpoints"),
+        )
+    )
+
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = [
+        dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id="phase6a-service-endpoints",
+            params={"namespace": "default", "page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "discovery.k8s.io/v1"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "api-abc"
+
+
+def test_remote_get_service_endpoints_falls_back_on_endpoint_slice_404():
+    from kubernetes.client.exceptions import ApiException
+
+    dispatcher = _make_mock_dispatcher()
+    endpoints = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api",
+            namespace="default",
+            uid="uid-endpoints",
+        )
+    )
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = (
+        ApiException(status=404, reason="Not Found")
+    )
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.return_value = (
+        SimpleNamespace(
+            items=[endpoints],
+            metadata=SimpleNamespace(_continue=""),
+        )
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id="phase6a-endpoints-fallback",
+            params={"namespace": "default", "page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["api_version"] == "v1"
+    assert response.data["count"] == 1
+    assert response.data["items"][0]["metadata"]["name"] == "api"
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_called_once()
+
+
+def test_remote_get_service_endpoints_does_not_fallback_on_403():
+    from kubernetes.client.exceptions import ApiException
+
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = (
+        ApiException(status=403, reason="Forbidden")
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id="phase6a-endpoints-forbidden",
+            params={"namespace": "default"},
+        )
+    )
+
+    assert response.success is False
+    assert response.error_code == "kubernetes_error"
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [401, 500, 503])
+def test_remote_get_service_endpoints_does_not_fallback_on_auth_or_server_errors(status):
+    from kubernetes.client.exceptions import ApiException
+
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = (
+        ApiException(status=status, reason="EndpointSlice request failed")
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id=f"phase6a-endpoints-error-{status}",
+            params={"namespace": "default"},
+        )
+    )
+
+    assert response.success is False
+    assert response.error_code == "kubernetes_error"
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_not_called()
+
+
+def test_remote_get_service_endpoints_does_not_fallback_when_endpoint_slices_empty():
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.return_value = (
+        SimpleNamespace(
+            items=[],
+            metadata=SimpleNamespace(_continue=""),
+        )
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id="phase6a-endpoints-empty",
+            params={"namespace": "default"},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["api_version"] == "discovery.k8s.io/v1"
+    assert response.data["count"] == 0
+    assert response.data["continue_token"] is None
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_not_called()
+
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_remote_get_service_endpoints_does_not_fallback_on_invalid_continue_token(status):
+    from kubernetes.client.exceptions import ApiException
+
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = (
+        ApiException(status=status, reason="Invalid continue token")
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id=f"phase6a-invalid-endpoints-token-{status}",
+            params={"namespace": "default", "continue_token": "invalid-token"},
+        )
+    )
+
+    assert response.success is False
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_not_called()
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_remote_get_service_endpoints_falls_back_on_unsupported_api_version(status):
+    from kubernetes.client.exceptions import ApiException
+
+    dispatcher = _make_mock_dispatcher()
+    endpoints = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api",
+            namespace="default",
+            uid="uid-endpoints",
+        )
+    )
+    dispatcher._k8s.discovery_v1.list_namespaced_endpoint_slice.side_effect = (
+        ApiException(status=status, reason="Unsupported API group or version")
+    )
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.return_value = (
+        SimpleNamespace(
+            items=[endpoints],
+            metadata=SimpleNamespace(_continue=""),
+        )
+    )
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="get_service_endpoints",
+            request_id=f"phase6a-endpoints-unsupported-{status}",
+            params={"namespace": "default"},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["api_version"] == "v1"
+    assert response.data["items"][0]["metadata"]["name"] == "api"
+    dispatcher._k8s.core_v1.list_namespaced_endpoints.assert_called_once()
+
+
+def test_remote_list_hpas_returns_bounded_page_envelope():
+    dispatcher = _make_mock_dispatcher()
+    hpa = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="api-autoscaler",
+            namespace="default",
+            uid="uid-hpa",
+        )
+    )
+    dispatcher._k8s.autoscaling_v2.list_horizontal_pod_autoscaler_for_all_namespaces.return_value = (
+        SimpleNamespace(
+            items=[hpa],
+            metadata=SimpleNamespace(_continue="next-hpas"),
+        )
+    )
+
+    dispatcher._k8s.autoscaling_v2.list_horizontal_pod_autoscaler_for_all_namespaces.side_effect = [
+        dispatcher._k8s.autoscaling_v2.list_horizontal_pod_autoscaler_for_all_namespaces.return_value,
+        SimpleNamespace(items=[], metadata=SimpleNamespace(_continue="")),
+    ]
+
+    response = dispatcher.dispatch(
+        OperationRequest(
+            operation="list_hpas",
+            request_id="phase6a-hpas",
+            params={"page_limit": 20},
+        )
+    )
+
+    assert response.success is True
+    assert response.data["count"] == 1
+    assert response.data["api_version"] == "autoscaling/v2"
+    assert response.data["source"] == "remote"
+    assert response.data["page_limit_used"] == 20
+    assert response.data["continue_token"] is None
+    assert response.data["items"][0]["metadata"]["name"] == "api-autoscaler"
+
+
+def test_pod_owner_reads_use_kubernetes_request_timeout():
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.core_v1.read_namespaced_pod.return_value = SimpleNamespace(
+        metadata=SimpleNamespace(
+            owner_references=[
+                SimpleNamespace(kind="ReplicaSet", name="app-rs")
+            ]
+        )
+    )
+    dispatcher._k8s.apps_v1.read_namespaced_replica_set.return_value = (
+        SimpleNamespace(
+            metadata=SimpleNamespace(
+                owner_references=[
+                    SimpleNamespace(kind="Deployment", name="app")
+                ]
+            )
+        )
+    )
+
+    dispatcher._get_pod_owner({"pod_name": "app-pod"})
+
+    pod_call = dispatcher._k8s.core_v1.read_namespaced_pod.call_args
+    rs_call = dispatcher._k8s.apps_v1.read_namespaced_replica_set.call_args
+
+    assert pod_call.kwargs["_request_timeout"] == 5
+    assert "request_timeout_seconds" not in pod_call.kwargs
+    assert rs_call.kwargs["_request_timeout"] == 5
+    assert "request_timeout_seconds" not in rs_call.kwargs
+
+
+def test_pod_logs_use_kubernetes_request_timeout():
+    dispatcher = _make_mock_dispatcher()
+
+    dispatcher._get_pod_logs({"pod_name": "app-pod"})
+
+    call = dispatcher._k8s.core_v1.read_namespaced_pod_log.call_args
+    assert call.kwargs["_request_timeout"] == 5
+    assert "request_timeout_seconds" not in call.kwargs
+
+
+def test_pod_logs_by_time_use_kubernetes_request_timeout():
+    dispatcher = _make_mock_dispatcher()
+
+    dispatcher._get_pod_logs_by_time({"pod_name": "app-pod"})
+
+    call = dispatcher._k8s.core_v1.read_namespaced_pod_log.call_args
+    assert call.kwargs["_request_timeout"] == 5
+    assert "request_timeout_seconds" not in call.kwargs
+
+
+def test_pod_scheduling_details_use_kubernetes_request_timeout():
+    dispatcher = _make_mock_dispatcher()
+    dispatcher._k8s.core_v1.read_namespaced_pod.return_value = SimpleNamespace(
+        metadata=SimpleNamespace(name="app-pod", namespace="default"),
+        status=SimpleNamespace(phase="Running"),
+        spec=SimpleNamespace(
+            node_name="worker-1",
+            node_selector={},
+            affinity=None,
+            tolerations=[],
+        ),
+    )
+
+    dispatcher._get_pod_scheduling_details({"pod_name": "app-pod"})
+
+    call = dispatcher._k8s.core_v1.read_namespaced_pod.call_args
+    assert call.kwargs["_request_timeout"] == 5
+    assert "request_timeout_seconds" not in call.kwargs

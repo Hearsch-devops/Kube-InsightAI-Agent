@@ -8,12 +8,15 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
+from kubernetes.client.exceptions import ApiException
+
+from app.services.k8s_pagination import fetch_bounded_invocation
+from app.services.k8s_validation import validate_k8s_namespace
 from remote_agent.k8s_client import KubernetesClientManager
 from remote_agent.schemas import (
     OperationRequest,
     OperationResponse,
     validate_iso_timestamp,
-    validate_k8s_namespace,
     validate_k8s_resource_name,
 )
 
@@ -23,6 +26,17 @@ _DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
 _DEFAULT_MAX_LOG_LINES = 500
 _DEFAULT_MAX_LOG_BYTES = 262_144
 _DEFAULT_MAX_ITEMS = 500
+
+
+_BOUNDED_PAGINATION_OPERATIONS = frozenset({
+    "list_statefulsets",
+    "list_daemonsets",
+    "list_jobs",
+    "list_cronjobs",
+    "list_pvcs",
+    "get_service_endpoints",
+    "list_hpas",
+})
 
 _MEMORY_UNITS = {
     "Ki": 1024,
@@ -135,6 +149,13 @@ class OperationDispatcher:
             "list_namespaces": self._list_namespaces,
             "get_pod_scheduling_details": self._get_pod_scheduling_details,
             "get_node_scheduling_details": self._get_node_scheduling_details,
+            "list_statefulsets": self._list_statefulsets,
+            "list_daemonsets": self._list_daemonsets,
+            "list_jobs": self._list_jobs,
+            "list_cronjobs": self._list_cronjobs,
+            "list_pvcs": self._list_pvcs,
+            "get_service_endpoints": self._get_service_endpoints,
+            "list_hpas": self._list_hpas,
         }
 
     @property
@@ -155,7 +176,10 @@ class OperationDispatcher:
 
         try:
             data = handler(dict(request.params))
-            data, truncated = self._enforce_response_size(data)
+            if op_name in _BOUNDED_PAGINATION_OPERATIONS:
+                truncated = False
+            else:
+                data, truncated = self._enforce_response_size(data)
             return OperationResponse(
                 success=True,
                 operation=op_name,
@@ -942,6 +966,184 @@ class OperationDispatcher:
             }
             for ns in namespace_items
         ]
+
+    def _list_jobs(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.batch_v1.list_namespaced_job
+            if namespace
+            else self._k8s.batch_v1.list_job_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="batch/v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _list_cronjobs(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.batch_v1.list_namespaced_cron_job
+            if namespace
+            else self._k8s.batch_v1.list_cron_job_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="batch/v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _list_pvcs(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.core_v1.list_namespaced_persistent_volume_claim
+            if namespace
+            else self._k8s.core_v1.list_persistent_volume_claim_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _get_service_endpoints(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        if not namespace:
+            raise ValueError("namespace is required for get_service_endpoints")
+
+        try:
+            return fetch_bounded_invocation(
+                lambda **page_kwargs: self._k8s.discovery_v1.list_namespaced_endpoint_slice(
+                    namespace=namespace,
+                    **page_kwargs,
+                ),
+                page_limit=params.get("page_limit"),
+                continue_token=params.get("continue_token"),
+                api_version="discovery.k8s.io/v1",
+                source="remote",
+                request_timeout_seconds=self._timeout,
+                raise_api_exceptions=True,
+            ).model_dump(mode="json")
+        except ApiException as exc:
+            unsupported_api = (
+                exc.status in {400, 422}
+                and "unsupported api group or version"
+                in " ".join(
+                    str(value or "")
+                    for value in (exc.reason, exc.body)
+                ).lower()
+            )
+            if exc.status != 404 and not unsupported_api:
+                raise
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: self._k8s.core_v1.list_namespaced_endpoints(
+                namespace=namespace,
+                **page_kwargs,
+            ),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _list_hpas(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.autoscaling_v2.list_namespaced_horizontal_pod_autoscaler
+            if namespace
+            else self._k8s.autoscaling_v2.list_horizontal_pod_autoscaler_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="autoscaling/v2",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _list_daemonsets(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.apps_v1.list_namespaced_daemon_set
+            if namespace
+            else self._k8s.apps_v1.list_daemon_set_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="apps/v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
+
+    def _list_statefulsets(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._reject_unexpected_params(
+            params,
+            {"namespace", "page_limit", "continue_token"},
+        )
+        namespace = validate_k8s_namespace(params.get("namespace"))
+        list_method = (
+            self._k8s.apps_v1.list_namespaced_stateful_set
+            if namespace
+            else self._k8s.apps_v1.list_stateful_set_for_all_namespaces
+        )
+        kwargs = {"namespace": namespace} if namespace else {}
+
+        return fetch_bounded_invocation(
+            lambda **page_kwargs: list_method(**kwargs, **page_kwargs),
+            page_limit=params.get("page_limit"),
+            continue_token=params.get("continue_token"),
+            api_version="apps/v1",
+            source="remote",
+            request_timeout_seconds=self._timeout,
+        ).model_dump(mode="json")
 
     def _get_pod_scheduling_details(self, params: dict[str, Any]) -> dict[str, Any]:
         self._reject_unexpected_params(params, {"pod_name", "namespace"})

@@ -30,6 +30,13 @@ ALLOWED_OPERATIONS: frozenset[str] = frozenset(
         "list_namespaces",
         "get_pod_scheduling_details",
         "get_node_scheduling_details",
+        "list_statefulsets",
+        "list_daemonsets",
+        "list_jobs",
+        "list_cronjobs",
+        "list_pvcs",
+        "get_service_endpoints",
+        "list_hpas",
     }
 )
 

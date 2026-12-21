@@ -72,6 +72,24 @@ rules:
       - list
       - watch
 
+  # PersistentVolumeClaims
+  - apiGroups: [""]
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+      - watch
+
+  # HorizontalPodAutoscalers
+  - apiGroups: ["autoscaling"]
+    resources:
+      - horizontalpodautoscalers
+    verbs:
+      - get
+      - list
+      - watch
+
   # EndpointSlices
   - apiGroups: ["discovery.k8s.io"]
     resources:

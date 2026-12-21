@@ -2,6 +2,11 @@ from venv import logger
 
 from mcp.server.mcpserver import MCPServer
 from kubernetes import client, config
+from kubernetes.client.exceptions import ApiException
+
+from app.services.k8s_pagination import fetch_bounded_invocation
+from app.services.k8s_validation import validate_k8s_namespace
+
 
 from datetime import datetime, timezone
 
@@ -1251,6 +1256,206 @@ def get_node_scheduling_details() -> list[dict]:
                 f"{type(exc).__name__}: {exc}"
             )
         }]
+
+
+# Phase 6A bounded, read-only Kubernetes operations.
+def _local_bounded_page(
+    list_method,
+    *,
+    page_limit: int | None,
+    continue_token: str | None,
+    api_version: str,
+    raise_api_exceptions: bool = False,
+):
+    invocation_kwargs = {
+        "page_limit": page_limit,
+        "continue_token": continue_token,
+        "api_version": api_version,
+        "source": "local",
+    }
+    if raise_api_exceptions:
+        invocation_kwargs["raise_api_exceptions"] = True
+
+    return fetch_bounded_invocation(
+        list_method,
+        **invocation_kwargs,
+    ).model_dump(mode="json")
+
+
+@server.tool()
+def list_statefulsets(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    apps = client.AppsV1Api(api_client=v1.api_client)
+    if namespace:
+        method = lambda **kwargs: apps.list_namespaced_stateful_set(
+            namespace=namespace, **kwargs
+        )
+    else:
+        method = apps.list_stateful_set_for_all_namespaces
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="apps/v1",
+    )
+
+
+@server.tool()
+def list_daemonsets(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    apps = client.AppsV1Api(api_client=v1.api_client)
+    if namespace:
+        method = lambda **kwargs: apps.list_namespaced_daemon_set(
+            namespace=namespace, **kwargs
+        )
+    else:
+        method = apps.list_daemon_set_for_all_namespaces
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="apps/v1",
+    )
+
+
+@server.tool()
+def list_jobs(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    batch = client.BatchV1Api(api_client=v1.api_client)
+    if namespace:
+        method = lambda **kwargs: batch.list_namespaced_job(
+            namespace=namespace, **kwargs
+        )
+    else:
+        method = batch.list_job_for_all_namespaces
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="batch/v1",
+    )
+
+
+@server.tool()
+def list_cronjobs(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    batch = client.BatchV1Api(api_client=v1.api_client)
+    if namespace:
+        method = lambda **kwargs: batch.list_namespaced_cron_job(
+            namespace=namespace, **kwargs
+        )
+    else:
+        method = batch.list_cron_job_for_all_namespaces
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="batch/v1",
+    )
+
+
+@server.tool()
+def list_pvcs(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    if namespace:
+        method = lambda **kwargs: v1.list_namespaced_persistent_volume_claim(
+            namespace=namespace, **kwargs
+        )
+    else:
+        method = v1.list_persistent_volume_claim_for_all_namespaces
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="v1",
+    )
+
+
+@server.tool()
+def get_service_endpoints(
+    namespace: str,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    if not namespace:
+        raise ValueError("namespace is required for get_service_endpoints")
+
+    v1 = get_kubernetes_client()
+    discovery = client.DiscoveryV1Api(api_client=v1.api_client)
+
+    try:
+        return _local_bounded_page(
+            lambda **kwargs: discovery.list_namespaced_endpoint_slice(
+                namespace=namespace, **kwargs
+            ),
+            page_limit=page_limit,
+            continue_token=continue_token,
+            api_version="discovery.k8s.io/v1",
+            raise_api_exceptions=True,
+        )
+    except ApiException as exc:
+        unsupported_api = (
+            exc.status in {400, 422}
+            and "unsupported api group or version"
+            in " ".join(
+                str(value or "") for value in (exc.reason, exc.body)
+            ).lower()
+        )
+        if exc.status != 404 and not unsupported_api:
+            raise
+
+    return _local_bounded_page(
+        lambda **kwargs: v1.list_namespaced_endpoints(
+            namespace=namespace, **kwargs
+        ),
+        page_limit=page_limit,
+        continue_token=continue_token,
+        api_version="v1",
+    )
+
+
+@server.tool()
+def list_hpas(
+    namespace: str | None = None,
+    page_limit: int | None = None,
+    continue_token: str | None = None,
+) -> dict:
+    namespace = validate_k8s_namespace(namespace)
+    v1 = get_kubernetes_client()
+    autoscaling = client.AutoscalingV2Api(api_client=v1.api_client)
+    if namespace:
+        method = (
+            lambda **kwargs:
+            autoscaling.list_namespaced_horizontal_pod_autoscaler(
+                namespace=namespace, **kwargs
+            )
+        )
+    else:
+        method = (
+            autoscaling
+            .list_horizontal_pod_autoscaler_for_all_namespaces
+        )
+    return _local_bounded_page(
+        method, page_limit=page_limit, continue_token=continue_token,
+        api_version="autoscaling/v2",
+    )
+
 
 if __name__ == "__main__":
     server.run(

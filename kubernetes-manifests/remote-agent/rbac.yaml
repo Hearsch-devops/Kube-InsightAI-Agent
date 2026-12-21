@@ -28,6 +28,45 @@ rules:
       - get
       - list
 
+  # Phase 6A read-only workload and service-discovery resources
+  - apiGroups: ["apps"]
+    resources:
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - list
+
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+
+  - apiGroups: [""]
+    resources:
+      - persistentvolumeclaims
+      - endpoints
+    verbs:
+      - get
+      - list
+
+  - apiGroups: ["discovery.k8s.io"]
+    resources:
+      - endpointslices
+    verbs:
+      - get
+      - list
+
+  - apiGroups: ["autoscaling"]
+    resources:
+      - horizontalpodautoscalers
+    verbs:
+      - get
+      - list
+
   # Ingresses
   - apiGroups: ["networking.k8s.io"]
     resources:
