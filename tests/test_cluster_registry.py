@@ -130,6 +130,7 @@ from app.services.cluster_registry import (
     ClusterValidationError,
     create_cluster,
     ensure_local_cluster,
+    get_enrollment_status,
     generate_registration_token,
     get_cluster,
     hash_registration_token,
@@ -240,15 +241,14 @@ with SessionLocal() as db:
     updated = update_cluster_status(db, remote.id, "connected")
     assert updated.last_seen_at is not None
 
-    # Add historical connection & credential to verify revocation preserves history
-    db.add(
-        ClusterAgentCredential(
-            cluster_id=remote.id,
-            agent_id=uuid.uuid4(),
-            certificate_fingerprint="sha256:abc",
-            expires_at=utc_now() + timedelta(days=30),
-        )
+    # Add credential and connection; verify enrollment status expiry semantics.
+    credential = ClusterAgentCredential(
+        cluster_id=remote.id,
+        agent_id=uuid.uuid4(),
+        certificate_fingerprint="sha256:abc",
+        expires_at=utc_now() + timedelta(days=30),
     )
+    db.add(credential)
     db.add(
         ClusterConnection(
             cluster_id=remote.id,
@@ -257,6 +257,26 @@ with SessionLocal() as db:
         )
     )
     db.commit()
+
+    # An unexpired, non-revoked credential is reported as issued.
+    enrollment = get_enrollment_status(db, remote.id, admin)
+    assert enrollment["agent_credential_issued"] is True
+    assert enrollment["credential_expires_at"] is not None
+
+    # Expiry alone makes the credential inactive, even without revocation.
+    credential.expires_at = utc_now() - timedelta(seconds=1)
+    db.commit()
+    enrollment = get_enrollment_status(db, remote.id, admin)
+    assert enrollment["agent_credential_issued"] is False
+    assert enrollment["credential_expires_at"] is None
+
+    # Revocation also makes the credential inactive.
+    credential.expires_at = utc_now() + timedelta(days=30)
+    credential.revoked_at = utc_now()
+    db.commit()
+    enrollment = get_enrollment_status(db, remote.id, admin)
+    assert enrollment["agent_credential_issued"] is False
+    assert enrollment["credential_expires_at"] is None
 
     # Local Cluster cannot be revoked
     try:

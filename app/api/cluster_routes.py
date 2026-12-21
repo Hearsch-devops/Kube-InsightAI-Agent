@@ -31,6 +31,8 @@ from app.services.cluster_registry import (
     list_clusters,
     revoke_cluster,
 )
+from app.services.agent_connection_manager import agent_connection_manager
+
 from app.services.enrollment_service import (
     EnrollmentAuthError,
     EnrollmentConflictError,
@@ -360,7 +362,7 @@ def cluster_enrollment_status(
 
 
 @router.post("/{cluster_id}/revoke")
-def revoke_remote_cluster(
+async def revoke_remote_cluster(
     cluster_id: str,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles("admin"))],
@@ -373,6 +375,13 @@ def revoke_remote_cluster(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except ClusterAccessDeniedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
+    # Database revocation commits before the live agent session is invalidated.
+    await agent_connection_manager.disconnect(
+        db=db,
+        cluster_id=cluster.id,
+        reason="revoked",
+    )
 
     return {
         "success": True,

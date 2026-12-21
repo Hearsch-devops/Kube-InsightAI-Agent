@@ -82,6 +82,7 @@ from app.database import (
     init_db,
 )
 from app.services.cluster_registry import hash_registration_token
+from app.services.agent_connection_manager import agent_connection_manager
 
 init_db()
 
@@ -248,10 +249,25 @@ assert r.status_code == 429
 r = client.post("/api/clusters/local/revoke", headers=admin_headers)
 assert r.status_code == 400
 
+# Track live-session invalidation during cluster revocation.
+disconnect_calls = []
+original_disconnect = agent_connection_manager.disconnect
+
+async def tracking_disconnect(**kwargs):
+    disconnect_calls.append(kwargs.copy())
+    await original_disconnect(**kwargs)
+
+agent_connection_manager.disconnect = tracking_disconnect
+
 # Admin revokes remote cluster
 r = client.post(f"/api/clusters/{{cluster_id}}/revoke", headers=admin_headers)
 assert r.status_code == 200
 assert r.json()["cluster"]["status"] == "revoked"
+assert len(disconnect_calls) == 1
+assert str(disconnect_calls[0]["cluster_id"]) == cluster_id
+assert disconnect_calls[0]["reason"] == "revoked"
+
+agent_connection_manager.disconnect = original_disconnect
 
 # Revoked cluster returns 404 on normal lookup
 r = client.get(f"/api/clusters/{{cluster_id}}", headers=admin_headers)

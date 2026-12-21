@@ -266,10 +266,10 @@ def test_mtls_auth_rejects_expired_revoked_and_untrusted():
         ]
     )
 
-    def make_agent_cert(not_before, not_after, eku):
+    def make_agent_cert(not_before, not_after, eku, subject=None):
         return (
             x509.CertificateBuilder()
-            .subject_name(agent_subject)
+            .subject_name(subject if subject is not None else agent_subject)
             .issuer_name(ca_cert.subject)
             .public_key(agent_key.public_key())
             .serial_number(x509.random_serial_number())
@@ -344,6 +344,44 @@ def test_mtls_auth_rejects_expired_revoked_and_untrusted():
     )
     assert ident.cluster_id == cid
     assert ident.agent_id == aid
+
+    # Duplicate and missing subject identity attributes must be rejected.
+    malformed_subjects = {
+        "duplicate CN": x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, f"agent:{aid}"),
+            x509.NameAttribute(NameOID.COMMON_NAME, f"agent:{aid}"),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"cluster:{cid}"),
+        ]),
+        "duplicate OU": x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, f"agent:{aid}"),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"cluster:{cid}"),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"cluster:{cid}"),
+        ]),
+        "missing CN": x509.Name([
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, f"cluster:{cid}"),
+        ]),
+        "missing OU": x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, f"agent:{aid}"),
+        ]),
+    }
+
+    for case_name, malformed_subject in malformed_subjects.items():
+        malformed_cert = make_agent_cert(
+            now - timedelta(minutes=1),
+            now + timedelta(hours=24),
+            ExtendedKeyUsageOID.CLIENT_AUTH,
+            subject=malformed_subject,
+        )
+        set_credential(malformed_cert)
+
+        with pytest.raises(AgentAuthError, match="exactly one CN and one OU"):
+            authenticate_agent_certificate(
+                db,
+                client_cert_pem=malformed_cert.public_bytes(serialization.Encoding.PEM),
+                ca_cert_pem=ca_pem,
+            )
+
+    set_credential(agent_cert)
 
     no_client_auth = make_agent_cert(
         now - timedelta(minutes=1),

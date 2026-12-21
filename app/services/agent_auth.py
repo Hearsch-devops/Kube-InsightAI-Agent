@@ -149,8 +149,14 @@ def authenticate_agent_certificate(
 
     cn_attrs = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
     ou_attrs = cert.subject.get_attributes_for_oid(NameOID.ORGANIZATIONAL_UNIT_NAME)
-    cn_val = cn_attrs[0].value if cn_attrs else ""
-    ou_val = ou_attrs[0].value if ou_attrs else ""
+
+    if len(cn_attrs) != 1 or len(ou_attrs) != 1:
+        raise AgentAuthError(
+            "Client certificate must contain exactly one CN and one OU identity."
+        )
+
+    cn_val = cn_attrs[0].value
+    ou_val = ou_attrs[0].value
 
     if not cn_val.startswith("agent:") or not ou_val.startswith("cluster:"):
         raise AgentAuthError("Client certificate subject identity is invalid.")

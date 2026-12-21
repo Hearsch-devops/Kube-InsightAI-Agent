@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import Cluster, ClusterConnection, utc_now
@@ -114,6 +115,25 @@ class AgentConnectionManager:
             ):
                 raise AgentConnectionError("Maximum concurrent agent connections reached.")
 
+            # Revalidate authorization at the registration boundary.
+            # Certificate authentication may have completed before revocation.
+            cluster = None
+            if db is not None:
+                cluster = db.scalar(
+                    select(Cluster)
+                    .where(Cluster.id == identity.cluster_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if cluster is None:
+                    raise AgentConnectionError(
+                        "Remote cluster no longer exists."
+                    )
+                if cluster.status == "revoked" or cluster.revoked_at is not None:
+                    raise AgentConnectionError(
+                        "Remote cluster has been revoked."
+                    )
+
             old_session = self._sessions.pop(identity.cluster_id, None)
 
             conn_id: uuid.UUID | None = None
@@ -128,11 +148,9 @@ class AgentConnectionManager:
                     agent_version=agent_version,
                     connection_metadata={"event": "ws_connected"},
                 )
-                cluster = db.get(Cluster, identity.cluster_id)
-                if cluster is not None:
-                    cluster.status = "connected"
-                    cluster.last_seen_at = now
-                    cluster.updated_at = now
+                cluster.status = "connected"
+                cluster.last_seen_at = now
+                cluster.updated_at = now
                 db.add(record)
                 db.commit()
                 conn_id = record.id

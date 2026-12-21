@@ -319,6 +319,7 @@ def get_enrollment_status(
         .where(
             ClusterAgentCredential.cluster_id == cluster.id,
             ClusterAgentCredential.revoked_at.is_(None),
+            ClusterAgentCredential.expires_at > now,
         )
         .order_by(ClusterAgentCredential.created_at.desc())
     )
