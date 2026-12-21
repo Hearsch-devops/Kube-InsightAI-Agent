@@ -20,9 +20,16 @@ from app.database import (
 from app.services.certificate_authority import (
     CAConfigurationError,
     CSRValidationError,
-    sign_agent_csr,
 )
 from app.services.cluster_registry import hash_registration_token
+from app.signer import (
+    CASignerClient,
+    SignerAuthorizationError,
+    SignerConfigurationError,
+    SignerValidationError,
+    SigningRequest,
+    get_default_signer_client,
+)
 
 GENERIC_ENROLLMENT_AUTH_ERROR = "Invalid or expired enrollment credentials."
 
@@ -117,6 +124,7 @@ def enroll_remote_agent(
     csr_pem: str,
     agent_version: str | None = None,
     remote_addr: str | None = None,
+    signer_client: CASignerClient | None = None,
 ) -> EnrollmentResult:
     """Authenticate a remote agent with a one-time token, validate CSR, sign cert, and record credential."""
     platform_url = get_public_platform_url()
@@ -173,13 +181,22 @@ def enroll_remote_agent(
     if existing_agent is not None:
         raise EnrollmentConflictError("Agent identity is already registered.")
 
-    # Validate CSR & sign client certificate (never touches or receives private key).
-    signed = sign_agent_csr(
-        cluster_id=str(cluster.id),
-        agent_id=str(agent_uuid),
-        public_key_pem=public_key_pem,
-        csr_pem=csr_pem,
-    )
+    # Request certificate signing via the narrow signer client interface before
+    # consuming the token or mutating DB state. Private key material never enters this module.
+    client = signer_client if signer_client is not None else get_default_signer_client()
+    try:
+        signed = client.sign_client_certificate(
+            SigningRequest(
+                cluster_id=str(cluster.id),
+                agent_id=str(agent_uuid),
+                public_key_pem=public_key_pem,
+                csr_pem=csr_pem,
+            )
+        )
+    except SignerValidationError as exc:
+        raise CSRValidationError(str(exc)) from exc
+    except (SignerConfigurationError, SignerAuthorizationError) as exc:
+        raise CAConfigurationError(str(exc)) from exc
 
     # Atomically consume the one-time token so concurrent replay fails.
     consume_result = db.execute(
