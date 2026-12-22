@@ -333,8 +333,22 @@ def test_mtls_auth_rejects_expired_revoked_and_untrusted():
         revoked_at=None,
     )
 
+    from app.database import ClusterAgentCredential, InternalRevokedCert
+
     db = MagicMock()
-    db.scalar.return_value = cred
+
+    def scalar_side_effect(statement):
+        entity = statement.column_descriptions[0]["entity"]
+
+        if entity is InternalRevokedCert:
+            return None  # No certificate revocation record.
+
+        if entity is ClusterAgentCredential:
+            return cred  # Registered agent credential.
+
+        raise AssertionError(f"Unexpected db.scalar query: {entity}")
+
+    db.scalar.side_effect = scalar_side_effect
     db.get.return_value = cluster
 
     ident = authenticate_agent_certificate(
