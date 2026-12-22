@@ -15,13 +15,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     let activeClusterSeq = 0;
+    let mainChatRequestSeq = 0;
+    let assistantSidebarRequestSeq = 0;
+    let clustersNamespacesRequestSeq = 0;
+    let clustersPageRequestSeq = 0;
 
     function getActiveClusterSeq() {
         return activeClusterSeq;
     }
 
-    function withClusterQuery(url) {
-        const clusterId = getActiveClusterId();
+    function withClusterQuery(url, clusterIdOverride) {
+        const clusterId = clusterIdOverride || getActiveClusterId();
         if (!clusterId) return url;
         const parsed = new URL(url, window.location.origin);
         if (!parsed.searchParams.has("cluster_id")) {
@@ -209,6 +213,15 @@ document.addEventListener("DOMContentLoaded", async () => {
             return;
         }
 
+        const reqClusterId = getActiveClusterId();
+        const reqClusterSeq = getActiveClusterSeq();
+        const reqSeq = ++mainChatRequestSeq;
+        const isCurrentQuery = () => (
+            reqSeq === mainChatRequestSeq &&
+            reqClusterSeq === getActiveClusterSeq() &&
+            reqClusterId === getActiveClusterId()
+        );
+
         queryInput.value = message;
         queryAnswerPanel.classList.remove("hidden");
         queryAnswer.textContent = "";
@@ -231,11 +244,19 @@ document.addEventListener("DOMContentLoaded", async () => {
                 },
                 body: JSON.stringify({
                     message,
-                    cluster_id: getActiveClusterId()
+                    cluster_id: reqClusterId
                 })
             });
 
+            if (!isCurrentQuery()) {
+                return;
+            }
+
             const data = await response.json();
+
+            if (!isCurrentQuery()) {
+                return;
+            }
 
             if (!response.ok) {
                 throw new Error(
@@ -270,7 +291,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const invRoot = document.getElementById("investigationExperienceRoot");
             if (invRoot && window.KubeInvestigationView) {
                 window.KubeInvestigationView.renderInvestigationExperience(invRoot, data, {
-                    clusterId: getActiveClusterId(),
+                    clusterId: reqClusterId,
                     renderAnswer: false
                 });
             }
@@ -284,6 +305,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             queryStatus.textContent = "Response received";
 
         } catch (error) {
+            if (!isCurrentQuery()) {
+                return;
+            }
+
             console.error("Query request failed:", error);
 
             queryError.textContent = error.message ||
@@ -293,10 +318,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             queryStatus.textContent = "Request failed";
 
         } finally {
-            querySubmitButton.disabled = false;
-            queryInput.disabled = false;
-            querySubmitButton.textContent = "✦ Ask AI";
-            queryInput.focus();
+            if (reqSeq === mainChatRequestSeq) {
+                querySubmitButton.disabled = false;
+                queryInput.disabled = false;
+                querySubmitButton.textContent = "✦ Ask AI";
+                queryInput.focus();
+            }
         }
     }
     queryForm.addEventListener("submit", event => {
@@ -2874,7 +2901,16 @@ document.addEventListener("DOMContentLoaded", async () => {
                 }
         }
 
-        async function fetchBotReply(userMessage) {
+        async function fetchBotReply(userMessage, requestContext = {}) {
+                const reqClusterId = requestContext.clusterId || getActiveClusterId();
+                const reqClusterSeq = requestContext.clusterSeq ?? getActiveClusterSeq();
+                const reqSeq = requestContext.requestSeq ?? assistantSidebarRequestSeq;
+                const isCurrentSidebarReply = () => (
+                        reqSeq === assistantSidebarRequestSeq &&
+                        reqClusterSeq === getActiveClusterSeq() &&
+                        reqClusterId === getActiveClusterId()
+                );
+
                 try {
                         const response = await window.KubeAuth.apiFetch(API_URL, {
                                 method: "POST",
@@ -2883,21 +2919,31 @@ document.addEventListener("DOMContentLoaded", async () => {
                                 },
                                 body: JSON.stringify({
                                         message: userMessage,
-                                        cluster_id: getActiveClusterId()
+                                        cluster_id: reqClusterId
                                 })
                         });
+
+                        if (!isCurrentSidebarReply()) {
+                                return { stale: true };
+                        }
 
                         if (!response.ok) {
                                 let errorMessage = "Backend request failed.";
 
                                 try {
                                         const errorData = await response.json();
+                                        if (!isCurrentSidebarReply()) {
+                                                return { stale: true };
+                                        }
 
                                         errorMessage =
                                                 errorData.detail ||
                                                 errorData.error ||
                                                 errorMessage;
                                 } catch {
+                                        if (!isCurrentSidebarReply()) {
+                                                return { stale: true };
+                                        }
                                         // Ignore JSON parsing errors
                                 }
 
@@ -2906,6 +2952,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                         const data = await response.json();
 
+                        if (!isCurrentSidebarReply()) {
+                                return { stale: true };
+                        }
+
                         if (!data.response) {
                                 throw new Error("Backend returned an empty response.");
                         }
@@ -2913,6 +2963,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                         return data;
 
                 } catch (error) {
+                        if (!isCurrentSidebarReply()) {
+                                return { stale: true };
+                        }
                         console.error("Kube-InsightAI API Error:", error);
                         return { response: `Error: ${error.message}`, error: error.message };
                 }
@@ -2928,6 +2981,15 @@ document.addEventListener("DOMContentLoaded", async () => {
                         return;
                 }
 
+                const reqClusterId = getActiveClusterId();
+                const reqClusterSeq = getActiveClusterSeq();
+                const reqSeq = ++assistantSidebarRequestSeq;
+                const isCurrentSidebarSubmit = () => (
+                        reqSeq === assistantSidebarRequestSeq &&
+                        reqClusterSeq === getActiveClusterSeq() &&
+                        reqClusterId === getActiveClusterId()
+                );
+
                 appendAssistantMessage("user", message);
 
                 assistantInput.value = "";
@@ -2936,7 +2998,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 showTypingIndicator();
 
-                const botPayload = await fetchBotReply(message);
+                const botPayload = await fetchBotReply(message, {
+                        clusterId: reqClusterId,
+                        clusterSeq: reqClusterSeq,
+                        requestSeq: reqSeq
+                });
+
+                if (!isCurrentSidebarSubmit() || (botPayload && botPayload.stale)) {
+                        return;
+                }
 
                 removeTypingIndicator();
                 const botText = (botPayload && typeof botPayload === "object")
@@ -2957,7 +3027,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                         det.appendChild(sum);
                         det.appendChild(mount);
                         window.KubeInvestigationView.renderInvestigationExperience(mount, botPayload, {
-                                clusterId: getActiveClusterId(),
+                                clusterId: reqClusterId,
                                 renderAnswer: false
                         });
                         if (assistantMessages) {
@@ -2965,9 +3035,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                         }
                 }
 
-                assistantInput.disabled = false;
-                assistantSendButton.disabled = false;
-                assistantInput.focus();
+                if (reqSeq === assistantSidebarRequestSeq) {
+                        assistantInput.disabled = false;
+                        assistantSendButton.disabled = false;
+                        assistantInput.focus();
+                }
         });
 
         // Quick actions → real AI assistant
@@ -2984,22 +3056,40 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         // Load Kubernetes namespaces
-        async function loadClustersNamespaces() {
-            if (!clustersNamespaceSelector) return;
+        async function loadClustersNamespaces(requestContext = {}) {
+            if (!clustersNamespaceSelector) return false;
+
+            const reqClusterId = requestContext.clusterId || getActiveClusterId();
+            const reqClusterSeq = requestContext.clusterSeq ?? getActiveClusterSeq();
+            const reqSeq = ++clustersNamespacesRequestSeq;
+            const isCurrentNamespacesRequest = () => (
+                reqSeq === clustersNamespacesRequestSeq &&
+                reqClusterSeq === getActiveClusterSeq() &&
+                reqClusterId === getActiveClusterId()
+            );
 
             try {
                 clustersNamespaceSelector.innerHTML =
                     `<option value="">Loading namespaces...</option>`;
 
                 const response = await window.KubeAuth.apiFetch(
-                    withClusterQuery("/api/cluster/namespaces")
+                    withClusterQuery("/api/cluster/namespaces", reqClusterId)
                 );
+
+                if (!isCurrentNamespacesRequest()) {
+                    return false;
+                }
 
                 if (!response.ok) {
                     throw new Error("Failed to load namespaces.");
                 }
 
                 const data = await response.json();
+
+                if (!isCurrentNamespacesRequest()) {
+                    return false;
+                }
+
                 const namespaces = data.namespaces || [];
 
                 clustersNamespaceSelector.innerHTML = "";
@@ -3007,7 +3097,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (namespaces.length === 0) {
                     clustersNamespaceSelector.innerHTML =
                         `<option value="">No namespaces found</option>`;
-                    return;
+                    return true;
                 }
 
                 namespaces.forEach(namespace => {
@@ -3029,7 +3119,13 @@ document.addEventListener("DOMContentLoaded", async () => {
                     clustersNamespaceSelector.value = namespaces[0].name;
                 }
 
+                return true;
+
             } catch (error) {
+                if (!isCurrentNamespacesRequest()) {
+                    return false;
+                }
+
                 console.error("Failed to load Clusters namespaces:", error);
 
                 clustersNamespaceSelector.innerHTML =
@@ -3037,6 +3133,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 clustersStatus.textContent =
                     "Unable to load namespaces. Check the API and try again.";
+
+                return false;
             }
         }
         
@@ -3110,6 +3208,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         async function loadClustersPage() {
+            const reqClusterId = getActiveClusterId();
+            const reqClusterSeq = getActiveClusterSeq();
+            const reqSeq = ++clustersPageRequestSeq;
+            let namespaceSnapshot = clustersNamespaceSelector ? (clustersNamespaceSelector.value || "") : "";
+            const isCurrentClustersPage = () => (
+                reqSeq === clustersPageRequestSeq &&
+                reqClusterSeq === getActiveClusterSeq() &&
+                reqClusterId === getActiveClusterId()
+            );
+
             clustersStatus.textContent = "Loading Kubernetes resources...";
 
             clustersPodsTable.innerHTML =
@@ -3124,25 +3232,47 @@ document.addEventListener("DOMContentLoaded", async () => {
             try {
                 // Load namespaces before retrieving resources.
                 if (!clustersNamespaceSelector.options.length ||
-                    !clustersNamespaceSelector.value) {
-                    await loadClustersNamespaces();
+                    !namespaceSnapshot) {
+                    const nsLoaded = await loadClustersNamespaces({
+                        clusterId: reqClusterId,
+                        clusterSeq: reqClusterSeq
+                    });
+
+                    if (!isCurrentClustersPage()) {
+                        return;
+                    }
+
+                    if (!nsLoaded) {
+                        return;
+                    }
+
+                    namespaceSnapshot = clustersNamespaceSelector.value || "";
                 }
 
-                const namespace = clustersNamespaceSelector.value;
-
-                if (!namespace) {
+                if (!namespaceSnapshot) {
                     throw new Error("No namespace is selected.");
                 }
 
                 const response = await window.KubeAuth.apiFetch(
-                    withClusterQuery(`/api/cluster/overview?namespace=${encodeURIComponent(namespace)}`)
+                    withClusterQuery(
+                        `/api/cluster/overview?namespace=${encodeURIComponent(namespaceSnapshot)}`,
+                        reqClusterId
+                    )
                 );
+
+                if (!isCurrentClustersPage()) {
+                    return;
+                }
 
                 if (!response.ok) {
                     throw new Error("Failed to retrieve cluster resources.");
                 }
 
                 const data = await response.json();
+
+                if (!isCurrentClustersPage()) {
+                    return;
+                }
 
                 if (data.detail) {
                     throw new Error(data.detail);
@@ -3168,9 +3298,13 @@ document.addEventListener("DOMContentLoaded", async () => {
                 renderClustersServices(services);
 
                 clustersStatus.textContent =
-                    `Showing resources in namespace: ${namespace}`;
+                    `Showing resources in namespace: ${namespaceSnapshot}`;
 
             } catch (error) {
+                if (!isCurrentClustersPage()) {
+                    return;
+                }
+
                 console.error("Failed to load Clusters page:", error);
 
                 clustersStatus.textContent =
@@ -3476,6 +3610,18 @@ async function loadRemediations() {
 
     window.addEventListener("kube:cluster-changed", () => {
         activeClusterSeq += 1;
+        mainChatRequestSeq += 1;
+        assistantSidebarRequestSeq += 1;
+        clustersNamespacesRequestSeq += 1;
+        clustersPageRequestSeq += 1;
+        if (querySubmitButton) {
+            querySubmitButton.disabled = false;
+            querySubmitButton.textContent = "✦ Ask AI";
+        }
+        if (queryInput) queryInput.disabled = false;
+        if (typeof removeTypingIndicator === "function") removeTypingIndicator();
+        if (assistantInput) assistantInput.disabled = false;
+        if (assistantSendButton) assistantSendButton.disabled = false;
         invalidateIncidentMemoryContext({ clearCurrentInvestigation: true });
         logsRequestInProgress = false;
         if (logsRefreshButton) logsRefreshButton.disabled = false;

@@ -44,6 +44,42 @@ from app.monitoring.agent_metrics import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _enforce_canonical_cluster_id(
+    state: dict,
+    target_cluster_id: str,
+) -> dict:
+    """Ensure graph output matches the authorized route target_cluster_id.
+
+    Rejects conflicting non-empty cluster IDs before any response payload
+    (timeline, evidence explorer, explainable RCA, trace) or history record
+    is constructed.
+    """
+    canonical = str(target_cluster_id).strip()
+    if not canonical:
+        raise HTTPException(
+            status_code=500,
+            detail="Canonical cluster identity is missing.",
+        )
+
+    raw_cluster_id = state.get("cluster_id")
+    if raw_cluster_id is not None:
+        observed = str(raw_cluster_id).strip()
+        if observed and observed != canonical:
+            logger.error(
+                "Cluster identity conflict in investigation response: expected=%s observed=%s",
+                canonical,
+                observed,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="Cluster identity mismatch in investigation response.",
+            )
+
+    normalized = dict(state)
+    normalized["cluster_id"] = canonical
+    return normalized
 router = APIRouter()
 
 
@@ -454,9 +490,11 @@ async def chat(
         evidence_explorer_payload: dict | None = None
         trace_payload: dict | None = None
 
-        b4_state = dict(result) if isinstance(result, dict) else {}
+        b4_state = _enforce_canonical_cluster_id(
+            result if isinstance(result, dict) else {},
+            target_cluster_id,
+        )
         b4_state.setdefault("question", request.message)
-        b4_state.setdefault("cluster_id", target_cluster_id)
         b4_state.setdefault("answer", answer)
 
         try:
