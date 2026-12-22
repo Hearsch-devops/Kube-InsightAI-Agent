@@ -63,6 +63,7 @@ ca_key_path.write_bytes(
     )
 )
 
+os.environ["SIGNER_TRANSPORT_MODE"] = "in_process"
 os.environ["AGENT_CA_CERT_PATH"] = str(ca_cert_path)
 os.environ["AGENT_CA_KEY_PATH"] = str(ca_key_path)
 os.environ["PUBLIC_PLATFORM_URL"] = "https://platform.example.test"

@@ -80,4 +80,4 @@ def test_phase4e_frontend_security_and_assistant_cluster_id():
     assert html.count("investigation-trace.css") == 1
 
     js = Path("frontend/dashboard/dashboard.js").read_text(encoding="utf-8")
-    assert "message: userMessage,\n                                        cluster_id: getActiveClusterId()" in js
+    assert "message: userMessage,\n                                        cluster_id: reqClusterId" in js

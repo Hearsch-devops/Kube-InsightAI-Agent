@@ -162,6 +162,42 @@ OPERATION_SPECS: dict[str, OperationSpec] = {
         requires_explicit_namespace=True,
     ),
     "get_node_scheduling_details": OperationSpec(),
+    "list_statefulsets": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
+    "list_daemonsets": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
+    "list_jobs": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
+    "list_cronjobs": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
+    "list_pvcs": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
+    "get_service_endpoints": OperationSpec(
+        required=frozenset({"namespace"}),
+        optional=frozenset({"page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"page_limit", "continue_token"}),
+    ),
+    "list_hpas": OperationSpec(
+        optional=frozenset({"namespace", "page_limit", "continue_token"}),
+        arg_types={"namespace": str, "page_limit": int, "continue_token": str},
+        nullable=frozenset({"namespace", "page_limit", "continue_token"}),
+    ),
 }
 
 POD_SCOPED_OPERATIONS: frozenset[str] = frozenset(

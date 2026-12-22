@@ -35,7 +35,7 @@ CLUSTER_ID = "11111111-1111-4111-8111-111111111111"
 
 def test_operation_specs_match_authoritative_allowlist_exactly():
     assert frozenset(OPERATION_SPECS.keys()) == ALLOWED_OPERATIONS
-    assert len(ALLOWED_OPERATIONS) == 15
+    assert len(ALLOWED_OPERATIONS) == 22
     assert all(spec.read_only for spec in OPERATION_SPECS.values())
 
 
@@ -462,7 +462,7 @@ def _assert_specs_match_contracts(specs, contracts):
 
 def test_operation_specs_match_mcp_server_ast_contracts():
     contracts = _extract_mcp_tool_contracts()
-    assert len(contracts) == 15
+    assert len(contracts) == 22
     _assert_specs_match_contracts(OPERATION_SPECS, contracts)
 
 

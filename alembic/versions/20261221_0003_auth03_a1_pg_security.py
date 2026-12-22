@@ -25,6 +25,16 @@ _SQL_DIR = Path(__file__).resolve().parents[2] / "database" / "security"
 def upgrade() -> None:
     bind = op.get_bind()
     is_pg = bind.dialect.name == "postgresql"
+    lease_hash_len_check = (
+        "lease_token_hash IS NULL OR octet_length(lease_token_hash) = 32"
+        if is_pg
+        else "lease_token_hash IS NULL OR length(lease_token_hash) = 32"
+    )
+    issuer_len_check = (
+        "octet_length(decode(issuer_cert_sha256, 'hex')) = 32"
+        if is_pg
+        else "length(issuer_cert_sha256) = 64"
+    )
 
     op.create_table(
         "enrollment_transactions",
@@ -58,7 +68,7 @@ def upgrade() -> None:
             name="ck_enrollment_transactions_state",
         ),
         sa.CheckConstraint(
-            "lease_token_hash IS NULL OR octet_length(lease_token_hash) = 32",
+            lease_hash_len_check,
             name="ck_enrollment_transactions_lease_hash_len",
         ),
         sa.CheckConstraint(
@@ -107,7 +117,7 @@ def upgrade() -> None:
         sa.Column("revoked_by", sa.String(length=128), nullable=False),
         sa.Column("cert_not_after", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint(
-            "octet_length(decode(issuer_cert_sha256, 'hex')) = 32",
+            issuer_len_check,
             name="ck_internal_revoked_certs_issuer_len",
         ),
     )
