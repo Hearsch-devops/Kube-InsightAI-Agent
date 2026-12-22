@@ -62,6 +62,7 @@ ca_key_path.write_bytes(
         serialization.NoEncryption(),
     )
 )
+os.chmod(ca_key_path, 0o600)
 
 os.environ["SIGNER_TRANSPORT_MODE"] = "in_process"
 os.environ["AGENT_CA_CERT_PATH"] = str(ca_cert_path)
@@ -184,7 +185,7 @@ r = client.post(
         "agent_version": "1.0.0",
     }},
 )
-assert r.status_code == 400
+assert r.status_code == 400, f"{r.status_code}: {r.text}"
 
 reset_enrollment_rate_limiter()
 
