@@ -185,7 +185,7 @@ r = client.post(
         "agent_version": "1.0.0",
     }},
 )
-assert r.status_code == 400, f"{r.status_code}: {r.text}"
+assert r.status_code == 400, f"{{r.status_code}}: {{r.text}}"
 
 reset_enrollment_rate_limiter()
 
