@@ -13,10 +13,17 @@ COPY requirements-mcp.txt .
 
 RUN pip install --no-cache-dir -r requirements-mcp.txt
 
-# Copy Kubernetes MCP server
-COPY app/mcp/server.py /app/mcp/server.py
+# Copy Kubernetes MCP server and required shared helpers
+COPY app/__init__.py /app/app/__init__.py
+COPY app/mcp/__init__.py /app/app/mcp/__init__.py
+COPY app/mcp/server.py /app/app/mcp/server.py
+COPY app/services/__init__.py /app/app/services/__init__.py
+COPY app/services/k8s_pagination.py /app/app/services/k8s_pagination.py
+COPY app/services/k8s_validation.py /app/app/services/k8s_validation.py
+
+ENV PYTHONPATH=/app
 
 # MCP HTTP server
 EXPOSE 8001
 
-CMD ["python", "/app/mcp/server.py"]
+CMD ["python", "-m", "app.mcp.server"]
