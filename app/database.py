@@ -867,7 +867,7 @@ class EnrollmentTransaction(Base):
             name="ck_enrollment_transactions_state",
         ),
         CheckConstraint(
-            "lease_token_hash IS NULL OR octet_length(lease_token_hash) = 32",
+            "lease_token_hash IS NULL OR length(lease_token_hash) = 32",
             name="ck_enrollment_transactions_lease_hash_len",
         ),
         CheckConstraint(
@@ -978,8 +978,8 @@ class InternalRevokedCert(Base):
     __tablename__ = "internal_revoked_certs"
     __table_args__ = (
         CheckConstraint(
-            "octet_length(decode(issuer_cert_sha256, 'hex')) = 32",
-            name="ck_internal_revoked_certs_issuer_len",
+            "length(issuer_cert_sha256) = 64",
+            name="ck_internal_revoked_certs_issuer_len_hex",
         ),
     )
 

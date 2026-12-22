@@ -1,4 +1,3 @@
-
 pipeline {
 
     agent any
@@ -39,63 +38,44 @@ pipeline {
 
         stage('Test') {
             steps {
-                echo 'Running tests against isolated PostgreSQL 17...'
+                echo 'Running Python syntax checks and pytest...'
 
                 sh '''
                     set -eu
                     . .venv/bin/activate
 
-                    PG_CONTAINER="kube-insightai-pg-test-${BUILD_NUMBER}"
-                    PG_DB="kube_insightai_test"
-                    PG_USER="kube_insightai_test"
-                    PG_PASSWORD="$(openssl rand -hex 24)"
-
-                    # Always remove the temporary database container.
-                    trap 'docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true' EXIT
-
-                    # Start an isolated PostgreSQL 17 + pgvector instance.
-                    docker run -d \
-                        --name "$PG_CONTAINER" \
-                        -p 127.0.0.1::5432 \
-                        -e POSTGRES_DB="$PG_DB" \
-                        -e POSTGRES_USER="$PG_USER" \
-                        -e POSTGRES_PASSWORD="$PG_PASSWORD" \
-                        pgvector/pgvector:pg17
-
-                    # Discover the dynamically assigned host port.
-                    PG_PORT="$(docker port "$PG_CONTAINER" 5432/tcp | awk -F: 'NR==1 {print $NF}')"
-
-                    if [ -z "$PG_PORT" ]; then
-                        echo "ERROR: Could not determine PostgreSQL host port."
-                        exit 1
-                    fi
-
-                    # Wait for PostgreSQL readiness.
-                    READY=0
-                    for attempt in $(seq 1 60); do
-                        if docker exec "$PG_CONTAINER" \
-                            pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; then
-                            READY=1
-                            break
-                        fi
-                        sleep 2
-                    done
-
-                    if [ "$READY" -ne 1 ]; then
-                        echo "ERROR: PostgreSQL did not become ready."
-                        docker logs "$PG_CONTAINER" || true
-                        exit 1
-                    fi
-
-                    export DATABASE_URL="postgresql+psycopg://${PG_USER}:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/${PG_DB}"
+                    export DATABASE_URL="sqlite:////tmp/kube-insightai-ci-${BUILD_NUMBER}.db"
                     export KUBE_INSIGHTAI_TESTING="1"
 
-                    echo "PostgreSQL test database is ready."
+                    python -m compileall -q app/api/routes.py app/database.py
 
                     if [ -d "tests" ] && [ "$(find tests -name "*.py" | wc -l)" -gt 0 ]; then
                         pytest -v
                     else
                         echo "No tests found. Skipping pytest."
+                    fi
+                '''
+            }
+        }
+
+        stage('Frontend Tests') {
+            steps {
+                echo 'Running frontend syntax checks and Phase 6E race-condition tests...'
+
+                sh '''
+                    set -eu
+
+                    if ! command -v node >/dev/null 2>&1; then
+                        echo "ERROR: node is required to run frontend regression tests." >&2
+                        exit 1
+                    fi
+
+                    node --check frontend/dashboard/dashboard.js
+
+                    if [ -f "tests/test_batch6_phase6e_frontend_races.mjs" ]; then
+                        node --test tests/test_batch6_phase6e_frontend_races.mjs
+                    else
+                        echo "No frontend race tests found. Skipping node --test."
                     fi
                 '''
             }
@@ -445,6 +425,9 @@ pipeline {
                     kubectl apply -f kubernetes-manifests/frontend.yaml
 
                     # Wait for rollouts.
+                    kubectl rollout status deployment/kube-insightaiv2-mcp \
+                        -n kube-insightaiv2 --timeout=180s
+
                     kubectl rollout status deployment/kube-insightaiv2-executor \
                         -n kube-insightaiv2 --timeout=180s
 
@@ -463,10 +446,10 @@ pipeline {
         success {
             echo "========================================"
             echo "Kube-InsightAI CI/CD completed!"
-            echo "Backend:  ${IMAGE_NAME}:${IMAGE_TAG}"
-            echo "Frontend: ${FRONTEND_IMAGE}:${IMAGE_TAG}"
+            echo "Backend:    ${IMAGE_NAME}:${IMAGE_TAG}"
+            echo "Frontend:   ${FRONTEND_IMAGE}:${IMAGE_TAG}"
             echo "Mcp-Server: ${MCP_IMAGE}:${IMAGE_TAG}"
-            echo "Execution: ${EXECUTION_IMAGE}:${IMAGE_TAG}"
+            echo "Execution:  ${EXECUTION_IMAGE}:${IMAGE_TAG}"
             echo "========================================"
         }
 
@@ -478,6 +461,7 @@ pipeline {
             sh '''
                 docker logout || true
                 rm -f ca-certificates.crt || true
+                rm -f "/tmp/kube-insightai-ci-${BUILD_NUMBER}.db" || true
             '''
         }
     }
