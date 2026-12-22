@@ -233,7 +233,7 @@ function createHarness(apiFetchImpl) {
   vm.createContext(sandbox);
   vm.runInContext(
     `${seqBlock}\n${submitBlock}\n${sidebarBlock}\n${nsBlock}\n${pageBlock}\n${listenerBlock}\n` +
-      `this.__api = { submitQuery, fetchBotReply, loadClustersNamespaces, loadClustersPage };`,
+      `this.__api = { submitQuery, fetchBotReply, loadClustersNamespaces, loadClustersPage, withClusterQuery };`,
     sandbox
   );
 
@@ -493,4 +493,152 @@ test("loadClustersPage prevents older same-cluster refresh from overwriting newe
   assert.equal(harness.getEl("clustersPodCount").textContent, 2);
   assert.equal(harness.getEl("clustersPodsTable").innerHTML.includes("pod-new-1"), true);
   assert.equal(harness.getEl("clustersPodsTable").innerHTML.includes("pod-old"), false);
+});
+
+
+test("assistant sidebar stale rejection does not append error or disturb newer request", async () => {
+  const dA = createDeferred();
+  const dB = createDeferred();
+
+  const harness = createHarness(async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    return body.cluster_id === "cluster-a" ? dA.promise : dB.promise;
+  });
+
+  const form = harness.getEl("assistantForm");
+  const input = harness.getEl("assistantInput");
+
+  input.value = "question A";
+  form.requestSubmit();
+
+  harness.switchCluster("cluster-b");
+  const removedAfterSwitch = harness.getTypingCounts().removed;
+
+  input.value = "question B";
+  form.requestSubmit();
+
+  dA.reject(new Error("cluster-a failure"));
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+
+  assert.equal(harness.getTypingCounts().removed, removedAfterSwitch);
+  assert.equal(
+    harness.appendedMessages.some((m) => m.text.includes("cluster-a failure")),
+    false
+  );
+  assert.equal(harness.getEl("assistantSendButton").disabled, true);
+  assert.equal(harness.getEl("assistantInput").disabled, true);
+
+  dB.resolve({
+    ok: true,
+    json: async () => ({ response: "Reply B after A rejected" }),
+  });
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+
+  assert.equal(
+    harness.appendedMessages.some((m) => m.text === "Reply B after A rejected"),
+    true
+  );
+  assert.equal(harness.getEl("assistantSendButton").disabled, false);
+  assert.equal(harness.getEl("assistantInput").disabled, false);
+});
+
+test("main chat delayed response.json() discards stale payload after cluster switch", async () => {
+  const jsonA = createDeferred();
+  const dB = createDeferred();
+
+  const harness = createHarness(async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.cluster_id === "cluster-a") {
+      return { ok: true, json: () => jsonA.promise };
+    }
+    return dB.promise;
+  });
+
+  const pA = harness.api.submitQuery("delayed json A");
+  for (let i = 0; i < 4; i += 1) await Promise.resolve();
+
+  // Switch while A's HTTP response arrived and json() is still pending
+  harness.switchCluster("cluster-b");
+  const pB = harness.api.submitQuery("cluster B query");
+
+  dB.resolve({
+    ok: true,
+    json: async () => ({ response: "Answer B fresh", route: "mcp", sources: [] }),
+  });
+  await pB;
+
+  jsonA.resolve({ response: "Answer A stale json", route: "mcp", sources: ["kb-a"] });
+  await pA;
+
+  assert.equal(harness.getEl("queryAnswer").textContent, "Answer B fresh");
+  assert.equal(harness.getEl("queryStatus").textContent, "Response received");
+});
+
+test("assistant sidebar delayed response.json() discards stale payload after cluster switch", async () => {
+  const jsonA = createDeferred();
+  const dB = createDeferred();
+
+  const harness = createHarness(async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.cluster_id === "cluster-a") {
+      return { ok: true, json: () => jsonA.promise };
+    }
+    return dB.promise;
+  });
+
+  const form = harness.getEl("assistantForm");
+  const input = harness.getEl("assistantInput");
+
+  input.value = "sidebar delayed A";
+  form.requestSubmit();
+  for (let i = 0; i < 4; i += 1) await Promise.resolve();
+
+  harness.switchCluster("cluster-b");
+  const removedAfterSwitch = harness.getTypingCounts().removed;
+
+  input.value = "sidebar B";
+  form.requestSubmit();
+
+  jsonA.resolve({ response: "Stale JSON A" });
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+
+  assert.equal(harness.getTypingCounts().removed, removedAfterSwitch);
+  assert.equal(
+    harness.appendedMessages.some((m) => m.text === "Stale JSON A"),
+    false
+  );
+  assert.equal(harness.getEl("assistantSendButton").disabled, true);
+
+  dB.resolve({ ok: true, json: async () => ({ response: "Fresh B" }) });
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+
+  assert.equal(
+    harness.appendedMessages.some((m) => m.text === "Fresh B"),
+    true
+  );
+  assert.equal(harness.getEl("assistantSendButton").disabled, false);
+});
+
+test("withClusterQuery enforces authoritative clusterIdOverride and preserves unrelated params", () => {
+  const harness = createHarness(async () => ({ ok: true, json: async () => ({}) }));
+
+  assert.equal(
+    harness.api.withClusterQuery("/api/cluster/overview?namespace=prod", "cluster-a"),
+    "/api/cluster/overview?namespace=prod&cluster_id=cluster-a"
+  );
+  assert.equal(
+    harness.api.withClusterQuery("/api/cluster/overview?namespace=prod&cluster_id=cluster-a", "cluster-a"),
+    "/api/cluster/overview?namespace=prod&cluster_id=cluster-a"
+  );
+  assert.equal(
+    harness.api.withClusterQuery("/api/cluster/overview?namespace=prod&cluster_id=cluster-wrong&tail=50", "cluster-a"),
+    "/api/cluster/overview?namespace=prod&cluster_id=cluster-a&tail=50"
+  );
+
+  // Captured override stays authoritative even after active cluster changes
+  harness.switchCluster("cluster-b");
+  assert.equal(
+    harness.api.withClusterQuery("/api/cluster/namespaces?cluster_id=cluster-b", "cluster-a"),
+    "/api/cluster/namespaces?cluster_id=cluster-a"
+  );
 });

@@ -435,7 +435,18 @@ async def chat(
                     }
                 )
 
-                if result.get("error"):
+                if not isinstance(result, dict):
+                    raise HTTPException(
+                        status_code=500,
+                        detail="Invalid investigation graph response.",
+                    )
+
+                b4_state = _enforce_canonical_cluster_id(
+                    result,
+                    target_cluster_id,
+                )
+
+                if b4_state.get("error"):
                     AGENT_RUNS.labels(status="error").inc()
                     AGENT_ERRORS.labels(error_type="application").inc()
                 else:
@@ -448,18 +459,18 @@ async def chat(
 
         proposal_notification = None
 
-        proposal = result.get("remediation_proposal")
+        proposal = b4_state.get("remediation_proposal")
 
         # Persist proposals without executing Kubernetes operations.
         if isinstance(proposal, dict):
             if target_connection_method != "local":
-                result["remediation_proposal"] = None
+                b4_state["remediation_proposal"] = None
                 proposal_notification = (
                     "Remote-cluster remediation is not supported yet. "
                     "No remediation proposal was persisted or executed."
                 )
             else:
-                result["remediation_proposal"] = (
+                b4_state["remediation_proposal"] = (
                     persist_remediation_proposal(
                         proposal,
                         requested_by=current_user.username,
@@ -467,14 +478,14 @@ async def chat(
                     )
                 )
 
-                proposal_notification = result[
+                proposal_notification = b4_state[
                     "remediation_proposal"
                 ].get("notification_message")
 
-        answer = result.get("answer")
+        answer = b4_state.get("answer")
 
         if not answer:
-            messages = result.get("messages", [])
+            messages = b4_state.get("messages", [])
 
             if messages:
                 answer = str(messages[-1].content)
@@ -490,10 +501,6 @@ async def chat(
         evidence_explorer_payload: dict | None = None
         trace_payload: dict | None = None
 
-        b4_state = _enforce_canonical_cluster_id(
-            result if isinstance(result, dict) else {},
-            target_cluster_id,
-        )
         b4_state.setdefault("question", request.message)
         b4_state.setdefault("answer", answer)
 
@@ -545,25 +552,25 @@ async def chat(
             logger.exception("Failed to build investigation trace")
             trace_payload = {
                 "investigation_id": investigation_id,
-                "context": {"cluster_id": target_cluster_id, "route": result.get("route")},
+                "context": {"cluster_id": target_cluster_id, "route": b4_state.get("route")},
                 "stage_status": {"trace": "unavailable"},
                 "is_provisional": True,
             }
 
         chat_response = ChatResponse(
             response=answer,
-            route=result.get("route"),
-            analysis=result.get("analysis"),
-            sources=result.get("sources", []),
-            error=result.get("error"),
-            error_message=result.get("error_message"),
-            remediation_proposal=result.get("remediation_proposal"),
+            route=b4_state.get("route"),
+            analysis=b4_state.get("analysis"),
+            sources=b4_state.get("sources", []),
+            error=b4_state.get("error"),
+            error_message=b4_state.get("error_message"),
+            remediation_proposal=b4_state.get("remediation_proposal"),
             timeline=timeline_payload,
             evidence_explorer=evidence_explorer_payload,
             explainable_rca=explainable_rca_payload,
             investigation_trace=trace_payload,
-            related_incidents=list(result.get("related_incidents") or []),
-            incident_retrieval_status=result.get("incident_retrieval_status"),
+            related_incidents=list(b4_state.get("related_incidents") or []),
+            incident_retrieval_status=b4_state.get("incident_retrieval_status"),
         )
 
         # Save successful investigations without failing the chat request
@@ -576,7 +583,7 @@ async def chat(
                         question=request.message,
                         response=chat_response.response,
                         route=chat_response.route,
-                        namespace=result.get("namespace"),
+                        namespace=b4_state.get("namespace"),
                         sources=chat_response.sources or [],
                     )
                     db.add(history_record)

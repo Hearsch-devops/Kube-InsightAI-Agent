@@ -28,7 +28,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const clusterId = clusterIdOverride || getActiveClusterId();
         if (!clusterId) return url;
         const parsed = new URL(url, window.location.origin);
-        if (!parsed.searchParams.has("cluster_id")) {
+        if (clusterIdOverride || !parsed.searchParams.has("cluster_id")) {
             parsed.searchParams.set("cluster_id", clusterId);
         }
         return `${parsed.pathname}${parsed.search}`;
