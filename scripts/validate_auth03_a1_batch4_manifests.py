@@ -6,6 +6,7 @@ Requires only Python + PyYAML. Never contacts a live Kubernetes cluster.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,11 @@ from typing import Any
 import yaml
 
 CA_PRIVATE_KEY_SECRET = "kube-insightai-ca-private-key"
+SIGNER_SERVER_TLS_SECRET = "kube-insightai-signer-server-tls"
+SIGNER_DB_SECRET = "kube-insightai-signer-db-credentials"
+SIGNER_CLIENT_TLS_SECRET = "kube-insightai-signer-client-tls"
 SIGNER_NAMESPACE = "kube-insightai-ca-signer"
+APP_NAMESPACE = "kube-insightaiv2"
 SIGNER_DEPLOYMENT = "kube-insightai-ca-signer"
 AGENT_DEPLOYMENT = "kube-insightaiv2-agent"
 EXECUTOR_DEPLOYMENT = "kube-insightaiv2-executor"
@@ -28,6 +33,46 @@ def load_all_docs(manifests_root: Path) -> list[tuple[Path, dict[str, Any]]]:
             if isinstance(doc, dict) and doc.get("kind"):
                 docs.append((path, doc))
     return docs
+
+
+def validate_repo_provisioning(repo_root: Path) -> list[str]:
+    """Check signer entrypoint and Jenkinsfile CA-key custody boundary."""
+    errors: list[str] = []
+
+    signer_main = repo_root / "app" / "signer" / "main.py"
+    if not signer_main.is_file():
+        errors.append(
+            "Missing app/signer/main.py (required by ca-signer/deployment.yaml uvicorn app.signer.main:app)"
+        )
+
+    jenkinsfile = repo_root / "Jenkinsfile"
+    if jenkinsfile.is_file():
+        jf = jenkinsfile.read_text(encoding="utf-8")
+        for m in re.finditer(
+            r"kubectl create secret generic\s+(\S+).*?-n\s+(\S+)(.*?)\|\s*kubectl apply",
+            jf,
+            re.S,
+        ):
+            sec, ns, body = m.group(1), m.group(2), m.group(3)
+            if ns == APP_NAMESPACE and ("ca.key" in body or "AGENT_CA_KEY" in body):
+                errors.append(
+                    f"Jenkinsfile: Secret {sec} in {ns} must not contain ca.key / AGENT_CA_KEY"
+                )
+        for req_secret, req_ns in (
+            (CA_PRIVATE_KEY_SECRET, SIGNER_NAMESPACE),
+            (SIGNER_SERVER_TLS_SECRET, SIGNER_NAMESPACE),
+            (SIGNER_DB_SECRET, SIGNER_NAMESPACE),
+            (SIGNER_CLIENT_TLS_SECRET, APP_NAMESPACE),
+            (EXECUTOR_DB_SECRET, APP_NAMESPACE),
+        ):
+            if not re.search(
+                rf"kubectl create secret generic\s+{re.escape(req_secret)}\s+\\\s*\n\s*-n\s+{re.escape(req_ns)}\b",
+                jf,
+            ):
+                errors.append(
+                    f"Jenkinsfile: missing provisioning for {req_ns}/{req_secret}"
+                )
+    return errors
 
 
 def validate_manifests(manifests_root: Path) -> list[str]:
@@ -165,14 +210,15 @@ def validate_manifests(manifests_root: Path) -> list[str]:
 
 
 def main() -> int:
-    root = Path(__file__).resolve().parent.parent / "kubernetes-manifests"
-    errors = validate_manifests(root)
+    repo_root = Path(__file__).resolve().parent.parent
+    manifests_root = repo_root / "kubernetes-manifests"
+    errors = validate_manifests(manifests_root) + validate_repo_provisioning(repo_root)
     if errors:
         print("VALIDATION FAILED:")
         for err in errors:
             print(f"  - {err}")
         return 1
-    print(f"VALIDATION PASSED: 0 errors across {root}")
+    print(f"VALIDATION PASSED: 0 errors across {manifests_root} and provisioning configs")
     return 0
 
 
