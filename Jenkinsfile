@@ -351,6 +351,41 @@ pipeline {
                     '''
                 }
 
+                // Create/update dedicated executor database credentials Secret.
+                withCredentials([
+                    string(
+                        credentialsId: 'DB_USERNAME_EXECUTOR',
+                        variable: 'DB_USERNAME_EXECUTOR'
+                    ),
+                    string(
+                        credentialsId: 'DB_PASSWORD_EXECUTOR',
+                        variable: 'DB_PASSWORD_EXECUTOR'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        umask 077
+
+                        SECRET_DIR=$(mktemp -d)
+                        trap 'rm -rf "$SECRET_DIR"' EXIT
+
+                        printf '%s' "$DB_USERNAME_EXECUTOR" \
+                            > "$SECRET_DIR/DB_USERNAME"
+
+                        printf '%s' "$DB_PASSWORD_EXECUTOR" \
+                            > "$SECRET_DIR/DB_PASSWORD"
+
+                        kubectl create secret generic kube-insightai-executor-db-credentials \
+                            -n kube-insightaiv2 \
+                            --from-file=DB_USERNAME="$SECRET_DIR/DB_USERNAME" \
+                            --from-file=DB_PASSWORD="$SECRET_DIR/DB_PASSWORD" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        echo "Dedicated executor database credentials Secret provisioned."
+                    '''
+                }
+
                 // Create/update application authentication Secret.
                 withCredentials([
                     string(
