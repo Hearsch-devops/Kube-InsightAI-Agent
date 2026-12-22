@@ -855,6 +855,16 @@ INCIDENT_MEMORY_TABLE_NAMES = frozenset(
 )
 
 
+AUTH03_A1_TABLE_NAMES = frozenset(
+    {
+        "enrollment_transactions",
+        "admin_auth_nonces",
+        "internal_request_nonces",
+        "internal_revoked_certs",
+    }
+)
+
+
 
 class EnrollmentTransaction(Base):
     """Canonical v2 enrollment authorization, challenge, lease, and issuance record (ADR-AUTH-03-A1)."""
@@ -1022,7 +1032,11 @@ def _build_legacy_metadata() -> MetaData:
     legacy_metadata = MetaData()
 
     for source_table in Base.metadata.sorted_tables:
-        if source_table.name in MULTI_CLUSTER_TABLE_NAMES or source_table.name in INCIDENT_MEMORY_TABLE_NAMES:
+        if (
+            source_table.name in MULTI_CLUSTER_TABLE_NAMES
+            or source_table.name in INCIDENT_MEMORY_TABLE_NAMES
+            or source_table.name in AUTH03_A1_TABLE_NAMES
+        ):
             continue
 
         legacy_table = source_table.to_metadata(legacy_metadata)
