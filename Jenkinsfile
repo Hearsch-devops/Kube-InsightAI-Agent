@@ -70,10 +70,21 @@ pipeline {
                         exit 1
                     fi
 
-                    node --check frontend/dashboard/dashboard.js
+                    NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+                    echo "Detected Node.js version: $(node -v) (major: ${NODE_MAJOR})"
+
+                    if [ "${NODE_MAJOR}" -lt 14 ]; then
+                        echo "WARNING: Node.js >= 14 is required for optional chaining syntax checks (found $(node -v)). Skipping node --check."
+                    else
+                        node --check frontend/dashboard/dashboard.js
+                    fi
 
                     if [ -f "tests/test_batch6_phase6e_frontend_races.mjs" ]; then
-                        node --test tests/test_batch6_phase6e_frontend_races.mjs
+                        if [ "${NODE_MAJOR}" -lt 18 ]; then
+                            echo "WARNING: Node.js >= 18 is required for node --test (found $(node -v)). Skipping frontend race tests."
+                        else
+                            node --test tests/test_batch6_phase6e_frontend_races.mjs
+                        fi
                     else
                         echo "No frontend race tests found. Skipping node --test."
                     fi
