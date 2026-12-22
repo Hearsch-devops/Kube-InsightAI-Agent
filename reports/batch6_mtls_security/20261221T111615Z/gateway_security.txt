@@ -1,0 +1,35 @@
+AUTH-03: Gateway Trust Boundary & YAML NetworkPolicy Discovery (Field Inspection Only)
+run_id=20261221T111615Z
+
+--- gateway/nginx.conf.template ---
+10:    ssl_client_certificate /etc/nginx/agent-ca/ca.crt;
+11:    ssl_verify_client on;
+12:    ssl_verify_depth 2;
+14:    ssl_protocols TLSv1.2 TLSv1.3;
+18:    location = /api/agents/ws {
+19:        proxy_pass http://kube-insightaiv2-agent.kube-insightaiv2.svc.cluster.local:8000/api/agents/ws;
+22:        proxy_set_header Upgrade $http_upgrade;
+23:        proxy_set_header Connection "upgrade";
+26:        proxy_set_header X-Kube-InsightAI-Client-Cert $ssl_client_escaped_cert;
+30:        proxy_set_header X-Kube-InsightAI-Gateway-Auth "${GATEWAY_AUTH_TOKEN}";
+32:        proxy_set_header Host $host;
+33:        proxy_set_header X-Real-IP $remote_addr;
+34:        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+35:        proxy_set_header X-Forwarded-Proto https;
+43:    location / {
+
+--- app/api/agent_ws_routes.py ---
+35:def _is_trusted_gateway_request(websocket: WebSocket) -> bool:
+38:    supplied = websocket.headers.get("x-kube-insightai-gateway-auth", "")
+39:    return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
+42:def _extract_client_cert_pem(websocket: WebSocket) -> str | None:
+48:    forwarded = websocket.headers.get("x-kube-insightai-client-cert")
+53:        cert_pem = urllib.parse.unquote(forwarded).strip()
+69:    if not _is_trusted_gateway_request(websocket):
+75:    cert_pem = _extract_client_cert_pem(websocket)
+93:    await websocket.accept()
+YAML_PARSER=PyYAML
+MANIFESTS_PARSED=24
+YAML_PARSE_ERRORS=0
+NETWORK_POLICY_COUNT=0
+NOTE: YAML NetworkPolicy discovery and field inspection only (not effective selector/port enforcement analysis); live cluster unverified.

@@ -1,0 +1,14 @@
+Targeted Authentication & mTLS Test Discovery
+run_id=20261221T111615Z
+opt_in_pytest=0
+NOTE: Default mode is discovery-only and does NOT execute pytest.
+NOTE: A limited string scan does NOT prove tests are side-effect-free (pytest caches, bytecode, fixtures, plugins, and indirect DB/external calls remain possible).
+pytest_config=PRESENT (pytest.ini)
+conftest_files=0
+discovered_test_files=4
+  - tests/test_cluster_registry.py
+  - tests/test_llm_auth.py
+  - tests/test_llm_auth_headers.py
+  - tests/test_remote_agent.py
+pytest_status=DISCOVERY_ONLY_NOT_RUN
+exit_code=NOT_RUN

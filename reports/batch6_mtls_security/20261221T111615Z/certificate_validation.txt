@@ -1,0 +1,9 @@
+AUTH-01 (Subject Identity Statement-Level CFG), AUTH-02 (SAN Rejection Branch), AUTH-06 (Static AST Presence/Structure)
+run_id=20261221T111615Z
+AUTH01_INDEX_RECORDS=[('cn_attrs', 152, 'AMBIGUOUS'), ('ou_attrs', 153, 'AMBIGUOUS')]
+AUTH01=NEEDS_VERIFICATION|reason=nested_or_ambiguous_control_flow_around_index
+AUTH02_REJECT_BRANCH_VERIFIED=True
+AUTH02=PASS|reason=exact_single_uri_san_with_terminating_rejection_branch
+AUTH06_AUTH_AST_INDICATORS={'not_valid_before_raise_indicator': True, 'not_valid_after_raise_indicator': True, 'verify_directly_issued_by_present': True, 'basic_constraints_ref_present': True, 'key_usage_ref_present': True, 'eku_client_auth_ref_present': True}
+AUTH06_ISSUANCE_AST_INDICATORS={'rsa_min_2048_indicator': True, 'sha256_sign_arg_present': True, 'basic_constraints_ca_false_arg': True, 'key_usage_digital_signature_true_arg': True, 'eku_client_auth_ref_present': True, 'san_uri_constructed_present': True, 'random_serial_number_present': True}
+AUTH06=NEEDS_VERIFICATION|reason=static_ast_presence_structural_inspection_only_runtime_binding_unproven

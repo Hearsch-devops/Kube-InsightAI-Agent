@@ -1,0 +1,30 @@
+AUTH-05: Existing WebSocket Session Revocation Lifecycle (Static Reference/Function Inspection Only)
+run_id=20261221T111615Z
+call_chain_refs (static grep-like reference scan, not complete call-chain proof):
+  app/main.py:21: from app.services.agent_connection_manager import agent_connection_manager
+  app/main.py:33: stale = await agent_connection_manager.sweep_stale_heartbeats(
+  app/main.py:65: await agent_connection_manager.shutdown(db=db)
+  app/api/agent_ws_routes.py:19: from app.services.agent_connection_manager import (
+  app/api/agent_ws_routes.py:21: agent_connection_manager,
+  app/api/agent_ws_routes.py:123: await agent_connection_manager.register_connection(
+  app/api/agent_ws_routes.py:156: await agent_connection_manager.record_heartbeat(
+  app/api/agent_ws_routes.py:164: await agent_connection_manager.handle_operation_response(
+  app/api/agent_ws_routes.py:182: await agent_connection_manager.disconnect(
+  app/api/cluster_routes.py:32: revoke_cluster,
+  app/api/cluster_routes.py:369: cluster = revoke_cluster(db, cluster_id, current_user)
+  app/api/routes.py:31: from app.services.agent_connection_manager import (
+  app/services/agent_connection_manager.py:320: await self.disconnect(db=db, cluster_id=cid, reason="stale_heartbeat")
+  app/services/agent_connection_manager.py:328: await self.disconnect(db=db, cluster_id=cid, reason="server_shutdown")
+  app/services/agent_connection_manager.py:339: agent_connection_manager = AgentConnectionManager()
+  app/services/cluster_mcp_router.py:13: from app.services.agent_connection_manager import (
+  app/services/cluster_mcp_router.py:16: agent_connection_manager,
+  app/services/cluster_mcp_router.py:119: manager = conn_manager or agent_connection_manager
+  app/services/cluster_registry.py:378: "Use revoke_cluster() to revoke a cluster."
+  app/services/cluster_registry.py:404: def revoke_cluster(
+syntax_errors=0
+revoke_cluster_disconnect_indicator=False
+ws_message_loop_revocation_indicator=False
+record_heartbeat_revocation_indicator=False
+dispatch_operation_revocation_indicator=False
+sweep_revocation_indicator=False
+AUTH05=NEEDS_VERIFICATION|reason=static_repository_reference_function_inspection_only_not_complete_call_chain_proof

@@ -1,0 +1,26 @@
+Batch 6 mTLS Security Audit — Source Inspection
+run_id=20261221T111615Z
+repo_root=/home/ubuntu/kube-insight-ai-agentv-2
+invoked_from=/home/ubuntu/kube-insight-ai-agentv-2
+git_branch=main
+git_commit=939dafe62fe0c01aa30a8e7a22280954a7b7b5b1
+git_working_tree=?? app/api/routes.py.batch5-prepatch.bak;?? frontend/dashboard/dashboard.html.batch5-preintegration-20261218-185502.bak;?? frontend/dashboard/dashboard.js.bak-20261219-072947;?? reports/;?? scripts/audit_batch6_mtls_security.sh
+
+--- Dependency Checks ---
+tool=bash status=AVAILABLE path=/usr/bin/bash
+tool=grep status=AVAILABLE path=/usr/bin/grep
+tool=sed status=AVAILABLE path=/usr/bin/sed
+tool=python3 status=AVAILABLE path=/home/ubuntu/kube-insight-ai-agentv-2/.venv/bin/python3
+tool=git status=AVAILABLE path=/usr/bin/git
+tool=openssl status=AVAILABLE path=/usr/bin/openssl
+tool=rg status=MISSING
+
+--- Core File Inventory ---
+PRESENT app/services/agent_auth.py (217 lines)
+PRESENT app/api/agent_ws_routes.py (187 lines)
+PRESENT app/services/cluster_registry.py (567 lines)
+PRESENT app/services/certificate_authority.py (319 lines)
+PRESENT app/services/agent_connection_manager.py (339 lines)
+PRESENT app/services/enrollment_service.py (275 lines)
+PRESENT app/database.py (1013 lines)
+PRESENT gateway/nginx.conf.template (46 lines)

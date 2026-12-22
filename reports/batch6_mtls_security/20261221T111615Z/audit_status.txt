@@ -1,0 +1,8 @@
+[2026-12-21T11:16:15Z] section=git_identity exit_code=0 branch=main commit=939dafe62fe0c01aa30a8e7a22280954a7b7b5b1
+[2026-12-21T11:16:15Z] section=source_inventory exit_code=0 checked=8 missing=0
+[2026-12-21T11:16:15Z] section=certificate_validation exit_code=0 AUTH-01=NEEDS_VERIFICATION AUTH-02=PASS AUTH-06=NEEDS_VERIFICATION
+[2026-12-21T11:16:15Z] section=gateway_security exit_code=0 AUTH-03=NEEDS_VERIFICATION yaml_parser=PyYAML
+[2026-12-21T11:16:15Z] section=credential_lifecycle exit_code=0 AUTH-04=CONFIRMED
+[2026-12-21T11:16:16Z] section=websocket_revocation exit_code=0 AUTH-05=NEEDS_VERIFICATION
+[2026-12-21T11:16:17Z] section=targeted_pytest exit_code=0 DISCOVERY_ONLY_NOT_RUN
+[2026-12-21T11:16:17Z] section=audit_complete exit_code=0 script_finished_not_security_approval report_dir=/home/ubuntu/kube-insight-ai-agentv-2/reports/batch6_mtls_security/20261221T111615Z
