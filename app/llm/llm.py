@@ -22,11 +22,11 @@ from app.monitoring.llm_metrics import (
 
 load_dotenv()
 
-#BASE_URL = "https://llmfoundry.straive.com/gemini/v1beta/openai"
-#MODEL = "models/gemini-2.5-flash"
-
-BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+BASE_URL = "https://llmfoundry.straive.com/gemini/v1beta/openai"
 MODEL = "models/gemini-2.5-flash"
+
+#BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+#MODEL_NAME = "models/gemini-embedding-001"
 
 
 _http_clients: dict[tuple[str, str], httpx.Client | httpx.AsyncClient] = {}
