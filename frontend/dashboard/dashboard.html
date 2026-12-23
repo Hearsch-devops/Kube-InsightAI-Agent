@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="dashboard-pearl-v2.css">
     <link rel="stylesheet" href="multi-cluster.css">
+    <link rel="stylesheet" href="rag-panel.css">
     <link rel="stylesheet" href="investigation-timeline.css">
     <link rel="stylesheet" href="evidence-explorer.css">
     <link rel="stylesheet" href="explainable-rca.css">
@@ -162,6 +163,11 @@
                 <button class="page-tab" data-page="llm-config" type="button">
                     <span class="kvi-nav-icon">✦</span>
                     <span class="kvi-nav-text">LLM Configuration</span>
+                </button>
+
+                <button class="page-tab hidden" id="ragConfigNavBtn" data-page="rag-config" type="button">
+                    <span class="kvi-nav-icon">▤</span>
+                    <span class="kvi-nav-text">RAG Knowledge</span>
                 </button>
 
                 <button class="page-tab" data-page="ai-assistant" type="button">
@@ -1409,6 +1415,18 @@
         </section>
 
 
+        <!-- RAG KNOWLEDGE & EMBEDDING CONFIGURATION PAGE (ADMIN-ONLY, FEATURE-FLAGGED) -->
+        <section id="ragConfigPage" class="page-view hidden kvi-llm-page" aria-label="RAG Knowledge Configuration">
+            <div class="kvi-llm-intro">
+                <div>
+                    <span class="section-eyebrow">AI PLATFORM SETTINGS</span>
+                    <h2>RAG Knowledge &amp; Embeddings</h2>
+                    <p>Manage embedding providers, document indexing status, and cluster-scoped retrieval (chat remains in LLM Configuration).</p>
+                </div>
+            </div>
+            <div id="ragAdminContainer" class="kvi-rag-panel" hidden></div>
+        </section>
+
         <!-- LLM CONFIGURATION PAGE -->
         <section id="llmConfigPage" class="page-view hidden kvi-llm-page">
 
@@ -1665,6 +1683,7 @@
     </div>
 
     <span id="mcAssistantActiveCluster" class="mc-active-cluster-pill" role="status">Investigating: Local Cluster</span>
+    <div id="assistantRagCitations" class="kvi-rag-citations" aria-live="polite"></div>
     <div class="assistant-messages kvi-assistant-messages" id="assistantMessages">
         <div class="assistant-message assistant-bot-message kvi-assistant-welcome">
             <div class="kvi-assistant-welcome-icon">✦</div>
@@ -1806,5 +1825,6 @@
 
 <div id="mcToast" class="mc-toast hidden" role="status" aria-live="polite"></div>
 <script src="multi-cluster.js"></script>
+    <script src="rag-panel.js"></script>
 </body>
 </html>

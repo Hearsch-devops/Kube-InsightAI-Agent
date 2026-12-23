@@ -2,34 +2,6 @@ pipeline {
 
 agent any
 
-parameters {
-    booleanParam(
-        name: 'RUN_DB_MIGRATIONS',
-        defaultValue: false,
-        description: 'Explicitly run PostgreSQL Alembic migrations before deploying to Kubernetes (requires DB_MIGRATION_URL credential).'
-    )
-    booleanParam(
-        name: 'DRY_RUN_DB_MIGRATIONS',
-        defaultValue: true,
-        description: 'When RUN_DB_MIGRATIONS=true, run preflight checks and emit SQL preview only without mutating the database.'
-    )
-    string(
-        name: 'EXPECTED_DB_NAME',
-        defaultValue: 'kube_insightai',
-        description: 'Exact PostgreSQL database name verified before running migrations.'
-    )
-    string(
-        name: 'TARGET_ALEMBIC_REVISION',
-        defaultValue: '20261222_0004',
-        description: 'Exact target Alembic revision ID verified after migration.'
-    )
-    string(
-        name: 'MIGRATION_SET_ROLE',
-        defaultValue: 'svc_db_migrator',
-        description: 'PostgreSQL role assumed via SET LOCAL ROLE during migration (leave empty only if connecting directly as owner).'
-    )
-}
-
 environment {
     IMAGE_NAME      = "95337/kube-insightaiv2-agent"
     FRONTEND_IMAGE  = "95337/kube-insightaiv2-frontend"
@@ -122,6 +94,29 @@ stages {
         }
     }
 
+    stage('Build RAG Knowledge Base') {
+        steps {
+            echo 'Building Kubernetes RAG knowledge base...'
+
+            withCredentials([
+                string(
+                    credentialsId: 'llmfoundry_token',
+                    variable: 'LLMFOUNDRY_TOKEN'
+                )
+            ]) {
+                sh '''
+                    set +x
+                    set -eu
+
+                    . .venv/bin/activate
+                    export PROJECT_NAME="$PROJECT_NAME"
+
+                    cd retrieval-augmented-generation
+                    python -m rag.vector_store
+                '''
+            }
+        }
+    }
 
     stage('Build Application Image') {
         steps {
@@ -231,38 +226,6 @@ stages {
                 set -eu
                 docker push ${EXECUTION_IMAGE}:${IMAGE_TAG}
             '''
-        }
-    }
-
-    stage('Database Migrations (PostgreSQL)') {
-        when {
-            expression { return params.RUN_DB_MIGRATIONS == true }
-        }
-        steps {
-            echo "Running gated PostgreSQL migration check/upgrade (target=${params.TARGET_ALEMBIC_REVISION}, dryRun=${params.DRY_RUN_DB_MIGRATIONS})..."
-
-            withCredentials([
-                string(
-                    credentialsId: 'DB_MIGRATION_URL',
-                    variable: 'DATABASE_URL'
-                )
-            ]) {
-                sh '''
-                    set +x
-                    set -euo pipefail
-
-                    . .venv/bin/activate
-                    unset KUBE_INSIGHTAI_TESTING || true
-
-                    export EXPECTED_DB_NAME="${EXPECTED_DB_NAME}"
-                    export TARGET_ALEMBIC_REVISION="${TARGET_ALEMBIC_REVISION}"
-                    export MIGRATION_SET_ROLE="${MIGRATION_SET_ROLE}"
-                    export DRY_RUN="$( [ "${DRY_RUN_DB_MIGRATIONS}" = "true" ] && echo 1 || echo 0 )"
-
-                    chmod +x scripts/run_db_migrations.sh
-                    ./scripts/run_db_migrations.sh
-                '''
-            }
         }
     }
 
