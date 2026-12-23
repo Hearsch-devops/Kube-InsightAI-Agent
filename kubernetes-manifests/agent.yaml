@@ -71,6 +71,10 @@ spec:
                 secretKeyRef:
                   name: kube-insightai-auth
                   key: AUTH_SECRET_KEY
+            - name: RAG_BACKEND
+              value: "pgvector"
+            - name: RAG_PGVECTOR_ENABLED
+              value: "true"
             - name: GATEWAY_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:

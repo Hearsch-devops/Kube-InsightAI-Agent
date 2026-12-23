@@ -22,6 +22,8 @@ class AgentState(TypedDict, total=False):
     # Authenticated multi-cluster routing context.
     cluster_id: str
     user_id: int
+    user_role: str
+    allowed_cluster_ids: list[str]
 
     question: str
     analysis: str

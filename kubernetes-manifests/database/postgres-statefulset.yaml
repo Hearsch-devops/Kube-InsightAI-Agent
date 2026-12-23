@@ -20,7 +20,7 @@ spec:
         runAsGroup: 999
       containers:
         - name: postgres
-          image: postgres:17
+          image: pgvector/pgvector:pg17
           ports:
             - name: postgres
               containerPort: 5432

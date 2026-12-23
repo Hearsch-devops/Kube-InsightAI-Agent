@@ -81,6 +81,11 @@ from app.llm.llm import get_chat_model
 
 
 from app.rag import format_documents, retriever
+from app.rag.context_assembler import assemble_rag_context
+from app.rag.llm_bridge import is_pgvector_rag_enabled
+from app.rag.pg_embedding_service import build_client_from_db
+from app.rag.pg_retriever import get_active_rag_backend, retrieve_pgvector
+from app.database import SessionLocal
 
 
 logger = logging.getLogger(__name__)
@@ -600,36 +605,84 @@ Question:
             "error": "Unable to analyze the question.",
         }
 
+def _retrieve_pgvector_context_sync(question: str, state: AgentState) -> tuple[str, list[str], int]:
+    """Query PostgreSQL + pgvector RAG using the configured embedding provider."""
+    requested_cluster_id = state.get("cluster_id")
+    cluster_id = (
+        requested_cluster_id.strip()
+        if isinstance(requested_cluster_id, str) and requested_cluster_id.strip()
+        else None
+    )
+    user_role = str(state.get("user_role") or "viewer")
+    raw_allowed = state.get("allowed_cluster_ids")
+    allowed_cluster_ids = (
+        [str(cid) for cid in raw_allowed]
+        if raw_allowed is not None
+        else ([cluster_id] if cluster_id else [])
+    )
+
+    with SessionLocal() as db:
+        embedder = build_client_from_db(db)
+        query_vec = embedder.embed_query(question)
+        chunks = retrieve_pgvector(
+            db,
+            query_text=question,
+            query_embedding=query_vec,
+            active_model_id=embedder.model_id,
+            active_dimensions=embedder.dimensions,
+            user_role=user_role,
+            allowed_cluster_ids=allowed_cluster_ids,
+            requested_cluster_id=cluster_id,
+            include_global=True,
+        )
+
+    assembled = assemble_rag_context(retrieved_chunks=chunks)
+    sources = [f"{c.label}: {c.source_identifier}" for c in assembled.citations]
+    return assembled.formatted_text, sources, len(chunks)
+
+
 async def retrieve_context(state: AgentState) -> dict:
-    """Retrieve relevant Kubernetes SOP content from the vector database."""
+    """Retrieve relevant Kubernetes SOP content from pgvector (when enabled) or legacy Chroma."""
 
     question = extract_question(state)
     retrieval_succeeded = False
+    active_backend = get_active_rag_backend()
+    use_pgvector = active_backend == "pgvector" and is_pgvector_rag_enabled()
 
     try:
-        logger.info("Retrieving RAG context for question")
+        logger.info(
+            "Retrieving RAG context for question (backend=%s)",
+            "pgvector" if use_pgvector else "chroma",
+        )
 
         # Measure vector database retrieval duration.
         with RAG_RETRIEVAL_DURATION.time():
-            documents = await asyncio.to_thread(
-                retriever.invoke,
-                question,
-            )
+            if use_pgvector:
+                context, sources, doc_count = await asyncio.to_thread(
+                    _retrieve_pgvector_context_sync,
+                    question,
+                    state,
+                )
+            else:
+                documents = await asyncio.to_thread(
+                    retriever.invoke,
+                    question,
+                )
+                doc_count = len(documents)
+                context = format_documents(documents)
+                sources = [
+                    doc.metadata.get("source", "unknown")
+                    for doc in documents
+                ]
 
         RAG_RETRIEVALS.labels(status="success").inc()
-        RAG_DOCUMENTS_RETRIEVED.observe(len(documents))
+        RAG_DOCUMENTS_RETRIEVED.observe(doc_count)
         retrieval_succeeded = True
 
-        context = format_documents(documents)
-
-        sources = [
-            doc.metadata.get("source", "unknown")
-            for doc in documents
-        ]
-
         logger.info(
-            "Retrieved %d documents from the knowledge base",
-            len(documents),
+            "Retrieved %d documents from the knowledge base (backend=%s)",
+            doc_count,
+            "pgvector" if use_pgvector else "chroma",
         )
 
         return {

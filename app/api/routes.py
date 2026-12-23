@@ -432,6 +432,14 @@ async def chat(
                         "question": request.message,
                         "cluster_id": target_cluster_id,
                         "user_id": current_user.id,
+                        "user_role": str(getattr(current_user, "role", "viewer") or "viewer"),
+                        "allowed_cluster_ids": [
+                            str(cid)
+                            for cid in (
+                                getattr(current_user, "allowed_cluster_ids", None)
+                                or [target_cluster_id]
+                            )
+                        ],
                     }
                 )
 

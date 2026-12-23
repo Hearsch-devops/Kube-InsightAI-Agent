@@ -28,10 +28,6 @@ COPY database/security/ ./database/security/
 # Copy LangChain RAG modules
 COPY lc_demos/ ./lc_demos/
 
-# Copy RAG vector database
-COPY retrieval-augmented-generation/chroma_db/ \
-     ./retrieval-augmented-generation/chroma_db/
-
 # Copy frontend
 COPY frontend/ ./frontend/
 
