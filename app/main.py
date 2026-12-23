@@ -24,6 +24,7 @@ from app.llm.llm import close_llm_http_clients
 from app.api.agent_ws_routes import router as agent_ws_router
 from app.api.incident_routes import router as incident_router
 from app.api.ai_evolution_routes import router as ai_evolution_router
+from app.api.rag_routes import router as rag_router
 from app.services.agent_connection_manager import agent_connection_manager
 
 logging.basicConfig(level=logging.INFO)
@@ -110,3 +111,4 @@ app.include_router(cluster_router, prefix="/api")
 app.include_router(agent_ws_router, prefix="/api")
 app.include_router(incident_router, prefix="/api")
 app.include_router(ai_evolution_router, prefix="/api")
+app.include_router(rag_router, prefix="/api")
