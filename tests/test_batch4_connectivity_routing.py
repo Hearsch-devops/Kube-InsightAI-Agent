@@ -943,6 +943,7 @@ def test_agent_websocket_endpoint_registers_authenticated_agent(monkeypatch):
     async def run():
         monkeypatch.setenv("GATEWAY_AUTH_TOKEN", "test-gateway-secret")
         monkeypatch.setattr(agent_ws_routes, "SessionLocal", lambda: FakeSession())
+        monkeypatch.setattr(agent_ws_routes, "central_agent_session", lambda: FakeSession())
         monkeypatch.setattr(
             agent_ws_routes,
             "authenticate_agent_certificate",
