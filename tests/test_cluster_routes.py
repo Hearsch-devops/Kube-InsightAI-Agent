@@ -280,6 +280,8 @@ print("Batch 2 cluster registration and enrollment API tests passed")
 
     env = os.environ.copy()
     env["DATABASE_URL"] = f"sqlite:///{db_path}"
+    env["ENROLLMENT_ADMIN_DATABASE_URL"] = env["DATABASE_URL"]
+    env["CENTRAL_AGENT_DATABASE_URL"] = env["DATABASE_URL"]
     env["KUBE_INSIGHTAI_TESTING"] = "1"
 
     result = subprocess.run(

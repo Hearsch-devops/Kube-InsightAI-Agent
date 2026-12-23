@@ -81,7 +81,7 @@ class TestAuth05StaticContracts(unittest.TestCase):
 
     def test_revoke_route_commits_db_then_disconnects_with_revoked_reason(self) -> None:
         src = ROUTES_PATH.read_text(encoding="utf-8")
-        revoke_idx = src.index("revoke_cluster(db, cluster_id, current_user)")
+        revoke_idx = src.index("revoke_cluster(admin_db, cluster_id, current_user)")
         disconnect_idx = src.index("await agent_connection_manager.disconnect(")
         self.assertLess(revoke_idx, disconnect_idx)
         self.assertIn('reason="revoked"', src[disconnect_idx:])

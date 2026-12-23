@@ -7,7 +7,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -145,6 +145,7 @@ class TestAgentHealthAndStatusLifecycle(unittest.TestCase):
             credential_id=uuid.uuid4(),
             certificate_serial="1",
             certificate_fingerprint="a" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
         )
 
         async def _send(_payload):
