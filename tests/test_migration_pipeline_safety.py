@@ -8,20 +8,18 @@ import subprocess
 import unittest
 from pathlib import Path
 
-FIX_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = Path("/working_dir/c_12b81d43216c4a78/repo_analysis/kube-insight-ai-agentv-2-main")
-AI_EVO_ROOT = Path("/working_dir/c_12b81d43216c4a78/artifacts/file_generation/ttl=63d/output/ai_evolution")
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestMigrationPipelineSafety(unittest.TestCase):
     def test_dockerfile_copies_database_security_sql(self) -> None:
-        df = (FIX_ROOT / "Dockerfile").read_text(encoding="utf-8")
+        df = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY alembic.ini ./", df)
         self.assertIn("COPY alembic/ ./alembic/", df)
         self.assertIn("COPY database/security/ ./database/security/", df)
 
     def test_jenkinsfile_gates_migration_before_deploy_with_separate_credential(self) -> None:
-        jf = (FIX_ROOT / "Jenkinsfile").read_text(encoding="utf-8")
+        jf = (REPO_ROOT / "Jenkinsfile").read_text(encoding="utf-8")
         mig_idx = jf.index("stage('Database Migrations (PostgreSQL)')")
         dep_idx = jf.index("stage('Deploy to Kubernetes')")
         self.assertLess(mig_idx, dep_idx, "Migration stage must execute BEFORE Deploy to Kubernetes.")
@@ -36,7 +34,7 @@ class TestMigrationPipelineSafety(unittest.TestCase):
         self.assertIn("./scripts/run_db_migrations.sh", mig_section)
 
     def test_alembic_env_contains_pg_and_db_guards(self) -> None:
-        env_py = (FIX_ROOT / "alembic" / "env.py").read_text(encoding="utf-8")
+        env_py = (REPO_ROOT / "alembic" / "env.py").read_text(encoding="utf-8")
         self.assertIn("MIGRATION_REQUIRE_POSTGRES", env_py)
         self.assertIn("MIGRATION_EXPECTED_DB", env_py)
         self.assertIn("KUBE_INSIGHTAI_TESTING", env_py)
@@ -45,7 +43,7 @@ class TestMigrationPipelineSafety(unittest.TestCase):
         self.assertIn("current_database()", env_py)
 
     def test_runner_script_rejects_sqlite_and_testing_flag(self) -> None:
-        script = FIX_ROOT / "scripts" / "run_db_migrations.sh"
+        script = REPO_ROOT / "scripts" / "run_db_migrations.sh"
         # Reject SQLite URL
         env_sqlite = {
             **os.environ,
@@ -71,11 +69,12 @@ class TestMigrationPipelineSafety(unittest.TestCase):
         self.assertIn("KUBE_INSIGHTAI_TESTING=1", r2.stderr)
 
     def test_four_migration_linear_chain(self) -> None:
+        versions_dir = REPO_ROOT / "alembic" / "versions"
         files = [
-            REPO_ROOT / "alembic/versions/20261216_0001_multi_cluster_registry.py",
-            REPO_ROOT / "alembic/versions/20261219_0002_incident_memory.py",
-            REPO_ROOT / "alembic/versions/20261221_0003_auth03_a1_pg_security.py",
-            AI_EVO_ROOT / "alembic/versions/20261222_0004_ai_evolution_tables.py",
+            versions_dir / "20261216_0001_multi_cluster_registry.py",
+            versions_dir / "20261219_0002_incident_memory.py",
+            versions_dir / "20261221_0003_auth03_a1_pg_security.py",
+            versions_dir / "20261222_0004_ai_evolution_tables.py",
         ]
         revs = {}
         for p in files:
