@@ -60,7 +60,7 @@ def upgrade() -> None:
             ["recurrence_of_id", "cluster_id"],
             ["incidents.id", "incidents.cluster_id"],
             name="fk_incidents_recurrence_same_cluster",
-            ondelete="SET NULL",
+            ondelete="RESTRICT",
         ),
         sa.CheckConstraint(
             "lifecycle_status IN ('open', 'investigating', 'mitigating', 'resolved', 'closed', 'reopened')",
