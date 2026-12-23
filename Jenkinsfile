@@ -122,29 +122,6 @@ stages {
         }
     }
 
-    stage('Build RAG Knowledge Base') {
-        steps {
-            echo 'Building Kubernetes RAG knowledge base...'
-
-            withCredentials([
-                string(
-                    credentialsId: 'llmfoundry_token',
-                    variable: 'LLMFOUNDRY_TOKEN'
-                )
-            ]) {
-                sh '''
-                    set +x
-                    set -eu
-
-                    . .venv/bin/activate
-                    export PROJECT_NAME="$PROJECT_NAME"
-
-                    cd retrieval-augmented-generation
-                    python -m rag.vector_store
-                '''
-            }
-        }
-    }
 
     stage('Build Application Image') {
         steps {
