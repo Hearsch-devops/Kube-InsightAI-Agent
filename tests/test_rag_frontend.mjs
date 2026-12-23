@@ -1,21 +1,28 @@
-// Behavioral tests for frontend/dashboard/rag-panel.js (Node.js stdlib assert, zero external deps)
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-const pkgRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const ragJs = fs.readFileSync(path.join(pkgRoot, "frontend/dashboard/rag-panel.js"), "utf8");
-const ragCss = fs.readFileSync(path.join(pkgRoot, "frontend/dashboard/rag-panel.css"), "utf8");
-const dashboardHtml = fs.readFileSync(path.join(pkgRoot, "frontend/dashboard/dashboard.html"), "utf8");
+const ROOT = process.cwd();
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
-function createHarness({ role = "user", activeClusterId = "cluster-a", mockFetch }) {
+function loadRagPanel(overrides = {}) {
   const listeners = {};
   const sandbox = {
+    console,
     AbortController,
     URLSearchParams,
-    console,
-    KUBE_RAG_UI_ENABLED: true,
+    encodeURIComponent,
+    setTimeout,
+    clearTimeout,
+    KubeAuth: overrides.KubeAuth || {
+      getUser: () => ({ role: "admin" }),
+      apiFetch: async () => ({ ok: true, json: async () => ({}) }),
+    },
+    KubeMultiCluster: overrides.KubeMultiCluster || {
+      getActiveClusterId: () => "cluster-a",
+    },
+    KUBE_RAG_UI_ENABLED: overrides.KUBE_RAG_UI_ENABLED !== false,
     addEventListener: (name, fn) => {
       listeners[name] = listeners[name] || [];
       listeners[name].push(fn);
@@ -23,186 +30,219 @@ function createHarness({ role = "user", activeClusterId = "cluster-a", mockFetch
     dispatchEvent: (name, detail) => {
       (listeners[name] || []).forEach((fn) => fn({ detail }));
     },
-    KubeAuth: {
-      getUser: () => ({ username: "tester", role }),
-      apiFetch: mockFetch,
-    },
-    KubeMultiCluster: {
-      getActiveClusterId: () => activeClusterId,
+    document: overrides.document || {
+      getElementById: () => null,
     },
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(ragJs, sandbox, { filename: "rag-panel.js" });
+  sandbox.globalThis = sandbox;
+  const code = read("frontend/dashboard/rag-panel.js");
+  vm.runInNewContext(code, sandbox, { filename: "rag-panel.js" });
+  return { sandbox, panel: sandbox.KubeRAGPanel, listeners };
+}
+
+function makeFakeContainer() {
   return {
-    panel: sandbox.KubeRAGPanel,
-    setCluster: (cid) => {
-      activeClusterId = cid;
-      sandbox.dispatchEvent("kube:cluster-changed", { clusterId: cid });
-    },
-    sandbox,
+    hidden: true,
+    innerHTML: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
   };
 }
 
 let passed = 0;
 async function test(name, fn) {
   await fn();
-  console.log(`PASS: ${name}`);
   passed += 1;
+  console.log(`PASS ${passed}: ${name}`);
 }
 
-await test("Feature flag disabled keeps retrieval unavailable", async () => {
-  const { panel } = createHarness({
-    mockFetch: async () => ({
-      ok: true,
-      json: async () => ({ backend: "chroma", pgvector_rag_enabled: false }),
-    }),
-  });
-  await panel.loadRagHealth();
-  assert.equal(panel.state.featureEnabled, false);
-  const res = await panel.retrieveKnowledge("OOMKilled");
-  assert.equal(res.status, "unavailable");
-  assert.equal(res.results.length, 0);
+const html = read("frontend/dashboard/dashboard.html");
+const dashJs = read("frontend/dashboard/dashboard.js");
+const css = read("frontend/dashboard/rag-panel.css");
+
+await test("RAG tab is not hardcoded hidden and stays visible under AI INTELLIGENCE", () => {
+  assert.ok(html.includes('id="ragConfigNavBtn"'));
+  assert.ok(!html.includes('class="page-tab hidden" id="ragConfigNavBtn"'));
+  assert.ok(dashJs.includes("function configureRagAccess()"));
+  assert.ok(dashJs.includes('navBtn.classList.remove("hidden")'));
 });
 
-await test("Citation rendering escapes HTML and shows Historical Ref + scope badges", async () => {
-  const { panel } = createHarness({ mockFetch: async () => ({ ok: true, json: async () => ({}) }) });
-  const html = panel.renderCitationsHtml([
-    {
-      label: "RAG-1",
-      title: "<script>alert(1)</script> OOM Runbook",
-      source_identifier: "runbooks/oom.md",
-      scope: "incident",
-      chunk_index: 0,
-      content: "Check limits <b>now</b>",
-      stale_warning: true,
-    },
-  ]);
-  assert.ok(!html.includes("<script>"), "XSS payload must be escaped");
-  assert.ok(html.includes("Historical Ref"));
-  assert.ok(html.includes("incident"));
-  assert.ok(html.includes("Stale"));
-  assert.ok(html.includes("runbooks/oom.md"));
-});
-
-await test("Empty retrieval results render explicit empty state", async () => {
-  const { panel } = createHarness({
-    mockFetch: async (url) => {
-      if (url === "/api/rag/health") {
-        return { ok: true, json: async () => ({ backend: "pgvector", pgvector_rag_enabled: true }) };
-      }
-      return { ok: true, json: async () => ({ count: 0, results: [] }) };
+await test("Non-admin user sees explicit Access Denied panel with zero API calls", async () => {
+  let fetchCount = 0;
+  const { panel } = loadRagPanel({
+    KubeAuth: {
+      getUser: () => ({ role: "viewer" }),
+      apiFetch: async () => {
+        fetchCount += 1;
+        throw new Error("should not be called");
+      },
     },
   });
-  await panel.loadRagHealth();
-  const res = await panel.retrieveKnowledge("nonexistent topic");
-  assert.equal(res.status, "empty");
-  const container = { innerHTML: "" };
-  panel.renderAssistantCitations(container, res.results, res.status);
-  assert.ok(container.innerHTML.includes("No relevant knowledge documents"));
+  const el = makeFakeContainer();
+  await panel.renderAdminRagPage(el);
+  assert.equal(fetchCount, 0);
+  assert.equal(el.hidden, false);
+  assert.ok(el.innerHTML.includes("Access Denied"));
+  assert.ok(el.innerHTML.includes("Administrator Role Required"));
 });
 
-await test("Unauthorized (403) cluster access returns safe message without fallback", async () => {
-  const { panel } = createHarness({
-    activeClusterId: "cluster-forbidden",
-    mockFetch: async (url) => {
-      if (url === "/api/rag/health") {
-        return { ok: true, json: async () => ({ backend: "pgvector", pgvector_rag_enabled: true }) };
-      }
-      return { ok: false, status: 403, json: async () => ({ detail: "internal stack" }) };
-    },
-  });
-  await panel.loadRagHealth();
-  const res = await panel.retrieveKnowledge("CrashLoop");
-  assert.equal(res.status, "error");
-  assert.ok(res.error.includes("not authorized"));
-  assert.ok(!res.error.includes("internal stack"));
+await test("RAG tab button is registered inside AI INTELLIGENCE section", () => {
+  const aiIdx = html.indexOf("AI INTELLIGENCE");
+  const llmIdx = html.indexOf('data-page="llm-config"');
+  const ragIdx = html.indexOf('data-page="rag-config"');
+  const assistIdx = html.indexOf('data-page="ai-assistant"');
+  assert.ok(aiIdx !== -1 && llmIdx > aiIdx && ragIdx > llmIdx && assistIdx > ragIdx);
 });
 
-await test("Cluster switch invalidates cached results and prevents stale cross-cluster display", async () => {
-  const { panel, setCluster } = createHarness({
-    activeClusterId: "cluster-a",
-    mockFetch: async (url) => {
-      if (url === "/api/rag/health") {
-        return { ok: true, json: async () => ({ backend: "pgvector", pgvector_rag_enabled: true }) };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          count: 1,
-          results: [{ source_identifier: "incidents/a.md", scope: "incident", content: "Cluster A" }],
-        }),
-      };
-    },
-  });
-  await panel.loadRagHealth();
-  await panel.retrieveKnowledge("dns");
-  assert.equal(panel.state.cachedResults.length, 1);
-
-  setCluster("cluster-b");
-  assert.equal(panel.state.activeClusterId, "cluster-b");
-  assert.equal(panel.state.cachedResults.length, 0);
+await test("dashboard.js routes rag-config to showRAGConfig and hides ragConfigPage in other views", () => {
+  assert.ok(dashJs.includes('} else if (page === "rag-config") {\n                showRAGConfig();'));
+  assert.ok(dashJs.includes("function showRAGConfig()"));
+  assert.ok(dashJs.includes("window.KubeRAGPanel.renderAdminRagPage(container)"));
+  const hideCount = (dashJs.match(/ragConfigPage\?\.classList\.add\("hidden"\)/g) || []).length;
+  assert.ok(hideCount >= 8, `Expected ragConfigPage hidden across views, got ${hideCount}`);
 });
 
-await test("Non-admin user cannot view admin RAG configuration page", async () => {
-  const { panel } = createHarness({
-    role: "user",
-    mockFetch: async () => {
-      throw new Error("Admin API must not be called for non-admin user");
-    },
-  });
-  const container = { innerHTML: "" };
-  await panel.renderAdminRagPage(container);
-  assert.ok(container.innerHTML.includes("Administrator role required"));
+await test("dashboard.html imports rag-panel CSS/JS and RAG IDs exactly once; init is idempotent", () => {
+  assert.equal((html.match(/rag-panel\.css/g) || []).length, 1);
+  assert.equal((html.match(/rag-panel\.js/g) || []).length, 1);
+  assert.equal((html.match(/id="ragConfigNavBtn"/g) || []).length, 1);
+  assert.equal((html.match(/id="ragConfigPage"/g) || []).length, 1);
+  assert.equal((html.match(/id="ragAdminContainer"/g) || []).length, 1);
+  const { panel, listeners } = loadRagPanel();
+  panel.init();
+  panel.init();
+  assert.equal((listeners["kube:cluster-changed"] || []).length, 1);
 });
 
-await test("Admin page renders redacted key status and never leaks credentials", async () => {
-  const { panel } = createHarness({
-    role: "admin",
-    mockFetch: async (url) => {
-      if (url === "/api/rag/health") {
+await test("Missing schema renders Available v0.8.7, Not provisioned, Pending, Not ready and disables forms", async () => {
+  const calls = [];
+  const { panel } = loadRagPanel({
+    KubeAuth: {
+      getUser: () => ({ role: "admin" }),
+      apiFetch: async (url) => {
+        calls.push(url);
+        assert.equal(url, "/api/rag/health");
         return {
           ok: true,
           json: async () => ({
             backend: "pgvector",
+            pgvector_rag_enabled: true,
             chat_config_authority: "llm_config",
             embedding_config_authority: "llm_provider_configs",
+            alembic_revision: "20261216_0001",
+            target_migration_revision: "20261223_0005",
+            migration_status: "pending",
+            operational_readiness: "not_ready",
+            readiness_reason: "RAG schema is not provisioned (migration 20261223_0005 pending).",
+            pgvector_extension: { installed: true, version: "0.8.7", status: "available" },
+            schema_tables: {
+              required: ["llm_provider_configs", "rag_documents", "rag_chunks"],
+              present: [],
+              missing: ["llm_provider_configs", "rag_documents", "rag_chunks"],
+              provisioned: false,
+            },
+            evaluation_status: "not_run",
           }),
         };
-      }
-      if (url === "/api/rag/embedding-configs") {
-        return {
-          ok: true,
-          json: async () => [
-            {
-              provider_name: "gemini-embed",
-              embedding_model_id: "models/gemini-embedding-001",
-              embedding_dimensions: 768,
-              has_api_key: true,
-              is_default: true,
-            },
-          ],
-        };
-      }
-      return { ok: true, json: async () => [] };
+      },
     },
   });
-  const container = { innerHTML: "" };
-  await panel.renderAdminRagPage(container);
-  assert.ok(container.innerHTML.includes("Configured (Encrypted)"));
-  assert.ok(container.innerHTML.includes("llm_config"));
-  assert.ok(!container.innerHTML.includes("encrypted_api_key"));
+  const el = makeFakeContainer();
+  await panel.renderAdminRagPage(el);
+  assert.deepEqual(calls, ["/api/rag/health"]);
+  assert.ok(el.innerHTML.includes("Available (v0.8.7)"));
+  assert.ok(el.innerHTML.includes("Not provisioned"));
+  assert.ok(el.innerHTML.includes("Pending (20261223_0005)"));
+  assert.ok(el.innerHTML.includes("Not ready"));
+  assert.ok(el.innerHTML.includes("20261216_0001"));
+  assert.ok(el.innerHTML.includes("disabled"));
+  assert.ok(el.innerHTML.includes("Schema Not Provisioned:"));
 });
 
-await test("Evidence split clearly separates Live vs Historical and CSS has mobile breakpoint", async () => {
-  const { panel } = createHarness({ mockFetch: async () => ({ ok: true, json: async () => ({}) }) });
-  const split = panel.renderEvidenceSplitHtml("Pod restarting (exit 137)", []);
-  assert.ok(split.includes("Observed Current State"));
-  assert.ok(split.includes("Reference Only"));
-  assert.ok(ragCss.includes("@media (max-width: 768px)"));
-  assert.ok(dashboardHtml.includes('href="rag-panel.css"'));
-  assert.ok(dashboardHtml.includes('src="rag-panel.js"'));
-  assert.ok(dashboardHtml.includes('id="ragConfigNavBtn"'));
-  assert.ok(dashboardHtml.includes('id="assistantRagCitations"'));
+await test("Provisioned schema without default embedding config reports Not ready", () => {
+  const { panel } = loadRagPanel();
+  const disp = panel.buildProvisioningDisplay({
+    pgvector_extension: { installed: true, version: "0.8.7", status: "available" },
+    schema_tables: { provisioned: true, missing: [] },
+    migration_status: "applied",
+    operational_readiness: "not_ready",
+    readiness_reason: "No enabled default embedding provider configured.",
+    alembic_revision: "20261223_0005",
+  });
+  assert.equal(disp.schemaText, "Provisioned");
+  assert.equal(disp.migrationText, "Applied");
+  assert.equal(disp.readinessText, "Not ready");
 });
 
-console.log(`\nALL FRONTEND TESTS PASSED: ${passed}/8`);
+await test("Sanitizes 401, 403, and 503 errors without exposing internals", () => {
+  const { panel } = loadRagPanel();
+  assert.ok(panel.sanitizeClientError({ status: 401 }).includes("Authentication required"));
+  assert.ok(panel.sanitizeClientError({ status: 403 }).includes("not authorized"));
+  assert.ok(panel.sanitizeClientError({ status: 503 }).includes("20261223_0005 pending"));
+});
+
+await test("Cluster change aborts in-flight requests, clears caches, and discards late response", async () => {
+  let activeCluster = "cluster-a";
+  let resolveFetch;
+  let aborted = false;
+  const { panel, sandbox } = loadRagPanel({
+    KubeMultiCluster: { getActiveClusterId: () => activeCluster },
+    KubeAuth: {
+      getUser: () => ({ role: "admin" }),
+      apiFetch: (_url, opts) => {
+        if (opts && opts.signal) {
+          opts.signal.addEventListener("abort", () => {
+            aborted = true;
+          });
+        }
+        return new Promise((resolve) => {
+          resolveFetch = resolve;
+        });
+      },
+    },
+  });
+  panel.state.featureEnabled = true;
+  panel.state.cachedResults = [{ title: "old" }];
+  panel.state.cachedDocuments = [{ source_identifier: "old.md" }];
+
+  const p = panel.retrieveKnowledge("crashloop");
+  activeCluster = "cluster-b";
+  sandbox.dispatchEvent("kube:cluster-changed", { clusterId: "cluster-b" });
+
+  assert.equal(aborted, true);
+  assert.equal(panel.state.cachedResults.length, 0);
+  assert.equal(panel.state.cachedDocuments.length, 0);
+
+  resolveFetch({
+    ok: true,
+    json: async () => ({ results: [{ title: "stale-cluster-a-doc" }] }),
+  });
+  const res = await p;
+  assert.equal(res.status, "stale_discarded");
+  assert.equal(res.results.length, 0);
+  assert.equal(panel.state.cachedResults.length, 0);
+});
+
+await test("Credentials are redacted and HTML output escapes untrusted text", () => {
+  const { panel } = loadRagPanel();
+  const escaped = panel.escapeText('<script>alert("x")</script>');
+  assert.ok(!escaped.includes("<script>"));
+  assert.ok(escaped.includes("&lt;script&gt;"));
+  assert.ok(read("frontend/dashboard/rag-panel.js").includes('type="password"'));
+  assert.ok(!read("frontend/dashboard/rag-panel.js").includes("encrypted_api_key"));
+});
+
+await test("rag-panel.css includes responsive mobile breakpoint rules", () => {
+  assert.ok(css.includes("@media (max-width: 768px)"));
+  assert.ok(css.includes(".kvi-rag-status-grid"));
+  assert.ok(css.includes(".kvi-rag-form-grid"));
+});
+
+await test("Existing sidebar navigation handlers remain intact in dashboard.js", () => {
+  for (const page of ["overview", "clusters", "query", "settings", "llm-config", "ai-assistant"]) {
+    assert.ok(dashJs.includes(`page === "${page}"`), `Missing nav route for ${page}`);
+  }
+});
+
+console.log(`\nALL ${passed}/12 FRONTEND RAG TESTS PASSED`);

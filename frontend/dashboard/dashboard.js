@@ -69,6 +69,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Show Remediation Approvals only to admin and approver.
         configureRemediationAccess();
+        configureRagAccess();
     }
 
     document.getElementById("logoutButton").addEventListener("click", () => {
@@ -171,6 +172,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const clustersPage = document.getElementById("clustersPage");
     const settingsPage = document.getElementById("settingsPage");
     const llmConfigPage = document.getElementById("llmConfigPage");
+    const ragConfigPage = document.getElementById("ragConfigPage");
     const llmConfigNavItem = document.querySelector(
         '.nav-item[data-page="llm-config"]'
     );
@@ -409,6 +411,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showSettings();
             } else if (page === "llm-config") {
                 showLLMConfig();
+            } else if (page === "rag-config") {
+                showRAGConfig();
             } else if (page === "ai-assistant") {
                 if (assistantPanel) {
                     assistantPanel.classList.add("open");
@@ -1442,6 +1446,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1455,6 +1460,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
     }
     
     function showHistory() {
@@ -1473,6 +1479,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryTitle.textContent = "Investigation History";
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         loadInvestigationHistory();
     }
@@ -1742,6 +1749,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
 
@@ -1808,11 +1816,66 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         llmConfigPage.classList.remove("hidden");
         secondaryTitle.textContent = "LLM Configuration";
 
         loadLLMConfig();
+    }
+
+    function configureRagAccess() {
+        const user = window.KubeAuth?.getUser?.();
+        const isAdmin = Boolean(
+            user && String(user.role || "").toLowerCase() === "admin"
+        );
+        const navBtn = document.getElementById("ragConfigNavBtn");
+        if (navBtn) {
+            // Keep tab visible under AI INTELLIGENCE; non-admins see an explicit access-denied panel.
+            navBtn.classList.remove("hidden");
+            navBtn.dataset.accessDenied = isAdmin ? "false" : "true";
+            navBtn.setAttribute(
+                "title",
+                isAdmin
+                    ? "RAG Knowledge & Embeddings"
+                    : "Administrator access required"
+            );
+        }
+        return isAdmin;
+    }
+
+    function showRAGConfig() {
+        configureRagAccess();
+
+        dashboardView.classList.add("hidden");
+        secondaryView.classList.remove("hidden");
+
+        clustersPage.classList.add("hidden");
+        logsPage.classList.add("hidden");
+        recommendationsPage.classList.add("hidden");
+        historyPage.classList.add("hidden");
+        placeholderPage.classList.add("hidden");
+        queryPage.classList.add("hidden");
+        settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
+
+        const pageEl = ragConfigPage || document.getElementById("ragConfigPage");
+        if (pageEl) {
+            pageEl.classList.remove("hidden");
+        }
+        secondaryTitle.textContent = "RAG Knowledge";
+
+        const container = document.getElementById("ragAdminContainer");
+        if (container) {
+            container.hidden = false;
+            if (
+                window.KubeRAGPanel &&
+                typeof window.KubeRAGPanel.renderAdminRagPage === "function"
+            ) {
+                window.KubeRAGPanel.renderAdminRagPage(container);
+            }
+        }
     }
 
     function setLLMConfigMessage(message, isError = false) {
@@ -2299,6 +2362,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
 
+        ragConfigPage?.classList.add("hidden");
         recommendationsPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
@@ -2339,6 +2403,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showClusters() {
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
+        ragConfigPage?.classList.add("hidden");
         clustersPage.classList.remove("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
@@ -2354,6 +2419,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryView.classList.remove("hidden");
         clustersPage.classList.add("hidden");
         placeholderPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
         queryPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
@@ -2364,6 +2430,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
         clustersPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
         placeholderPage.classList.remove("hidden");
         logsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
@@ -3369,6 +3436,7 @@ async function showRemediations() {
     settingsPage.classList.add("hidden");
     historyPage.classList.add("hidden");
     llmConfigPage.classList.add("hidden");
+    document.getElementById("ragConfigPage")?.classList.add("hidden");
 
     remediationPage.classList.remove("hidden");
 
