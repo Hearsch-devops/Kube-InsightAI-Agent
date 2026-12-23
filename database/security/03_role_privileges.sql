@@ -90,3 +90,18 @@ GRANT SELECT (id, cluster_id, status, action, namespace, resource_kind, resource
               label_selector, execution_status, execution_enabled),
       UPDATE (execution_status)
     ON public.remediation_proposals TO svc_executor;
+
+-- 6. AI Evolution tables (Alembic revision 20261222_0004)
+--    Explicit least-privilege grants ONLY for svc_central_agent.
+--    No PUBLIC grants, no DELETE, no DDL (CREATE/ALTER/DROP), no ownership transfer.
+--    All tables remain owned by svc_db_migrator (NOLOGIN).
+REVOKE ALL ON public.specialist_runs FROM PUBLIC;
+REVOKE ALL ON public.specialist_findings FROM PUBLIC;
+REVOKE ALL ON public.predictive_risk_records FROM PUBLIC;
+REVOKE ALL ON public.prediction_evaluations FROM PUBLIC;
+
+GRANT SELECT, INSERT ON public.specialist_runs TO svc_central_agent;
+GRANT SELECT, INSERT ON public.specialist_findings TO svc_central_agent;
+GRANT SELECT, INSERT, UPDATE (lifecycle, risk_level, risk_score)
+    ON public.predictive_risk_records TO svc_central_agent;
+GRANT SELECT, INSERT ON public.prediction_evaluations TO svc_central_agent;
