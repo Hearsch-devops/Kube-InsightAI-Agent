@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence, Union
 
-from alembic import op
+from alembic import context, op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.types import UserDefinedType
@@ -83,7 +83,43 @@ def upgrade() -> None:
     vector_col_type: sa.types.TypeEngine[Any] = _PgVectorType() if is_pg else sa.JSON()
 
     if is_pg:
-        _verify_pgvector_extension(bind)
+        if context.is_offline_mode():
+            # Offline SQL generation has no live DB connection; emit a server-side
+            # preflight check that executes before any table DDL is created.
+            op.execute(
+                """DO $$
+DECLARE
+    v_extversion TEXT;
+    v_available  TEXT;
+BEGIN
+    SELECT extversion INTO v_extversion
+    FROM pg_extension
+    WHERE extname = 'vector';
+
+    IF v_extversion IS NULL THEN
+        SELECT default_version INTO v_available
+        FROM pg_available_extensions
+        WHERE name = 'vector';
+
+        IF v_available IS NULL THEN
+            RAISE EXCEPTION
+                'pgvector extension (''vector'') binaries are NOT available on this PostgreSQL server. '
+                'Ensure the database runs a pgvector-enabled image (e.g. pgvector/pgvector:pg17), '
+                'have a privileged DBA/bootstrap role pre-install the extension with '
+                '''CREATE EXTENSION IF NOT EXISTS vector;'', and re-run this migration.';
+        ELSE
+            RAISE EXCEPTION
+                'pgvector extension (''vector'' v%) is available on the server but is NOT enabled '
+                'in the current database. Have a privileged DBA/bootstrap role execute '
+                '''CREATE EXTENSION IF NOT EXISTS vector;'' separately before running this migration. '
+                'Do NOT grant SUPERUSER to svc_db_migrator.',
+                v_available;
+        END IF;
+    END IF;
+END $$;"""
+            )
+        else:
+            _verify_pgvector_extension(bind)
 
     # 1. llm_provider_configs (embedding-only; existing llm_config owns chat)
     op.create_table(

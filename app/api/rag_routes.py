@@ -20,11 +20,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import inspect, select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db, require_roles
-from app.database import User
+from app.database import Cluster, User
 from app.rag.ingestion import (
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,
@@ -102,85 +102,21 @@ def _get_user_allowed_clusters(user: User) -> list[str]:
     return [str(cid) for cid in raw]
 
 
-REQUIRED_RAG_TABLES = ("llm_provider_configs", "rag_documents", "rag_chunks")
-TARGET_RAG_MIGRATION_REVISION = "20261223_0005"
-
-
-def _inspect_rag_provisioning(db: Session) -> dict[str, Any]:
-    """Read-only check of pgvector extension, Alembic revision, and RAG table existence.
-
-    Never executes DDL or mutates database state.
-    """
-    bind = db.get_bind()
-    dialect = getattr(getattr(bind, "dialect", None), "name", "")
-    existing_tables: set[str] = set()
-    try:
-        existing_tables = set(inspect(bind).get_table_names())
-    except Exception:
-        existing_tables = set()
-
-    present_tables = [t for t in REQUIRED_RAG_TABLES if t in existing_tables]
-    missing_tables = [t for t in REQUIRED_RAG_TABLES if t not in existing_tables]
-    schema_provisioned = len(missing_tables) == 0
-
-    alembic_revision: str | None = None
-    if "alembic_version" in existing_tables:
-        try:
-            row = db.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).fetchone()
-            if row and row[0]:
-                alembic_revision = str(row[0])
-        except Exception:
-            alembic_revision = None
-
-    ext_installed = False
-    ext_version: str | None = None
-    ext_status = "missing"
-    if dialect == "postgresql":
-        try:
-            row = db.execute(
-                text("SELECT extversion FROM pg_extension WHERE extname = 'vector' LIMIT 1")
-            ).fetchone()
-            if row:
-                ext_installed = True
-                ext_version = str(row[0]) if row[0] is not None else None
-                ext_status = "available"
-        except Exception:
-            ext_installed = False
-            ext_status = "unavailable"
-    elif dialect == "sqlite":
-        ext_status = "sqlite_test"
-
-    migration_status = "applied" if schema_provisioned else "pending"
-    return {
-        "pgvector_extension": {
-            "installed": ext_installed,
-            "version": ext_version,
-            "status": ext_status,
-        },
-        "schema_tables": {
-            "required": list(REQUIRED_RAG_TABLES),
-            "present": present_tables,
-            "missing": missing_tables,
-            "provisioned": schema_provisioned,
-        },
-        "alembic_revision": alembic_revision,
-        "target_migration_revision": TARGET_RAG_MIGRATION_REVISION,
-        "migration_status": migration_status,
-    }
-
-
-def _require_rag_schema(db: Session) -> None:
-    """Return HTTP 503 with a safe message when RAG tables are not yet provisioned."""
-    info = _inspect_rag_provisioning(db)
-    if not info["schema_tables"]["provisioned"]:
-        missing = ", ".join(info["schema_tables"]["missing"])
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                f"RAG schema is not provisioned (migration {TARGET_RAG_MIGRATION_REVISION} pending; "
-                f"missing tables: {missing})."
-            ),
-        )
+def _resolve_cluster_id(db: Session, cluster_id: str | None) -> str | None:
+    """Resolve the ``'local'`` UI alias to the canonical local cluster UUID."""
+    if cluster_id is None:
+        return None
+    cleaned = str(cluster_id).strip()
+    if not cleaned:
+        return None
+    if cleaned.lower() == "local":
+        local_id = db.execute(
+            select(Cluster.id)
+            .where(Cluster.connection_method == "local")
+            .limit(1)
+        ).scalar_one_or_none()
+        return str(local_id) if local_id is not None else cleaned
+    return cleaned
 
 
 @router.get("/health")
@@ -189,32 +125,11 @@ def rag_health(
     current_user: User = Depends(get_current_user),
 ):
     del current_user  # authenticated access enforced
-    provisioning = _inspect_rag_provisioning(db)
-    schema_provisioned = provisioning["schema_tables"]["provisioned"]
     default_cfg: dict[str, Any] | None = None
-    if schema_provisioned:
-        try:
-            default_cfg = get_default_embedding_config_row(db).to_safe_dict()
-        except Exception:
-            default_cfg = None
-
-    has_enabled_default = bool(default_cfg and default_cfg.get("enabled"))
-    ext_ok = provisioning["pgvector_extension"]["installed"] or provisioning["pgvector_extension"]["status"] == "sqlite_test"
-    if not ext_ok and provisioning["pgvector_extension"]["status"] != "available":
-        readiness = "not_ready"
-        readiness_reason = "PostgreSQL pgvector extension is not available."
-    elif not schema_provisioned:
-        readiness = "not_ready"
-        readiness_reason = (
-            f"RAG schema is not provisioned (migration {TARGET_RAG_MIGRATION_REVISION} pending)."
-        )
-    elif not has_enabled_default:
-        readiness = "not_ready"
-        readiness_reason = "No enabled default embedding provider configured in llm_provider_configs."
-    else:
-        readiness = "ready"
-        readiness_reason = "pgvector extension, RAG schema, and default embedding provider are ready."
-
+    try:
+        default_cfg = get_default_embedding_config_row(db).to_safe_dict()
+    except Exception:
+        default_cfg = None
     return {
         "backend": get_active_rag_backend(),
         "pgvector_rag_enabled": is_pgvector_rag_enabled(),
@@ -222,14 +137,6 @@ def rag_health(
         "embedding_config_authority": "llm_provider_configs",
         "default_embedding_config": default_cfg,
         "chroma_retained": True,
-        "pgvector_extension": provisioning["pgvector_extension"],
-        "schema_tables": provisioning["schema_tables"],
-        "alembic_revision": provisioning["alembic_revision"],
-        "target_migration_revision": provisioning["target_migration_revision"],
-        "migration_status": provisioning["migration_status"],
-        "operational_readiness": readiness,
-        "readiness_reason": readiness_reason,
-        "evaluation_status": "not_run" if not schema_provisioned else "ready_for_eval",
     }
 
 
@@ -239,7 +146,6 @@ def list_embedding_configs(
     current_user: User = Depends(require_roles("admin")),
 ):
     del current_user
-    _require_rag_schema(db)
     rows = (
         db.execute(
             select(LLMProviderConfig)
@@ -259,7 +165,6 @@ def upsert_embedding_config(
     current_user: User = Depends(require_roles("admin")),
 ):
     del current_user
-    _require_rag_schema(db)
     try:
         return save_embedding_provider_config(
             db,
@@ -285,7 +190,6 @@ def set_default_embedding_config(
     current_user: User = Depends(require_roles("admin")),
 ):
     del current_user
-    _require_rag_schema(db)
     try:
         cid = uuid.UUID(config_id)
     except ValueError:
@@ -317,11 +221,10 @@ def ingest_document(
         auth_cluster = authorize_cluster_access(
             user_role=current_user.role,
             allowed_cluster_ids=_get_user_allowed_clusters(current_user),
-            requested_cluster_id=payload.cluster_id,
+            requested_cluster_id=_resolve_cluster_id(db, payload.cluster_id),
             scope=payload.scope,
             is_write=True,
         )
-        _require_rag_schema(db)
         embedder = build_client_from_db(db)
         result = ingest_document_pg(
             db,
@@ -354,11 +257,12 @@ def list_documents(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        scope = "global" if cluster_id is None else "cluster"
+        resolved_cluster_id = _resolve_cluster_id(db, cluster_id)
+        scope = "global" if resolved_cluster_id is None else "cluster"
         auth_cluster = authorize_cluster_access(
             user_role=current_user.role,
             allowed_cluster_ids=_get_user_allowed_clusters(current_user),
-            requested_cluster_id=cluster_id,
+            requested_cluster_id=resolved_cluster_id,
             scope=scope,
             allow_global_read=include_global,
             is_write=False,
@@ -366,7 +270,6 @@ def list_documents(
     except ClusterAuthorizationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
 
-    _require_rag_schema(db)
     stmt = select(RagDocument)
     if auth_cluster is None:
         stmt = stmt.where(RagDocument.cluster_id.is_(None))
@@ -407,7 +310,6 @@ def remove_document(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid document_id.") from None
 
-    _require_rag_schema(db)
     doc = db.get(RagDocument, did)
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found.")
@@ -433,7 +335,6 @@ def reconcile_documents(
     current_user: User = Depends(require_roles("admin")),
 ):
     del current_user
-    _require_rag_schema(db)
     recovered = recover_stale_indexing(db)
     stale_marked = 0
     try:
@@ -455,7 +356,6 @@ def retrieve_knowledge(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_rag_schema(db)
     try:
         embedder = build_client_from_db(db)
         query_vec = embedder.embed_query(payload.query)
@@ -467,7 +367,7 @@ def retrieve_knowledge(
             active_dimensions=embedder.dimensions,
             user_role=current_user.role,
             allowed_cluster_ids=_get_user_allowed_clusters(current_user),
-            requested_cluster_id=payload.cluster_id,
+            requested_cluster_id=_resolve_cluster_id(db, payload.cluster_id),
             include_global=payload.include_global,
             include_incident_scope=payload.include_incident_scope,
             category=payload.category,
