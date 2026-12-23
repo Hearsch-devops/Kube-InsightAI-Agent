@@ -1873,7 +1873,18 @@ document.addEventListener("DOMContentLoaded", async () => {
                 window.KubeRAGPanel &&
                 typeof window.KubeRAGPanel.renderAdminRagPage === "function"
             ) {
+                if (typeof window.KubeRAGPanel.init === "function") {
+                    window.KubeRAGPanel.init();
+                }
                 window.KubeRAGPanel.renderAdminRagPage(container);
+            } else {
+                container.innerHTML =
+                    '<div class="kvi-rag-card">' +
+                    '<div class="kvi-rag-header"><h3>RAG Administration Module Unavailable</h3>' +
+                    '<span class="kvi-rag-badge kvi-rag-badge--failed">Load Error</span></div>' +
+                    '<div class="kvi-rag-state kvi-rag-state--error">' +
+                    'Unable to initialize rag-panel.js. Hard-refresh the page and verify frontend asset deployment.' +
+                    '</div></div>';
             }
         }
     }

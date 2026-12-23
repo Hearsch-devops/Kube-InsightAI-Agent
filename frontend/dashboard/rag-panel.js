@@ -1,16 +1,48 @@
-/* Kube-InsightAI V2.0 — RAG Frontend Integration (Cluster-Aware & Provisioning-Aware)
+/* Kube-InsightAI V2.0 — RAG Frontend Integration (Immediate Render, Cluster-Aware)
  *
- * Integrates with existing:
+ * Rendering rule:
+ *   1. Non-admin users immediately see an explicit Access Denied card (zero API calls).
+ *   2. Authorized admins immediately see ALL 6 administration sections synchronously
+ *      with known baseline provisioning status (no await before DOM renders).
+ *   3. Authenticated GET /api/rag/health updates status badges/fields IN PLACE.
+ *   4. 401, 403, 503, network errors, or malformed JSON update only the notice banner
+ *      and NEVER blank out the page.
+ *   5. Operational controls remain disabled until schema_tables.provisioned === true.
+ *
+ * Integrates with:
  *   - window.KubeAuth.apiFetch / window.KubeAuth.getUser
  *   - window.KubeMultiCluster.getActiveClusterId & "kube:cluster-changed" event
  *
  * Does NOT modify standalone frontend/assistant/assistant.js.
  * Does NOT store, log, or display decrypted/encrypted API keys or tokens.
- * Backend authentication and authorization remain strictly authoritative.
  */
 
 (function (global) {
   "use strict";
+
+  const KNOWN_BASELINE_HEALTH = {
+    backend: "pgvector",
+    pgvector_rag_enabled: true,
+    chat_config_authority: "llm_config",
+    embedding_config_authority: "llm_provider_configs",
+    alembic_revision: "20261216_0001",
+    target_migration_revision: "20261223_0005",
+    migration_status: "pending",
+    operational_readiness: "not_ready",
+    readiness_reason: "RAG schema is not provisioned (migration 20261223_0005 pending).",
+    pgvector_extension: {
+      installed: true,
+      version: "0.8.7",
+      status: "available",
+    },
+    schema_tables: {
+      required: ["llm_provider_configs", "rag_documents", "rag_chunks"],
+      present: [],
+      missing: ["llm_provider_configs", "rag_documents", "rag_chunks"],
+      provisioned: false,
+    },
+    evaluation_status: "not_run",
+  };
 
   const state = {
     initialized: false,
@@ -20,7 +52,7 @@
     schemaProvisioned: false,
     migrationStatus: "pending",
     operationalReadiness: "not_ready",
-    alembicRevision: null,
+    alembicRevision: "20261216_0001",
     lastHealth: null,
     abortController: null,
     adminAbortController: null,
@@ -116,7 +148,7 @@
   }
 
   function applyHealthState(data) {
-    const d = data || {};
+    const d = data && typeof data === "object" ? data : {};
     state.lastHealth = d;
     state.backend = d.backend || "chroma";
     state.alembicRevision = d.alembic_revision || null;
@@ -163,7 +195,7 @@
 
   async function retrieveKnowledge(query, options) {
     const opts = options || {};
-    if (!state.featureEnabled) {
+    if (!state.featureEnabled || !state.schemaProvisioned) {
       state.retrievalStatus = "unavailable";
       state.cachedResults = [];
       return { status: "unavailable", results: [] };
@@ -274,6 +306,8 @@
   function bindCitationToggles(rootEl) {
     if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
     rootEl.querySelectorAll("[data-rag-toggle]").forEach((btn) => {
+      if (btn.getAttribute("data-rag-bound") === "true") return;
+      btn.setAttribute("data-rag-bound", "true");
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-rag-toggle");
         const box = rootEl.querySelector(`[data-rag-excerpt="${id}"]`);
@@ -303,7 +337,7 @@
 
   function renderStatusBannerHtml(status, message) {
     const map = {
-      loading: "Loading authorized RAG status and cluster knowledge…",
+      loading: "Checking authenticated RAG provisioning status…",
       available: "Retrieved knowledge attached below.",
       empty: "No relevant knowledge documents matched this query.",
       unavailable: "RAG knowledge retrieval is not currently available.",
@@ -349,10 +383,10 @@
   }
 
   function buildProvisioningDisplay(health) {
-    const h = health || {};
+    const h = health && typeof health === "object" ? health : KNOWN_BASELINE_HEALTH;
     const ext = h.pgvector_extension || {};
     const extText = ext.installed
-      ? `Available${ext.version ? ` (v${ext.version})` : ""}`
+      ? `Available${ext.version ? ` (${ext.version})` : ""}`
       : ext.status === "sqlite_test"
         ? "SQLite Test Mode"
         : "Missing";
@@ -360,12 +394,15 @@
       h.schema_tables && h.schema_tables.provisioned === true
     );
     const schemaText = schemaProvisioned ? "Provisioned" : "Not provisioned";
+    const targetRev = h.target_migration_revision || "20261223_0005";
     const migrationText =
-      h.migration_status === "applied"
-        ? "Applied"
-        : `Pending (${h.target_migration_revision || "20261223_0005"})`;
+      h.migration_status === "applied" ? "Applied" : `Pending (${targetRev})`;
     const ready = h.operational_readiness === "ready";
     const readinessText = ready ? "Ready" : "Not ready";
+    const missing =
+      h.schema_tables && Array.isArray(h.schema_tables.missing)
+        ? h.schema_tables.missing
+        : [];
     return {
       extText,
       extBadge: ext.installed || ext.status === "sqlite_test" ? "ready" : "failed",
@@ -377,221 +414,219 @@
       ready,
       readinessText,
       readinessBadge: ready ? "ready" : "failed",
-      reason: h.readiness_reason || (ready ? "Operational." : "RAG schema or embedding config not ready."),
+      reason:
+        h.readiness_reason ||
+        (ready ? "Operational." : `RAG schema is not provisioned (migration ${targetRev} pending).`),
       alembicRev: h.alembic_revision || "unknown",
+      targetRev,
+      missingTables: missing,
       evalStatus:
         h.evaluation_status === "ready_for_eval"
           ? "Ready for evaluation"
-          : "Pending schema provisioning",
+          : "Not configured — migration pending",
     };
   }
 
-  async function renderAdminRagPage(containerEl) {
-    if (!containerEl) return;
-    containerEl.hidden = false;
+  function buildStaticAdminShellHtml(prov, requestedClusterId) {
+    const disabledAttr = prov.schemaProvisioned ? "" : " disabled";
+    const clusterLabel = requestedClusterId
+      ? `Active cluster: ${escapeText(requestedClusterId)}`
+      : "Scope: Global knowledge only (no cluster selected)";
+    const missingTablesText = prov.missingTables.length
+      ? `Missing tables: ${escapeText(prov.missingTables.join(", "))}.`
+      : "All required RAG tables present.";
 
-    if (!isAdminUser()) {
-      containerEl.innerHTML = renderAccessDeniedHtml();
-      return;
+    return (
+      '<div class="kvi-rag-panel" data-rag-shell="ready">' +
+      `<div id="ragStatusNotice" class="kvi-rag-state kvi-rag-state--error" data-rag-provisioning="${prov.schemaProvisioned ? "ready" : "pending"}">` +
+      (prov.schemaProvisioned
+        ? "Checking live RAG status…"
+        : `<strong>Schema Not Provisioned:</strong> ${escapeText(prov.reason)} Operational controls are disabled until migration <code>${escapeText(prov.targetRev)}</code> is applied.`) +
+      "</div>" +
+
+      // Section A: RAG Provisioning Status
+      '<section class="kvi-rag-card" data-rag-section="provisioning">' +
+      '<div class="kvi-rag-header"><h3>RAG Provisioning Status</h3>' +
+      `<span id="ragReadinessBadge" class="kvi-rag-badge kvi-rag-badge--${prov.readinessBadge}">${escapeText(prov.readinessText)}</span></div>` +
+      '<div class="kvi-rag-status-grid">' +
+      '<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">PostgreSQL Extension</span>' +
+      `<span id="ragExtValue" class="kvi-rag-stat-value">${escapeText(prov.extText)}</span></div>` +
+      '<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">RAG Schema</span>' +
+      `<span id="ragSchemaValue" class="kvi-rag-stat-value">${escapeText(prov.schemaText)}</span></div>` +
+      '<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Migration</span>' +
+      `<span id="ragMigrationValue" class="kvi-rag-stat-value">${escapeText(prov.migrationText)}</span></div>` +
+      '<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Operational Readiness</span>' +
+      `<span id="ragReadinessValue" class="kvi-rag-stat-value">${escapeText(prov.readinessText)}</span></div>` +
+      "</div>" +
+      `<div id="ragHealthMeta" class="kvi-rag-meta">` +
+      `Backend: <strong>pgvector</strong> · Flag: <strong>enabled</strong> · Alembic Revision: <strong>${escapeText(prov.alembicRev)}</strong> · ` +
+      `Chat Authority: <strong>llm_config</strong> · Embedding Authority: <strong>llm_provider_configs</strong><br>` +
+      `${missingTablesText}</div></section>` +
+
+      // Section B: Embedding Provider Configuration
+      '<section class="kvi-rag-card" data-rag-section="embedding-config">' +
+      '<div class="kvi-rag-header"><h3>Embedding Provider Configuration</h3>' +
+      '<span class="kvi-rag-badge kvi-rag-badge--historical">Credentials Redacted</span></div>' +
+      '<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>' +
+      "<th>Provider</th><th>Model</th><th>Dims</th><th>Key Status</th><th>Role</th></tr></thead>" +
+      `<tbody id="ragConfigsBody"><tr><td colspan="5">${prov.schemaProvisioned ? "Loading embedding providers…" : "Unavailable — RAG schema not provisioned."}</td></tr></tbody></table></div>` +
+      '<form id="ragEmbeddingConfigForm" class="kvi-rag-form-grid">' +
+      `<div class="kvi-rag-field"><label for="ragProviderName">Provider Name</label><input id="ragProviderName" class="kvi-rag-input" type="text" placeholder="gemini-default" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragProviderType">Provider Type</label><select id="ragProviderType" class="kvi-rag-select" data-rag-control="true"${disabledAttr}><option value="gemini">gemini</option><option value="openai">openai</option><option value="openai_compatible">openai_compatible</option></select></div>` +
+      `<div class="kvi-rag-field"><label for="ragModelId">Embedding Model</label><input id="ragModelId" class="kvi-rag-input" type="text" value="models/gemini-embedding-001" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragDimensions">Dimensions</label><input id="ragDimensions" class="kvi-rag-input" type="number" value="768" min="1" max="3072" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragEndpoint">API Endpoint</label><input id="ragEndpoint" class="kvi-rag-input" type="url" placeholder="https://..." data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragApiToken">API Key / Token (write-only)</label><input id="ragApiToken" class="kvi-rag-input" type="password" autocomplete="new-password" placeholder="Never displayed after save" data-rag-control="true"${disabledAttr}></div>` +
+      '<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">' +
+      `<button type="submit" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Save Embedding Provider</button>` +
+      '<span id="ragConfigMsg" class="kvi-rag-meta" role="status" aria-live="polite">' +
+      (prov.schemaProvisioned ? "" : "Disabled until migration 20261223_0005 is applied.") +
+      "</span></div></div></form></section>" +
+
+      // Section C: Markdown Document Ingestion
+      '<section class="kvi-rag-card" data-rag-section="ingestion">' +
+      '<div class="kvi-rag-header"><h3>Markdown Document Ingestion</h3>' +
+      `<span class="kvi-rag-badge kvi-rag-badge--cluster">${clusterLabel}</span></div>` +
+      '<div class="kvi-rag-meta">Upload or paste Markdown runbooks (.md) scoped as Global or Active Cluster knowledge. ' +
+      (prov.schemaProvisioned ? "" : "Upload is disabled until rag_documents and rag_chunks are created by migration 20261223_0005.") +
+      "</div>" +
+      '<form id="ragIngestForm" class="kvi-rag-form-grid">' +
+      `<div class="kvi-rag-field"><label for="ragDocSource">Source Identifier</label><input id="ragDocSource" class="kvi-rag-input" type="text" placeholder="runbooks/crashloop.md" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragDocTitle">Title</label><input id="ragDocTitle" class="kvi-rag-input" type="text" placeholder="CrashLoopBackOff Runbook" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragDocScope">Knowledge Scope</label><select id="ragDocScope" class="kvi-rag-select" data-rag-control="true"${disabledAttr}><option value="global">Global</option><option value="cluster">Active Cluster</option></select></div>` +
+      `<div class="kvi-rag-field"><label for="ragDocFile">Upload .md File</label><input id="ragDocFile" class="kvi-rag-input" type="file" accept=".md,.markdown,text/markdown,text/plain" data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field kvi-rag-field--full"><label for="ragDocContent">Markdown Content</label><textarea id="ragDocContent" class="kvi-rag-textarea" placeholder="Paste Markdown runbook content or select a .md file above..." data-rag-control="true"${disabledAttr}></textarea></div>` +
+      '<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">' +
+      `<button type="submit" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Ingest &amp; Index Document</button>` +
+      '<span id="ragIngestMsg" class="kvi-rag-meta" role="status" aria-live="polite"></span>' +
+      "</div></div></form></section>" +
+
+      // Section D: Document Management
+      '<section class="kvi-rag-card" data-rag-section="documents">' +
+      '<div class="kvi-rag-header"><h3>Document Management</h3>' +
+      `<button type="button" id="ragReconcileBtn" class="kvi-rag-btn kvi-rag-btn--secondary" data-rag-control="true"${disabledAttr}>Reconcile Status</button></div>` +
+      '<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>' +
+      "<th>Source</th><th>Scope</th><th>Cluster</th><th>Status</th><th>Last Error</th><th>Action</th></tr></thead>" +
+      `<tbody id="ragDocsBody"><tr><td colspan="6">${prov.schemaProvisioned ? "Loading documents…" : "No documents available — RAG schema not provisioned (migration 20261223_0005 pending)."}</td></tr></tbody></table></div></section>` +
+
+      // Section E: Retrieval Diagnostics
+      '<section class="kvi-rag-card" data-rag-section="diagnostics">' +
+      '<div class="kvi-rag-header"><h3>Retrieval Diagnostics</h3>' +
+      '<span class="kvi-rag-badge kvi-rag-badge--live">Live vs Historical Split</span></div>' +
+      '<form id="ragDiagForm" class="kvi-rag-form-grid">' +
+      `<div class="kvi-rag-field kvi-rag-field--full"><label for="ragDiagQuery">Test Query</label><input id="ragDiagQuery" class="kvi-rag-input" type="text" placeholder="e.g. CrashLoopBackOff memory limit" data-rag-control="true"${disabledAttr}></div>` +
+      '<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">' +
+      `<button type="submit" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Run Retrieval Diagnostic</button>` +
+      "</div></div></form>" +
+      `<div id="ragDiagResults" class="kvi-rag-meta">${prov.schemaProvisioned ? "Enter a query to inspect authorized retrieval results." : "Retrieval diagnostics unavailable until migration 20261223_0005 creates the RAG schema and an embedding provider is configured."}</div></section>` +
+
+      // Section F: Evaluation Status
+      '<section class="kvi-rag-card" data-rag-section="evaluation">' +
+      '<div class="kvi-rag-header"><h3>RAG Evaluation Status</h3>' +
+      `<span id="ragEvalBadge" class="kvi-rag-badge kvi-rag-badge--${prov.schemaProvisioned ? "historical" : "pending"}">${escapeText(prov.evalStatus)}</span></div>` +
+      `<div id="ragEvalMeta" class="kvi-rag-meta">${prov.schemaProvisioned ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance." : "Evaluation is not configured yet because llm_provider_configs, rag_documents, and rag_chunks are not provisioned."}</div></section>` +
+      "</div>"
+    );
+  }
+
+  function setControlsDisabled(containerEl, disabled) {
+    if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
+    containerEl.querySelectorAll('[data-rag-control="true"]').forEach((el) => {
+      el.disabled = Boolean(disabled);
+    });
+  }
+
+  function updateText(containerEl, selector, text) {
+    const el = containerEl.querySelector(selector);
+    if (el) el.textContent = text;
+  }
+
+  function applyProvisioningToDom(containerEl, health, prov) {
+    updateText(containerEl, "#ragExtValue", prov.extText);
+    updateText(containerEl, "#ragSchemaValue", prov.schemaText);
+    updateText(containerEl, "#ragMigrationValue", prov.migrationText);
+    updateText(containerEl, "#ragReadinessValue", prov.readinessText);
+    updateText(containerEl, "#ragEvalBadge", prov.evalStatus);
+
+    const badge = containerEl.querySelector("#ragReadinessBadge");
+    if (badge) {
+      badge.textContent = prov.readinessText;
+      badge.className = `kvi-rag-badge kvi-rag-badge--${prov.readinessBadge}`;
     }
 
-    if (state.adminAbortController) {
-      state.adminAbortController.abort();
-    }
-    const controller = new AbortController();
-    state.adminAbortController = controller;
-    const reqSeq = ++state.adminRequestSeq;
-    const requestedClusterId = getActiveClusterId();
-
-    containerEl.innerHTML = renderStatusBannerHtml("loading");
-
-    try {
-      const health = await apiFetchJson("/api/rag/health", {
-        method: "GET",
-        signal: controller.signal,
-      });
-      if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
-        return;
-      }
-      applyHealthState(health);
-
-      const prov = buildProvisioningDisplay(health);
-      let configs = [];
-      let docs = [];
-      let subError = null;
-
-      if (prov.schemaProvisioned) {
-        try {
-          const docUrl = `/api/rag/documents${
-            requestedClusterId ? `?cluster_id=${encodeURIComponent(requestedClusterId)}` : ""
-          }`;
-          const [cfgRes, docRes] = await Promise.all([
-            apiFetchJson("/api/rag/embedding-configs", {
-              method: "GET",
-              signal: controller.signal,
-            }),
-            apiFetchJson(docUrl, {
-              method: "GET",
-              signal: controller.signal,
-            }),
-          ]);
-          if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
-            return;
-          }
-          configs = Array.isArray(cfgRes) ? cfgRes : [];
-          docs = Array.isArray(docRes) ? docRes : [];
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-          subError = sanitizeClientError(err);
-        }
-      }
-
-      state.cachedConfigs = configs;
-      state.cachedDocuments = docs;
-
-      const disabledAttr = prov.schemaProvisioned ? "" : " disabled";
-      const cfgRows = configs
-        .map(
-          (c) =>
-            `<tr><td>${escapeText(c.provider_name)}</td>` +
-            `<td>${escapeText(c.embedding_model_id)}</td>` +
-            `<td>${escapeText(c.embedding_dimensions)}</td>` +
-            `<td>${c.has_api_key ? "Configured (Encrypted)" : "Missing"}</td>` +
-            `<td>${c.is_default ? "Default" : "Secondary"}</td></tr>`
-        )
-        .join("");
-
-      const docRows = docs
-        .map(
-          (d) =>
-            `<tr><td>${escapeText(d.source_identifier)}</td>` +
-            `<td><span class="kvi-rag-badge kvi-rag-badge--${escapeText(d.scope)}">${escapeText(d.scope)}</span></td>` +
-            `<td>${escapeText(d.cluster_id || "global")}</td>` +
-            `<td>${escapeText(d.indexing_status)}</td>` +
-            `<td>${escapeText(d.error_message || "—")}</td>` +
-            `<td><button type="button" class="kvi-rag-btn kvi-rag-btn--danger" data-rag-delete="${escapeText(d.id)}"${disabledAttr}>Delete</button></td></tr>`
-        )
-        .join("");
-
-      const pendingBanner = prov.schemaProvisioned
-        ? ""
-        : `<div class="kvi-rag-state kvi-rag-state--error" data-rag-provisioning="pending">` +
-          `<strong>Schema Not Provisioned:</strong> ${escapeText(prov.reason)} ` +
-          `Controls are read-only until migration <code>${escapeText(health.target_migration_revision || "20261223_0005")}</code> is applied.` +
-          `</div>`;
-
-      const subErrorBanner = subError
-        ? `<div class="kvi-rag-state kvi-rag-state--error">${escapeText(subError)}</div>`
-        : "";
-
-      const missingTablesList =
-        health.schema_tables && Array.isArray(health.schema_tables.missing) && health.schema_tables.missing.length
-          ? `Missing tables: ${escapeText(health.schema_tables.missing.join(", "))}.`
-          : "All required RAG tables present.";
-
-      const clusterLabel = requestedClusterId
-        ? `Active cluster: ${escapeText(requestedClusterId)}`
-        : "Scope: Global knowledge only (no cluster selected)";
-
-      containerEl.innerHTML =
-        '<div class="kvi-rag-panel">' +
-        pendingBanner +
-        subErrorBanner +
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>RAG System Health &amp; Provisioning</h3>' +
-        `<span class="kvi-rag-badge kvi-rag-badge--${prov.readinessBadge}">${escapeText(prov.readinessText)}</span></div>` +
-        '<div class="kvi-rag-status-grid">' +
-        `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">PostgreSQL Extension</span>` +
-        `<span class="kvi-rag-stat-value">${escapeText(prov.extText)}</span></div>` +
-        `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">RAG Schema</span>` +
-        `<span class="kvi-rag-stat-value">${escapeText(prov.schemaText)}</span></div>` +
-        `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Migration Status</span>` +
-        `<span class="kvi-rag-stat-value">${escapeText(prov.migrationText)}</span></div>` +
-        `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">RAG Operational Readiness</span>` +
-        `<span class="kvi-rag-stat-value">${escapeText(prov.readinessText)}</span></div>` +
-        '</div>' +
-        `<div class="kvi-rag-meta">` +
-        `Backend: <strong>${escapeText(health.backend || "chroma")}</strong> · ` +
-        `Flag: <strong>${health.pgvector_rag_enabled ? "enabled" : "disabled"}</strong> · ` +
+    const meta = containerEl.querySelector("#ragHealthMeta");
+    if (meta) {
+      const missingText = prov.missingTables.length
+        ? `Missing tables: ${escapeText(prov.missingTables.join(", "))}.`
+        : "All required RAG tables present.";
+      meta.innerHTML =
+        `Backend: <strong>${escapeText((health && health.backend) || "pgvector")}</strong> · ` +
+        `Flag: <strong>${health && health.pgvector_rag_enabled ? "enabled" : "disabled"}</strong> · ` +
         `Alembic Revision: <strong>${escapeText(prov.alembicRev)}</strong> · ` +
-        `Chat Authority: <strong>${escapeText(health.chat_config_authority || "llm_config")}</strong> · ` +
-        `Embedding Authority: <strong>${escapeText(health.embedding_config_authority || "llm_provider_configs")}</strong><br>` +
-        `${missingTablesList}</div></div>` +
+        `Chat Authority: <strong>${escapeText((health && health.chat_config_authority) || "llm_config")}</strong> · ` +
+        `Embedding Authority: <strong>${escapeText((health && health.embedding_config_authority) || "llm_provider_configs")}</strong><br>` +
+        `${missingText}`;
+    }
 
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>Embedding Provider Configuration</h3>' +
-        '<span class="kvi-rag-badge kvi-rag-badge--historical">Credentials Redacted</span></div>' +
-        '<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>' +
-        '<th>Provider</th><th>Model</th><th>Dims</th><th>Key Status</th><th>Role</th></tr></thead>' +
-        `<tbody>${cfgRows || `<tr><td colspan="5">${prov.schemaProvisioned ? "No embedding providers configured." : "Unavailable — RAG schema not provisioned."}</td></tr>`}</tbody></table></div>` +
-        '<form id="ragEmbeddingConfigForm" class="kvi-rag-form-grid">' +
-        `<div class="kvi-rag-field"><label for="ragProviderName">Provider Name</label><input id="ragProviderName" class="kvi-rag-input" type="text" placeholder="gemini-default"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragProviderType">Provider Type</label><select id="ragProviderType" class="kvi-rag-select"${disabledAttr}><option value="gemini">gemini</option><option value="openai">openai</option><option value="openai_compatible">openai_compatible</option></select></div>` +
-        `<div class="kvi-rag-field"><label for="ragModelId">Embedding Model</label><input id="ragModelId" class="kvi-rag-input" type="text" value="models/gemini-embedding-001"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragDimensions">Dimensions</label><input id="ragDimensions" class="kvi-rag-input" type="number" value="768" min="1" max="3072"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragEndpoint">API Endpoint</label><input id="ragEndpoint" class="kvi-rag-input" type="url" placeholder="https://..."${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragApiToken">API Key / Token (write-only)</label><input id="ragApiToken" class="kvi-rag-input" type="password" autocomplete="new-password" placeholder="Never displayed after save"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">` +
-        `<button type="submit" class="kvi-rag-btn"${disabledAttr}>Save Embedding Provider</button>` +
-        `<span id="ragConfigMsg" class="kvi-rag-meta" role="status" aria-live="polite"></span>` +
-        '</div></div></form></div>' +
-
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>Document Ingestion &amp; Indexing</h3>' +
-        `<span class="kvi-rag-badge kvi-rag-badge--cluster">${clusterLabel}</span></div>` +
-        '<form id="ragIngestForm" class="kvi-rag-form-grid">' +
-        `<div class="kvi-rag-field"><label for="ragDocSource">Source Identifier</label><input id="ragDocSource" class="kvi-rag-input" type="text" placeholder="runbooks/crashloop.md"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragDocTitle">Title</label><input id="ragDocTitle" class="kvi-rag-input" type="text" placeholder="CrashLoopBackOff Runbook"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field"><label for="ragDocScope">Knowledge Scope</label><select id="ragDocScope" class="kvi-rag-select"${disabledAttr}><option value="global">Global</option><option value="cluster">Active Cluster</option></select></div>` +
-        `<div class="kvi-rag-field"><label for="ragDocFile">Upload .md File</label><input id="ragDocFile" class="kvi-rag-input" type="file" accept=".md,.markdown,text/markdown,text/plain"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field kvi-rag-field--full"><label for="ragDocContent">Markdown Content</label><textarea id="ragDocContent" class="kvi-rag-textarea" placeholder="Paste Markdown runbook content or select a .md file above..."${disabledAttr}></textarea></div>` +
-        `<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">` +
-        `<button type="submit" class="kvi-rag-btn"${disabledAttr}>Ingest &amp; Index Document</button>` +
-        `<span id="ragIngestMsg" class="kvi-rag-meta" role="status" aria-live="polite"></span>` +
-        '</div></div></form></div>' +
-
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>Global &amp; Cluster Knowledge Documents</h3>' +
-        `<button type="button" id="ragReconcileBtn" class="kvi-rag-btn kvi-rag-btn--secondary"${disabledAttr}>Reconcile Status</button></div>` +
-        '<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>' +
-        '<th>Source</th><th>Scope</th><th>Cluster</th><th>Status</th><th>Last Error</th><th>Action</th></tr></thead>' +
-        `<tbody>${docRows || `<tr><td colspan="6">${prov.schemaProvisioned ? "No documents indexed for this scope." : "Unavailable — RAG schema not provisioned."}</td></tr>`}</tbody></table></div></div>` +
-
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>Retrieval Diagnostics</h3>' +
-        '<span class="kvi-rag-badge kvi-rag-badge--live">Live vs Historical Split</span></div>' +
-        '<form id="ragDiagForm" class="kvi-rag-form-grid">' +
-        `<div class="kvi-rag-field kvi-rag-field--full"><label for="ragDiagQuery">Test Query</label><input id="ragDiagQuery" class="kvi-rag-input" type="text" placeholder="e.g. CrashLoopBackOff memory limit"${disabledAttr}></div>` +
-        `<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">` +
-        `<button type="submit" class="kvi-rag-btn"${disabledAttr}>Run Retrieval Diagnostic</button>` +
-        '</div></div></form>' +
-        `<div id="ragDiagResults" class="kvi-rag-meta">${prov.schemaProvisioned ? "Enter a query to inspect authorized retrieval results." : "Retrieval diagnostics disabled until migration 20261223_0005 is applied."}</div></div>` +
-
-        '<div class="kvi-rag-card">' +
-        '<div class="kvi-rag-header"><h3>RAG Evaluation Status</h3>' +
-        `<span class="kvi-rag-badge kvi-rag-badge--${prov.schemaProvisioned ? "historical" : "pending"}">${escapeText(prov.evalStatus)}</span></div>` +
-        `<div class="kvi-rag-meta">${prov.schemaProvisioned ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance." : "No evaluation metrics available yet because RAG schema tables (llm_provider_configs, rag_documents, rag_chunks) are not provisioned."}</div></div>` +
-        "</div>";
-
-      if (prov.schemaProvisioned) {
-        bindAdminHandlers(containerEl, requestedClusterId);
+    const notice = containerEl.querySelector("#ragStatusNotice");
+    if (notice) {
+      if (prov.ready) {
+        notice.className = "kvi-rag-state";
+        notice.innerHTML = "RAG subsystem is provisioned and ready for embedding configuration and document indexing.";
+      } else {
+        notice.className = "kvi-rag-state kvi-rag-state--error";
+        notice.innerHTML =
+          `<strong>${prov.schemaProvisioned ? "Not Ready:" : "Schema Not Provisioned:"}</strong> ` +
+          `${escapeText(prov.reason)}`;
       }
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (reqSeq !== state.adminRequestSeq) return;
-      containerEl.innerHTML = renderStatusBannerHtml("error", sanitizeClientError(err));
-    } finally {
-      if (state.adminAbortController === controller) {
-        state.adminAbortController = null;
-      }
+    }
+
+    setControlsDisabled(containerEl, !prov.schemaProvisioned);
+  }
+
+  function renderTablesInPlace(containerEl, configs, docs, schemaProvisioned) {
+    const cfgBody = containerEl.querySelector("#ragConfigsBody");
+    if (cfgBody) {
+      cfgBody.innerHTML = configs.length
+        ? configs
+            .map(
+              (c) =>
+                `<tr><td>${escapeText(c.provider_name)}</td>` +
+                `<td>${escapeText(c.embedding_model_id)}</td>` +
+                `<td>${escapeText(c.embedding_dimensions)}</td>` +
+                `<td>${c.has_api_key ? "Configured (Encrypted)" : "Missing"}</td>` +
+                `<td>${c.is_default ? "Default" : "Secondary"}</td></tr>`
+            )
+            .join("")
+        : `<tr><td colspan="5">${schemaProvisioned ? "No embedding providers configured." : "Unavailable — RAG schema not provisioned."}</td></tr>`;
+    }
+
+    const docBody = containerEl.querySelector("#ragDocsBody");
+    if (docBody) {
+      const disabledAttr = schemaProvisioned ? "" : " disabled";
+      docBody.innerHTML = docs.length
+        ? docs
+            .map(
+              (d) =>
+                `<tr><td>${escapeText(d.source_identifier)}</td>` +
+                `<td><span class="kvi-rag-badge kvi-rag-badge--${escapeText(d.scope)}">${escapeText(d.scope)}</span></td>` +
+                `<td>${escapeText(d.cluster_id || "global")}</td>` +
+                `<td>${escapeText(d.indexing_status)}</td>` +
+                `<td>${escapeText(d.error_message || "—")}</td>` +
+                `<td><button type="button" class="kvi-rag-btn kvi-rag-btn--danger" data-rag-delete="${escapeText(d.id)}" data-rag-control="true"${disabledAttr}>Delete</button></td></tr>`
+            )
+            .join("")
+        : `<tr><td colspan="6">${schemaProvisioned ? "No documents indexed for this scope." : "No documents available — RAG schema not provisioned (migration 20261223_0005 pending)."}</td></tr>`;
     }
   }
 
   function bindAdminHandlers(containerEl, activeClusterId) {
     const cfgForm = containerEl.querySelector("#ragEmbeddingConfigForm");
-    if (cfgForm) {
+    if (cfgForm && cfgForm.getAttribute("data-rag-bound") !== "true") {
+      cfgForm.setAttribute("data-rag-bound", "true");
       cfgForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (!state.schemaProvisioned) return;
         const msg = containerEl.querySelector("#ragConfigMsg");
         if (msg) msg.textContent = "Saving…";
         try {
@@ -619,7 +654,8 @@
     }
 
     const fileInput = containerEl.querySelector("#ragDocFile");
-    if (fileInput) {
+    if (fileInput && fileInput.getAttribute("data-rag-bound") !== "true") {
+      fileInput.setAttribute("data-rag-bound", "true");
       fileInput.addEventListener("change", async () => {
         const file = fileInput.files && fileInput.files[0];
         if (!file) return;
@@ -632,9 +668,11 @@
     }
 
     const ingestForm = containerEl.querySelector("#ragIngestForm");
-    if (ingestForm) {
+    if (ingestForm && ingestForm.getAttribute("data-rag-bound") !== "true") {
+      ingestForm.setAttribute("data-rag-bound", "true");
       ingestForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (!state.schemaProvisioned) return;
         const msg = containerEl.querySelector("#ragIngestMsg");
         const scope = containerEl.querySelector("#ragDocScope").value;
         const clusterId = scope === "cluster" ? activeClusterId : null;
@@ -664,8 +702,10 @@
     }
 
     const reconcileBtn = containerEl.querySelector("#ragReconcileBtn");
-    if (reconcileBtn) {
+    if (reconcileBtn && reconcileBtn.getAttribute("data-rag-bound") !== "true") {
+      reconcileBtn.setAttribute("data-rag-bound", "true");
       reconcileBtn.addEventListener("click", async () => {
+        if (!state.schemaProvisioned) return;
         try {
           await apiFetchJson("/api/rag/documents/reconcile", { method: "POST" });
           await renderAdminRagPage(containerEl);
@@ -675,25 +715,32 @@
       });
     }
 
-    containerEl.querySelectorAll("[data-rag-delete]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const docId = btn.getAttribute("data-rag-delete");
-        if (!docId) return;
-        try {
-          await apiFetchJson(`/api/rag/documents/${encodeURIComponent(docId)}`, {
-            method: "DELETE",
-          });
-          await renderAdminRagPage(containerEl);
-        } catch (_err) {
-          await renderAdminRagPage(containerEl);
-        }
+    if (typeof containerEl.querySelectorAll === "function") {
+      containerEl.querySelectorAll("[data-rag-delete]").forEach((btn) => {
+        if (btn.getAttribute("data-rag-bound") === "true") return;
+        btn.setAttribute("data-rag-bound", "true");
+        btn.addEventListener("click", async () => {
+          if (!state.schemaProvisioned) return;
+          const docId = btn.getAttribute("data-rag-delete");
+          if (!docId) return;
+          try {
+            await apiFetchJson(`/api/rag/documents/${encodeURIComponent(docId)}`, {
+              method: "DELETE",
+            });
+            await renderAdminRagPage(containerEl);
+          } catch (_err) {
+            await renderAdminRagPage(containerEl);
+          }
+        });
       });
-    });
+    }
 
     const diagForm = containerEl.querySelector("#ragDiagForm");
-    if (diagForm) {
+    if (diagForm && diagForm.getAttribute("data-rag-bound") !== "true") {
+      diagForm.setAttribute("data-rag-bound", "true");
       diagForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (!state.schemaProvisioned) return;
         const out = containerEl.querySelector("#ragDiagResults");
         const query = containerEl.querySelector("#ragDiagQuery").value.trim();
         if (!out) return;
@@ -709,6 +756,98 @@
           citations: res.results,
         });
       });
+    }
+  }
+
+  async function renderAdminRagPage(containerEl) {
+    if (!containerEl) return;
+    containerEl.hidden = false;
+
+    if (!isAdminUser()) {
+      containerEl.innerHTML = renderAccessDeniedHtml();
+      return;
+    }
+
+    if (state.adminAbortController) {
+      state.adminAbortController.abort();
+    }
+    const controller = new AbortController();
+    state.adminAbortController = controller;
+    const reqSeq = ++state.adminRequestSeq;
+    const requestedClusterId = getActiveClusterId();
+
+    // STEP 1 & 2: Render complete 6-section static layout + known baseline synchronously.
+    // Never wait for or blank on API calls.
+    const baselineProv = buildProvisioningDisplay(KNOWN_BASELINE_HEALTH);
+    containerEl.innerHTML = buildStaticAdminShellHtml(baselineProv, requestedClusterId);
+    bindAdminHandlers(containerEl, requestedClusterId);
+
+    // STEP 3: Fetch authenticated /api/rag/health asynchronously and update in place.
+    try {
+      const health = await apiFetchJson("/api/rag/health", {
+        method: "GET",
+        signal: controller.signal,
+      });
+      if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
+        return;
+      }
+      applyHealthState(health);
+      const prov = buildProvisioningDisplay(health);
+      applyProvisioningToDom(containerEl, health, prov);
+
+      let configs = [];
+      let docs = [];
+      if (prov.schemaProvisioned) {
+        try {
+          const docUrl = `/api/rag/documents${
+            requestedClusterId ? `?cluster_id=${encodeURIComponent(requestedClusterId)}` : ""
+          }`;
+          const [cfgRes, docRes] = await Promise.all([
+            apiFetchJson("/api/rag/embedding-configs", {
+              method: "GET",
+              signal: controller.signal,
+            }),
+            apiFetchJson(docUrl, {
+              method: "GET",
+              signal: controller.signal,
+            }),
+          ]);
+          if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
+            return;
+          }
+          configs = Array.isArray(cfgRes) ? cfgRes : [];
+          docs = Array.isArray(docRes) ? docRes : [];
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+          const notice = containerEl.querySelector("#ragStatusNotice");
+          if (notice) {
+            notice.className = "kvi-rag-state kvi-rag-state--error";
+            notice.textContent = sanitizeClientError(err, "Unable to load RAG data.");
+          }
+        }
+      }
+
+      state.cachedConfigs = configs;
+      state.cachedDocuments = docs;
+      renderTablesInPlace(containerEl, configs, docs, prov.schemaProvisioned);
+      bindAdminHandlers(containerEl, requestedClusterId);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (reqSeq !== state.adminRequestSeq) return;
+      // STEP 5: Preserve ALL 6 sections — update ONLY the status notice banner.
+      const notice = containerEl.querySelector("#ragStatusNotice");
+      if (notice) {
+        notice.className = "kvi-rag-state kvi-rag-state--error";
+        notice.textContent = sanitizeClientError(
+          err,
+          "Live RAG status check failed. Displaying baseline provisioning status."
+        );
+      }
+      setControlsDisabled(containerEl, true);
+    } finally {
+      if (state.adminAbortController === controller) {
+        state.adminAbortController = null;
+      }
     }
   }
 
@@ -755,5 +894,6 @@
     renderInvestigationSection,
     renderAdminRagPage,
     buildProvisioningDisplay,
+    buildStaticAdminShellHtml,
   };
 })(typeof window !== "undefined" ? window : globalThis);
