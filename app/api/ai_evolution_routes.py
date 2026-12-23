@@ -51,7 +51,7 @@ from app.ai_evolution.predictive.engine import (
     BATCH6_DEFERRED_ITEMS,
 )
 from app.auth import get_current_user, get_db
-from app.database import User
+from app.database import SessionLocal, User
 from app.services.cluster_mcp_router import route_mcp_operation
 from app.services.cluster_registry import (
     ClusterAccessDeniedError,
@@ -231,20 +231,20 @@ def run_multi_agent_investigation(
         [
             KubernetesWorkloadSpecialist(
                 build_readonly_mcp_adapter(
-                    operation="get_pods",
+                    operation="list_pods",
                     source_name="mcp:workload",
                     route_fn=route_mcp_operation,
-                    db=db,
+                    session_factory=SessionLocal,
                     current_user=current_user,
                     timeout_seconds=timeout_s,
                 )
             ),
             LogsAndEventsSpecialist(
                 build_readonly_mcp_adapter(
-                    operation="get_events",
+                    operation="list_events",
                     source_name="mcp:logs_events",
                     route_fn=route_mcp_operation,
-                    db=db,
+                    session_factory=SessionLocal,
                     current_user=current_user,
                     timeout_seconds=timeout_s,
                 )
@@ -252,20 +252,20 @@ def run_multi_agent_investigation(
             MetricsPerformanceSpecialist(),
             NetworkDependencySpecialist(
                 build_readonly_mcp_adapter(
-                    operation="get_services",
+                    operation="list_services",
                     source_name="mcp:network",
                     route_fn=route_mcp_operation,
-                    db=db,
+                    session_factory=SessionLocal,
                     current_user=current_user,
                     timeout_seconds=timeout_s,
                 )
             ),
             ConfigAndChangeSpecialist(
                 build_readonly_mcp_adapter(
-                    operation="get_deployments",
+                    operation="list_deployments",
                     source_name="mcp:config",
                     route_fn=route_mcp_operation,
-                    db=db,
+                    session_factory=SessionLocal,
                     current_user=current_user,
                     timeout_seconds=timeout_s,
                 )

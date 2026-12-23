@@ -44,18 +44,21 @@ def build_readonly_mcp_adapter(
     operation: str,
     source_name: str,
     route_fn: Callable[..., Any] | None = None,
-    db: Any = None,
+    session_factory: Callable[[], Any] | None = None,
     current_user: Any = None,
     timeout_seconds: int = 10,
 ) -> AdapterFn:
-    """Wrap the existing cluster_mcp_router.route_mcp_operation for a read-only specialist."""
+    """Wrap cluster_mcp_router.route_mcp_operation with a per-task DB session."""
 
     def _adapter(request: InvestigationRequest) -> list[dict[str, Any]]:
-        if route_fn is None or db is None or current_user is None:
+        if route_fn is None or session_factory is None or current_user is None:
             return _unavailable_finding(request, source_name, "Live MCP router context not injected.")
+        task_db = None
         try:
+            # Dedicated session per worker thread prevents sharing the request Session.
+            task_db = session_factory()
             coro = route_fn(
-                db,
+                task_db,
                 cluster_id=request.cluster_id,
                 operation=operation,
                 parameters={
@@ -68,6 +71,12 @@ def build_readonly_mcp_adapter(
             raw = asyncio.run(coro) if asyncio.iscoroutine(coro) else coro
         except Exception as exc:  # noqa: BLE001
             return _unavailable_finding(request, source_name, f"{type(exc).__name__}: {exc}")
+        finally:
+            if task_db is not None:
+                try:
+                    task_db.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
         if not isinstance(raw, dict):
             return _unavailable_finding(request, source_name, "Empty or unsupported MCP response.")

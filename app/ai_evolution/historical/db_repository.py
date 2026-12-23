@@ -75,8 +75,9 @@ def retrieve_authorized_historical_records(
         .where(
             ResolutionVerification.cluster_id == target_uuid,
             ResolutionVerification.incident_id.in_(incident_ids),
+            ResolutionVerification.completed_at.is_not(None),
         )
-        .order_by(desc(ResolutionVerification.completed_at))
+        .order_by(desc(ResolutionVerification.completed_at).nulls_last())
     )
     latest_ver_by_incident: dict[uuid.UUID, str] = {}
     for ver in db.scalars(ver_stmt).all():

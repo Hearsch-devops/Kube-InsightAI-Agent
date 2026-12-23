@@ -584,5 +584,135 @@ class TestRemediationHardening(unittest.TestCase):
         self.assertNotIn("x_authorized_clusters", rsrc)
         self.assertIn("retrieve_authorized_historical_records", rsrc)
 
+
+class TestFiveMandatoryCorrections(unittest.TestCase):
+    def test_01_route_mcp_operations_match_allowed_operations(self) -> None:
+        import re
+        routes_src = (PKG_ROOT / "app" / "api" / "ai_evolution_routes.py").read_text()
+        ops = re.findall(r'operation="([^"]+)"', routes_src)
+        self.assertTrue(ops)
+        allowed = {
+            "list_pods", "list_events", "list_services", "list_deployments",
+            "list_ingresses", "list_namespaces", "get_cluster_metrics", "get_pod_metrics",
+        }
+        for op in ops:
+            self.assertIn(op, allowed, f"Disallowed MCP operation: {op}")
+
+    def test_02_adapter_uses_per_task_session_and_closes_it(self) -> None:
+        from app.ai_evolution.adapters import build_readonly_mcp_adapter
+
+        created_sessions = []
+
+        class FakeSession:
+            def __init__(self):
+                self.closed = False
+                created_sessions.append(self)
+
+            def close(self):
+                self.closed = True
+
+        def fake_route(db, **kwargs):
+            return {"summary": "ok"}
+
+        adapter = build_readonly_mcp_adapter(
+            operation="list_pods",
+            source_name="mcp:workload",
+            route_fn=fake_route,
+            session_factory=FakeSession,
+            current_user=object(),
+        )
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        items = adapter(req)
+        self.assertEqual(len(created_sessions), 1)
+        self.assertTrue(created_sessions[0].closed)
+        self.assertEqual(items[0]["freshness"], "fresh")
+
+    def test_03_db_repository_excludes_null_completed_at_and_uses_nulls_last(self) -> None:
+        db_src = (PKG_ROOT / "app" / "ai_evolution" / "historical" / "db_repository.py").read_text()
+        self.assertIn("ResolutionVerification.completed_at.is_not(None)", db_src)
+        self.assertIn(".nulls_last()", db_src)
+
+    def test_04_abandoned_ids_bounded_deque_and_permit_held_during_work(self) -> None:
+        from collections import deque
+        from app.ai_evolution.multi_agent import orchestrator as orch_mod
+
+        self.assertIsInstance(orch_mod._GLOBAL_TRACKER.abandoned_ids, deque)
+        self.assertEqual(orch_mod._GLOBAL_TRACKER.abandoned_ids.maxlen, 256)
+
+        gate = threading.Event()
+
+        def blocked(_req: InvestigationRequest):
+            gate.wait(timeout=0.4)
+            return []
+
+        cfg = AIEvolutionConfig(
+            multi_agent_enabled=True,
+            specialist_timeout_seconds=0.05,
+            max_investigation_seconds=0.2,
+            max_specialist_retries=0,
+        )
+        orch = InvestigationOrchestrator([KubernetesWorkloadSpecialist(blocked)], config=cfg)
+        before_count = orch_mod.get_unfinished_worker_count()
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        res = orch.investigate(req)
+        self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.TIMED_OUT)
+        # While blocked thread is still running, worker count remains elevated.
+        self.assertGreaterEqual(orch_mod.get_unfinished_worker_count(), before_count + 1)
+        gate.set()
+        time.sleep(0.08)
+        self.assertEqual(orch_mod.get_unfinished_worker_count(), before_count)
+
+    def test_05_evaluate_batch_bounded_enforces_byte_limit(self) -> None:
+        import json
+        from app.ai_evolution.predictive import engine as eng_mod
+
+        orig_limit = eng_mod.MAX_SUMMARY_ENVELOPE_BYTES
+        try:
+            # Force even the minimum non-empty list to exceed budget -> triggers minimal fallback.
+            eng_mod.MAX_SUMMARY_ENVELOPE_BYTES = 180
+            engine = PredictiveIntelligenceEngine(AIEvolutionConfig(predictive_enabled=True))
+            now = datetime(2026, 12, 22, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+            samples = tuple((now - 600 + i * 30, 0.5) for i in range(15))
+            series = [
+                MetricSeriesInput(
+                    cluster_id="c1",
+                    resource_identity="ns/app-0",
+                    metric_name="mem",
+                    category=PredictionCategory.RESOURCE_EXHAUSTION,
+                    samples=samples,
+                    limit_value=1.0,
+                )
+            ]
+            out = eng_mod.evaluate_batch_bounded(engine, series, expected_cluster_id="c1", now_epoch=now)
+            self.assertTrue(out["envelope_truncated"])
+            self.assertTrue(out["envelope_budget_exceeded"])
+            self.assertEqual(out["records"], [])
+            self.assertLessEqual(len(json.dumps(out).encode("utf-8")), 260)
+        finally:
+            eng_mod.MAX_SUMMARY_ENVELOPE_BYTES = orig_limit
+
+    def test_06_evaluate_batch_bounded_multibyte_unicode_budget(self) -> None:
+        import json
+        from app.ai_evolution.predictive import engine as eng_mod
+
+        engine = PredictiveIntelligenceEngine(AIEvolutionConfig(predictive_enabled=True))
+        now = datetime(2026, 12, 22, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+        samples = tuple((now - 600 + i * 30, 0.4 + i * 0.02) for i in range(15))
+        series = [
+            MetricSeriesInput(
+                cluster_id="c1",
+                resource_identity="ns/svc-" + ("日本語🚀" * 120) + f"-{i}",
+                metric_name="mem",
+                category=PredictionCategory.RESOURCE_EXHAUSTION,
+                samples=samples,
+                limit_value=1.0,
+            )
+            for i in range(25)
+        ]
+        out = eng_mod.evaluate_batch_bounded(engine, series, expected_cluster_id="c1", now_epoch=now)
+        encoded = json.dumps(out, default=str).encode("utf-8")
+        self.assertLessEqual(len(encoded), eng_mod.MAX_SUMMARY_ENVELOPE_BYTES)
+        self.assertTrue(out["envelope_truncated"])
+
 if __name__ == "__main__":
     unittest.main()

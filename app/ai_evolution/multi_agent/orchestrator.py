@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence
@@ -72,14 +73,16 @@ class _ActiveTaskTracker:
 
     lock: threading.Lock
     count: int = 0
-    abandoned_ids: list[str] | None = None
+    abandoned_ids: deque[str] | None = None
 
     def __post_init__(self) -> None:
         if self.abandoned_ids is None:
-            self.abandoned_ids = []
+            self.abandoned_ids = deque(maxlen=256)
 
 
 _GLOBAL_TRACKER = _ActiveTaskTracker(lock=threading.Lock())
+_DEFAULT_MAX_CONCURRENT_WORKERS = 16
+_WORKER_PERMITS = threading.BoundedSemaphore(_DEFAULT_MAX_CONCURRENT_WORKERS)
 
 
 def get_unfinished_worker_count() -> int:
@@ -132,6 +135,7 @@ class InvestigationOrchestrator:
         cancel_event: threading.Event,
         max_items: int,
         deadline_monotonic: float,
+        worker_permit: threading.BoundedSemaphore | None = None,
     ) -> tuple[SpecialistExecutionRecord, list[SpecialistFinding]]:
         with _GLOBAL_TRACKER.lock:
             _GLOBAL_TRACKER.count += 1
@@ -199,6 +203,9 @@ class InvestigationOrchestrator:
         finally:
             with _GLOBAL_TRACKER.lock:
                 _GLOBAL_TRACKER.count = max(0, _GLOBAL_TRACKER.count - 1)
+            # Release concurrency capacity strictly when the underlying thread exits.
+            if worker_permit is not None:
+                worker_permit.release()
 
     def _run_wave_bounded(
         self,
@@ -266,6 +273,21 @@ class InvestigationOrchestrator:
                     )
                     continue
 
+                # Acquire worker permit before dispatch; released strictly on thread completion.
+                if not _WORKER_PERMITS.acquire(blocking=False):
+                    record_fn(
+                        SpecialistExecutionRecord(
+                            specialist_id=spec.specialist_id,
+                            status=SpecialistStatus.SKIPPED,
+                            attempts=0,
+                            duration_ms=0,
+                            llm_calls_used=0,
+                            evidence_items_collected=0,
+                            error_message="Worker concurrency capacity exhausted by active/timed-out tasks.",
+                        ),
+                        [],
+                    )
+                    continue
                 spec_deadline = min(now + self._config.specialist_timeout_seconds, overall_deadline)
                 fut = pool.submit(
                     self._run_one_with_retry,
@@ -274,6 +296,7 @@ class InvestigationOrchestrator:
                     cancel_event=cancel,
                     max_items=remaining_evidence_fn(),
                     deadline_monotonic=spec_deadline,
+                    worker_permit=_WORKER_PERMITS,
                 )
                 futures[spec.specialist_id] = (fut, spec_deadline)
 

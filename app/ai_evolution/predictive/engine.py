@@ -426,10 +426,27 @@ def evaluate_batch_bounded(
         "truncated": truncated,
         "records": [asdict(r) for r in records],
     }
+    payload["envelope_truncated"] = False
+    payload["envelope_budget_exceeded"] = False
     encoded = json.dumps(payload, default=str).encode("utf-8")
-    if len(encoded) > MAX_SUMMARY_ENVELOPE_BYTES:
+    while len(encoded) > MAX_SUMMARY_ENVELOPE_BYTES and payload["records"]:
         payload["envelope_truncated"] = True
-        payload["records"] = payload["records"][: max(1, len(payload["records"]) // 2)]
-    else:
-        payload["envelope_truncated"] = False
+        payload["records"] = payload["records"][:-1]
+        encoded = json.dumps(payload, default=str).encode("utf-8")
+    if len(encoded) > MAX_SUMMARY_ENVELOPE_BYTES:
+        # Even the empty-records envelope exceeded the budget; emit minimal safe stub.
+        minimal: dict[str, Any] = {
+            "batch6_compatibility_status": BATCH6_COMPATIBILITY_STATUS,
+            "metrics_received": len(series_list),
+            "metrics_evaluated": 0,
+            "truncated": True,
+            "envelope_truncated": True,
+            "envelope_budget_exceeded": True,
+            "records": [],
+        }
+        minimal_encoded = json.dumps(minimal, default=str).encode("utf-8")
+        minimal["envelope_bytes"] = len(minimal_encoded)
+        return minimal
+    payload["metrics_evaluated"] = len(payload["records"])
+    payload["envelope_bytes"] = len(encoded)
     return payload
