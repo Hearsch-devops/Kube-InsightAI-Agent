@@ -645,22 +645,34 @@ class TestFiveMandatoryCorrections(unittest.TestCase):
             gate.wait(timeout=0.4)
             return []
 
+        cap = 1
+        sem = threading.BoundedSemaphore(cap)
         cfg = AIEvolutionConfig(
             multi_agent_enabled=True,
             specialist_timeout_seconds=0.05,
             max_investigation_seconds=0.2,
             max_specialist_retries=0,
         )
-        orch = InvestigationOrchestrator([KubernetesWorkloadSpecialist(blocked)], config=cfg)
-        before_count = orch_mod.get_unfinished_worker_count()
+        orch = InvestigationOrchestrator(
+            [KubernetesWorkloadSpecialist(blocked)],
+            config=cfg,
+            worker_permits=sem,
+        )
         req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
         res = orch.investigate(req)
         self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.TIMED_OUT)
-        # While blocked thread is still running, worker count remains elevated.
-        self.assertGreaterEqual(orch_mod.get_unfinished_worker_count(), before_count + 1)
+        # While blocked thread is still running, the dedicated permit MUST remain held (0 free).
+        self.assertFalse(sem.acquire(blocking=False))
         gate.set()
-        time.sleep(0.08)
-        self.assertEqual(orch_mod.get_unfinished_worker_count(), before_count)
+        deadline = time.monotonic() + 0.5
+        acquired = False
+        while time.monotonic() < deadline:
+            if sem.acquire(blocking=False):
+                acquired = True
+                break
+            time.sleep(0.01)
+        self.assertTrue(acquired, "Worker permit was not released after blocked thread exited.")
+        sem.release()
 
     def test_05_evaluate_batch_bounded_enforces_byte_limit(self) -> None:
         import json
