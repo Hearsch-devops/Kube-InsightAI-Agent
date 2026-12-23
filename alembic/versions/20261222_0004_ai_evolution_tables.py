@@ -8,10 +8,15 @@ Strictly additive migration:
 - Creates `specialist_runs`, `specialist_findings`, `predictive_risk_records`,
   and `prediction_evaluations`.
 - Uses `Uuid(as_uuid=True)` foreign keys referencing `clusters.id` to enforce
-  cluster referential integrity and same-cluster scoping.
+  cluster referential integrity.
+- Enforces DB-level same-cluster integrity between `prediction_evaluations` and
+  `predictive_risk_records` via `uq_predictive_risk_records_pred_cluster` and
+  composite FK `fk_prediction_evaluations_pred_same_cluster` (`ON DELETE CASCADE`).
 - Adds uniqueness constraints to prevent duplicate specialist-run records and
   duplicate prediction evaluations.
 - Does NOT modify or drop any existing Batch 1-5 or AUTH-03-A1 tables.
+- NOTE (Unresolved retention policy): All four tables retain `ON DELETE CASCADE`
+  on `cluster_id` FKs pending a future architectural retention-policy decision.
 """
 
 from __future__ import annotations
@@ -179,6 +184,11 @@ def upgrade() -> None:
             "risk_score >= 0.0 AND risk_score <= 100.0",
             name="ck_predictive_risk_score_range",
         ),
+        sa.UniqueConstraint(
+            "prediction_id",
+            "cluster_id",
+            name="uq_predictive_risk_records_pred_cluster",
+        ),
         sa.CheckConstraint(
             "confidence >= 0.0 AND confidence <= 1.0",
             name="ck_predictive_confidence_range",
@@ -201,7 +211,6 @@ def upgrade() -> None:
         sa.Column(
             "prediction_id",
             sa.String(length=64),
-            sa.ForeignKey("predictive_risk_records.prediction_id", ondelete="CASCADE"),
             nullable=False,
         ),
         sa.Column(
@@ -218,6 +227,14 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             nullable=False,
             server_default=sa.text("CURRENT_TIMESTAMP"),
+        ),
+        # Enforce same-cluster integrity: evaluation must reference (prediction_id, cluster_id)
+        # belonging to the same predictive_risk_records row, cascading on prediction delete.
+        sa.ForeignKeyConstraint(
+            ["prediction_id", "cluster_id"],
+            ["predictive_risk_records.prediction_id", "predictive_risk_records.cluster_id"],
+            name="fk_prediction_evaluations_pred_same_cluster",
+            ondelete="CASCADE",
         ),
         sa.UniqueConstraint(
             "prediction_id",
