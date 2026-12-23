@@ -714,5 +714,146 @@ class TestFiveMandatoryCorrections(unittest.TestCase):
         self.assertLessEqual(len(encoded), eng_mod.MAX_SUMMARY_ENVELOPE_BYTES)
         self.assertTrue(out["envelope_truncated"])
 
+
+class TestWorkerPermitLifecycle(unittest.TestCase):
+    def _remaining_permits(self, sem: threading.BoundedSemaphore, capacity: int) -> int:
+        acquired = 0
+        while sem.acquire(blocking=False):
+            acquired += 1
+        for _ in range(acquired):
+            sem.release()
+        self.assertLessEqual(acquired, capacity)
+        return acquired
+
+    def test_01_normal_completion_releases_exactly_one_permit(self) -> None:
+        cap = 2
+        sem = threading.BoundedSemaphore(cap)
+        cfg = AIEvolutionConfig(multi_agent_enabled=True, max_specialist_retries=0)
+        orch = InvestigationOrchestrator(
+            [KubernetesWorkloadSpecialist(lambda r: [])],
+            config=cfg,
+            worker_permits=sem,
+        )
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        res = orch.investigate(req)
+        self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.SUCCEEDED)
+        self.assertEqual(self._remaining_permits(sem, cap), cap)
+
+    def test_02_running_worker_timeout_retains_permit_until_exit(self) -> None:
+        cap = 1
+        sem = threading.BoundedSemaphore(cap)
+        started = threading.Event()
+        gate = threading.Event()
+
+        def slow(_req: InvestigationRequest):
+            started.set()
+            gate.wait(timeout=0.5)
+            return []
+
+        cfg = AIEvolutionConfig(
+            multi_agent_enabled=True,
+            specialist_timeout_seconds=0.06,
+            max_investigation_seconds=0.2,
+            max_specialist_retries=0,
+        )
+        orch = InvestigationOrchestrator(
+            [KubernetesWorkloadSpecialist(slow)],
+            config=cfg,
+            worker_permits=sem,
+        )
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        res = orch.investigate(req)
+        self.assertTrue(started.is_set())
+        self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.TIMED_OUT)
+        # While still executing, the permit MUST remain held (0 available).
+        self.assertEqual(self._remaining_permits(sem, cap), 0)
+        gate.set()
+        time.sleep(0.08)
+        self.assertEqual(self._remaining_permits(sem, cap), cap)
+
+    def test_03_queued_future_cancelled_before_start_releases_permit_once(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from app.ai_evolution.multi_agent.orchestrator import _PermitGuard
+
+        cap = 2
+        sem = threading.BoundedSemaphore(cap)
+        blocker_release = threading.Event()
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            # Occupy the sole worker thread so the next future stays queued.
+            pool.submit(blocker_release.wait, 0.5)
+            self.assertTrue(sem.acquire(blocking=False))
+            guard = _PermitGuard(sem)
+            queued = pool.submit(lambda: guard.release())
+            queued.add_done_callback(lambda f, g=guard: g.release() if f.cancelled() else None)
+            self.assertTrue(queued.cancel())
+            self.assertTrue(queued.cancelled())
+            self.assertTrue(guard.released)
+            # Permit was released strictly once -> remaining == cap - 1 (wait, only 1 acquired).
+            self.assertEqual(self._remaining_permits(sem, cap), cap)
+        finally:
+            blocker_release.set()
+            pool.shutdown(wait=True)
+
+    def test_04_submit_exception_releases_permit_exactly_once(self) -> None:
+        from unittest.mock import patch
+
+        cap = 2
+        sem = threading.BoundedSemaphore(cap)
+        cfg = AIEvolutionConfig(multi_agent_enabled=True, max_specialist_retries=0)
+        orch = InvestigationOrchestrator(
+            [KubernetesWorkloadSpecialist(lambda r: [])],
+            config=cfg,
+            worker_permits=sem,
+        )
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        with patch("concurrent.futures.ThreadPoolExecutor.submit", side_effect=RuntimeError("boom")):
+            res = orch.investigate(req)
+        self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.FAILED)
+        self.assertIn("Executor submission failed", res.specialist_executions[0].error_message)
+        self.assertEqual(self._remaining_permits(sem, cap), cap)
+
+    def test_05_concurrent_guard_release_never_double_releases(self) -> None:
+        from app.ai_evolution.multi_agent.orchestrator import _PermitGuard
+
+        cap = 1
+        sem = threading.BoundedSemaphore(cap)
+        self.assertTrue(sem.acquire(blocking=False))
+        guard = _PermitGuard(sem)
+        results: list[bool] = []
+        lock = threading.Lock()
+
+        def try_release():
+            ok = guard.release()
+            with lock:
+                results.append(ok)
+
+        threads = [threading.Thread(target=try_release) for _ in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(sum(1 for r in results if r), 1)
+        self.assertEqual(self._remaining_permits(sem, cap), cap)
+
+    def test_06_repeated_submit_failures_do_not_exhaust_permits(self) -> None:
+        from unittest.mock import patch
+
+        cap = 2
+        sem = threading.BoundedSemaphore(cap)
+        cfg = AIEvolutionConfig(multi_agent_enabled=True, max_specialist_retries=0)
+        orch = InvestigationOrchestrator(
+            [KubernetesWorkloadSpecialist(lambda r: [])],
+            config=cfg,
+            worker_permits=sem,
+        )
+        req = InvestigationRequest(cluster_id="c1", namespace="ns", workload="w1")
+        with patch("concurrent.futures.ThreadPoolExecutor.submit", side_effect=RuntimeError("pool full")):
+            for _ in range(10):
+                res = orch.investigate(req)
+                self.assertEqual(res.specialist_executions[0].status, SpecialistStatus.FAILED)
+        self.assertEqual(self._remaining_permits(sem, cap), cap)
+
 if __name__ == "__main__":
     unittest.main()

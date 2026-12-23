@@ -84,6 +84,37 @@ _GLOBAL_TRACKER = _ActiveTaskTracker(lock=threading.Lock())
 _DEFAULT_MAX_CONCURRENT_WORKERS = 16
 _WORKER_PERMITS = threading.BoundedSemaphore(_DEFAULT_MAX_CONCURRENT_WORKERS)
 
+class _PermitGuard:
+    """Thread-safe exact-once release guard for an acquired worker permit.
+
+    Guarantees a permit acquired before pool.submit() is released strictly once:
+      - Normal completion or exception inside worker: worker's finally calls release().
+      - Future cancelled while queued (never started): done callback calls release().
+      - pool.submit() raises before scheduling: submit except block calls release().
+      - Caller timeout while worker is running: caller NEVER calls release();
+        the running worker retains its permit until its finally block executes.
+      - Race between cancellation and startup: internal lock prevents double release.
+    """
+
+    def __init__(self, semaphore: threading.BoundedSemaphore) -> None:
+        self._semaphore = semaphore
+        self._lock = threading.Lock()
+        self._released = False
+
+    @property
+    def released(self) -> bool:
+        with self._lock:
+            return self._released
+
+    def release(self) -> bool:
+        with self._lock:
+            if self._released:
+                return False
+            self._released = True
+        self._semaphore.release()
+        return True
+
+
 
 def get_unfinished_worker_count() -> int:
     """Return current number of active/unfinished specialist worker threads."""
@@ -104,6 +135,7 @@ class InvestigationOrchestrator:
         investigation_semaphore: threading.BoundedSemaphore | None = None,
         semaphore_wait_seconds: float = 0.25,
         max_abandoned_workers: int = 16,
+        worker_permits: threading.BoundedSemaphore | None = None,
     ) -> None:
         self._config = config or AIEvolutionConfig()
         self._specialists = {s.specialist_id: s for s in specialists}
@@ -112,6 +144,7 @@ class InvestigationOrchestrator:
         self._semaphore = investigation_semaphore or _INVESTIGATION_SEMAPHORE
         self._semaphore_wait_seconds = max(0.0, float(semaphore_wait_seconds))
         self._max_abandoned_workers = max(1, int(max_abandoned_workers))
+        self._worker_permits = worker_permits or _WORKER_PERMITS
 
     def select_specialists(self, request: InvestigationRequest) -> list[BaseSpecialist]:
         if request.requested_specialists is not None:
@@ -135,7 +168,7 @@ class InvestigationOrchestrator:
         cancel_event: threading.Event,
         max_items: int,
         deadline_monotonic: float,
-        worker_permit: threading.BoundedSemaphore | None = None,
+        worker_permit: _PermitGuard | threading.BoundedSemaphore | None = None,
     ) -> tuple[SpecialistExecutionRecord, list[SpecialistFinding]]:
         with _GLOBAL_TRACKER.lock:
             _GLOBAL_TRACKER.count += 1
@@ -273,8 +306,8 @@ class InvestigationOrchestrator:
                     )
                     continue
 
-                # Acquire worker permit before dispatch; released strictly on thread completion.
-                if not _WORKER_PERMITS.acquire(blocking=False):
+                # Acquire worker permit before dispatch; guard guarantees exact-once release.
+                if not self._worker_permits.acquire(blocking=False):
                     record_fn(
                         SpecialistExecutionRecord(
                             specialist_id=spec.specialist_id,
@@ -288,16 +321,36 @@ class InvestigationOrchestrator:
                         [],
                     )
                     continue
+                guard = _PermitGuard(self._worker_permits)
                 spec_deadline = min(now + self._config.specialist_timeout_seconds, overall_deadline)
-                fut = pool.submit(
-                    self._run_one_with_retry,
-                    spec,
-                    request,
-                    cancel_event=cancel,
-                    max_items=remaining_evidence_fn(),
-                    deadline_monotonic=spec_deadline,
-                    worker_permit=_WORKER_PERMITS,
-                )
+                try:
+                    fut = pool.submit(
+                        self._run_one_with_retry,
+                        spec,
+                        request,
+                        cancel_event=cancel,
+                        max_items=remaining_evidence_fn(),
+                        deadline_monotonic=spec_deadline,
+                        worker_permit=guard,
+                    )
+                except Exception as exc:  # noqa: BLE001 — release permit on failed submission
+                    guard.release()
+                    record_fn(
+                        SpecialistExecutionRecord(
+                            specialist_id=spec.specialist_id,
+                            status=SpecialistStatus.FAILED,
+                            attempts=0,
+                            duration_ms=0,
+                            llm_calls_used=0,
+                            evidence_items_collected=0,
+                            error_message=f"Executor submission failed: {type(exc).__name__}: {exc}",
+                        ),
+                        [],
+                    )
+                    continue
+
+                # If the future is cancelled while queued (worker never starts), release exactly once.
+                fut.add_done_callback(lambda f, g=guard: g.release() if f.cancelled() else None)
                 futures[spec.specialist_id] = (fut, spec_deadline)
 
             for sid, (fut, spec_deadline) in futures.items():
