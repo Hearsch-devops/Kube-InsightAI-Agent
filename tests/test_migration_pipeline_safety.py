@@ -18,20 +18,13 @@ class TestMigrationPipelineSafety(unittest.TestCase):
         self.assertIn("COPY alembic/ ./alembic/", df)
         self.assertIn("COPY database/security/ ./database/security/", df)
 
-    def test_jenkinsfile_gates_migration_before_deploy_with_separate_credential(self) -> None:
+    def test_jenkinsfile_keeps_pipeline_minimal_without_db_migrations(self) -> None:
         jf = (REPO_ROOT / "Jenkinsfile").read_text(encoding="utf-8")
-        mig_idx = jf.index("stage('Database Migrations (PostgreSQL)')")
-        dep_idx = jf.index("stage('Deploy to Kubernetes')")
-        self.assertLess(mig_idx, dep_idx, "Migration stage must execute BEFORE Deploy to Kubernetes.")
-        self.assertIn("defaultValue: false", jf)
-        self.assertIn("credentialsId: 'DB_MIGRATION_URL'", jf)
-        mig_section = jf[mig_idx:dep_idx]
-        self.assertNotIn("DB_USERNAME_APP", mig_section)
-        self.assertNotIn("DB_PASSWORD_APP", mig_section)
-        self.assertNotIn("DB_USERNAME_EXECUTOR", mig_section)
-        self.assertNotIn("DB_USERNAME_SIGNER", mig_section)
-        self.assertIn("set +x", mig_section)
-        self.assertIn("./scripts/run_db_migrations.sh", mig_section)
+        self.assertNotIn("stage('Database Migrations (PostgreSQL)')", jf)
+        self.assertNotIn("RUN_DB_MIGRATIONS", jf)
+        self.assertNotIn("DB_MIGRATION_URL", jf)
+        self.assertNotIn("alembic upgrade", jf)
+        self.assertIn("stage('Deploy to Kubernetes')", jf)
 
     def test_alembic_env_contains_pg_and_db_guards(self) -> None:
         env_py = (REPO_ROOT / "alembic" / "env.py").read_text(encoding="utf-8")
