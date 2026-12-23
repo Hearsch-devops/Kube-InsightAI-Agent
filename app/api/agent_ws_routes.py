@@ -10,6 +10,7 @@ import urllib.parse
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database import SessionLocal
+from app.db_identities import DatabaseIdentityError, central_agent_session
 from app.monitoring.cluster_metrics import (
     AGENT_AUTH_FAILURES,
     AGENT_CONNECTION_ATTEMPTS,
@@ -79,6 +80,7 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
         await websocket.close(code=1008, reason="Client certificate required")
         return
 
+    # Read-only certificate authentication uses the ordinary app DB identity.
     with SessionLocal() as db:
         try:
             identity = authenticate_agent_certificate(db, client_cert_pem=cert_pem)
@@ -118,8 +120,9 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
     async def _close(code: int, reason: str) -> None:
         await websocket.close(code=code, reason=reason)
 
-    with SessionLocal() as db:
-        try:
+    # All cluster connection-state & heartbeat writes use svc_central_agent exclusively.
+    try:
+        with central_agent_session() as db:
             await agent_connection_manager.register_connection(
                 db=db,
                 identity=identity,
@@ -128,10 +131,15 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                 close_fn=_close,
             )
             AGENT_CONNECTION_ATTEMPTS.labels(outcome="connected").inc()
-        except AgentConnectionError as exc:
-            AGENT_CONNECTION_ATTEMPTS.labels(outcome="rejected").inc()
-            await websocket.close(code=1013, reason=str(exc))
-            return
+    except DatabaseIdentityError as exc:
+        logger.error("Central-agent DB identity unavailable during registration: %s", exc)
+        AGENT_CONNECTION_ATTEMPTS.labels(outcome="rejected").inc()
+        await websocket.close(code=1011, reason="Central-agent database identity unavailable")
+        return
+    except AgentConnectionError as exc:
+        AGENT_CONNECTION_ATTEMPTS.labels(outcome="rejected").inc()
+        await websocket.close(code=1013, reason=str(exc))
+        return
 
     disconnect_reason = "disconnected"
     try:
@@ -152,7 +160,7 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                 continue
 
             if isinstance(msg, HeartbeatProtocolMessage):
-                with SessionLocal() as db:
+                with central_agent_session() as db:
                     await agent_connection_manager.record_heartbeat(
                         db=db,
                         cluster_id=identity.cluster_id,
@@ -178,9 +186,18 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
         )
         disconnect_reason = "error"
     finally:
-        with SessionLocal() as db:
+        try:
+            with central_agent_session() as db:
+                await agent_connection_manager.disconnect(
+                    db=db,
+                    cluster_id=identity.cluster_id,
+                    reason=disconnect_reason,
+                    expected_agent_id=identity.agent_id,
+                )
+        except DatabaseIdentityError as exc:
+            logger.error("Central-agent DB identity unavailable during disconnect: %s", exc)
             await agent_connection_manager.disconnect(
-                db=db,
+                db=None,
                 cluster_id=identity.cluster_id,
                 reason=disconnect_reason,
                 expected_agent_id=identity.agent_id,

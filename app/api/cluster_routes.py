@@ -13,6 +13,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import get_current_user, get_db, require_roles
 from app.database import Cluster, User
+from app.db_identities import (
+    DatabaseIdentityError,
+    central_agent_session,
+    enrollment_admin_session,
+)
 from app.services.certificate_authority import (
     CAConfigurationError,
     CSRValidationError,
@@ -364,11 +369,18 @@ def cluster_enrollment_status(
 @router.post("/{cluster_id}/revoke")
 async def revoke_remote_cluster(
     cluster_id: str,
-    db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles("admin"))],
 ):
+    # Authoritative revocation runs exclusively under svc_enrollment_admin.
+    # Never falls back to get_db() / kube_insightai_app.
     try:
-        cluster = revoke_cluster(db, cluster_id, current_user)
+        with enrollment_admin_session() as admin_db:
+            cluster = revoke_cluster(admin_db, cluster_id, current_user)
+    except DatabaseIdentityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from None
     except ClusterNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ClusterValidationError as exc:
@@ -377,11 +389,20 @@ async def revoke_remote_cluster(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
     # Database revocation commits before the live agent session is invalidated.
-    await agent_connection_manager.disconnect(
-        db=db,
-        cluster_id=cluster.id,
-        reason="revoked",
-    )
+    # Connection teardown uses svc_central_agent exclusively when configured.
+    try:
+        with central_agent_session() as agent_db:
+            await agent_connection_manager.disconnect(
+                db=agent_db,
+                cluster_id=cluster.id,
+                reason="revoked",
+            )
+    except DatabaseIdentityError:
+        await agent_connection_manager.disconnect(
+            db=None,
+            cluster_id=cluster.id,
+            reason="revoked",
+        )
 
     return {
         "success": True,

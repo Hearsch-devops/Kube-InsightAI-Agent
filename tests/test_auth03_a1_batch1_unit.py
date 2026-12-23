@@ -16,6 +16,7 @@ from app.services.enrollment_lease_service import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SQL_DIR = REPO_ROOT / "database" / "security"
+MIGRATION_0003 = REPO_ROOT / "alembic" / "versions" / "20261221_0003_auth03_a1_pg_security.py"
 
 
 class TestLeaseTokenHelpers(unittest.TestCase):
@@ -67,7 +68,13 @@ class TestLeaseTokenHelpers(unittest.TestCase):
 
 class TestClusterStatusMatrix(unittest.TestCase):
     def test_revoked_is_terminal(self) -> None:
-        for role in ("svc_central_agent", "svc_ca_signer", "svc_enrollment_admin", "svc_executor"):
+        for role in (
+            "svc_central_agent",
+            "svc_ca_signer",
+            "svc_enrollment_admin",
+            "svc_executor",
+            "kube_insightai_app",
+        ):
             for target in ("pending", "enrolling", "connecting", "connected", "disconnected", "revoked"):
                 self.assertFalse(is_allowed_cluster_status_transition(role, "revoked", target))
 
@@ -76,6 +83,18 @@ class TestClusterStatusMatrix(unittest.TestCase):
         self.assertTrue(is_allowed_cluster_status_transition("svc_central_agent", "connected", "disconnected"))
         self.assertTrue(is_allowed_cluster_status_transition("svc_central_agent", "disconnected", "connected"))
         self.assertFalse(is_allowed_cluster_status_transition("svc_central_agent", "pending", "connected"))
+
+    def test_kube_insightai_app_cannot_bypass_cluster_status_trigger(self) -> None:
+        for old_s in ("pending", "enrolling", "connecting", "connected", "disconnected"):
+            for new_s in ("pending", "enrolling", "connecting", "connected", "disconnected", "revoked"):
+                self.assertFalse(
+                    is_allowed_cluster_status_transition("kube_insightai_app", old_s, new_s)
+                )
+                self.assertFalse(
+                    is_allowed_cluster_status_transition(
+                        "kube_insightai_app", old_s, new_s, via_mark_connecting=True
+                    )
+                )
 
     def test_signer_only_via_mark_connecting(self) -> None:
         self.assertFalse(is_allowed_cluster_status_transition("svc_ca_signer", "pending", "connecting"))
@@ -100,12 +119,13 @@ class TestClusterStatusMatrix(unittest.TestCase):
 
 
 class TestSqlArtifactsPresentAndSafe(unittest.TestCase):
-    def test_all_four_sql_files_exist(self) -> None:
+    def test_all_security_sql_files_exist(self) -> None:
         for fname in (
             "01_pg_security_functions.sql",
             "02_cluster_status_trigger.sql",
             "03_role_privileges.sql",
             "04_inspection_queries_pg17.sql",
+            "08_provision_auth03_roles_REVIEW_ONLY.sql",
         ):
             path = SQL_DIR / fname
             self.assertTrue(path.is_file(), f"Missing {path}")
@@ -118,11 +138,24 @@ class TestSqlArtifactsPresentAndSafe(unittest.TestCase):
         self.assertNotIn("pgcrypto", code.lower())
         self.assertIn("pg_catalog.sha256", funcs)
 
-    def test_trigger_matches_actual_repo_states(self) -> None:
+    def test_trigger_matches_actual_repo_states_and_excludes_app_role(self) -> None:
         trig = (SQL_DIR / "02_cluster_status_trigger.sql").read_text(encoding="utf-8")
         self.assertIn("enrolling", trig)
         self.assertNotIn("'degraded'", trig)
         self.assertNotIn("'offline'", trig)
+        self.assertNotIn("kube_insightai_app", trig)
+
+    def test_migration_0003_revokes_public_on_enrollment_view(self) -> None:
+        src = MIGRATION_0003.read_text(encoding="utf-8")
+        self.assertIn("WITH (security_barrier = true)", src)
+        self.assertIn("REVOKE ALL ON public.v_enrollment_tx_status FROM PUBLIC;", src)
+
+    def test_role_provisioning_sql_has_no_passwords_or_superuser(self) -> None:
+        sql = (SQL_DIR / "08_provision_auth03_roles_REVIEW_ONLY.sql").read_text(encoding="utf-8")
+        code = "\n".join(ln for ln in sql.splitlines() if not ln.lstrip().startswith("--")).upper()
+        self.assertNotIn("PASSWORD", code)
+        self.assertNotIn("ALL PRIVILEGES", code)
+        self.assertIn("REVOKE UPDATE, DELETE, TRUNCATE ON PUBLIC.CLUSTERS FROM KUBE_INSIGHTAI_APP", code)
 
     def test_inspection_queries_are_read_only(self) -> None:
         insp = (SQL_DIR / "04_inspection_queries_pg17.sql").read_text(encoding="utf-8")

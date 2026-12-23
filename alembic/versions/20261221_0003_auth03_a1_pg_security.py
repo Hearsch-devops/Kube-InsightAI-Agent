@@ -133,6 +133,7 @@ def upgrade() -> None:
             "consumed_at, issued_credential_id, created_at, updated_at "
             "FROM public.enrollment_transactions;"
         )
+        op.execute("REVOKE ALL ON public.v_enrollment_tx_status FROM PUBLIC;")
 
 
 def downgrade() -> None:

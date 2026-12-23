@@ -90,6 +90,7 @@ class ActiveAgentSession:
     close_fn: Callable[[int, str], Any]
     agent_version: str = "1.0.0"
     lifecycle_state: str = "authenticated"
+    health_status: str = "healthy"
     revoked: bool = False
     connected_at: datetime = field(default_factory=utc_now)
     last_heartbeat_at: datetime = field(default_factory=utc_now)
@@ -242,7 +243,11 @@ class AgentConnectionManager:
     ) -> bool:
         """Update heartbeat timestamp and health lifecycle state after authoritative DB check."""
         now = utc_now()
-        new_state = "connected" if health_status == "healthy" else "degraded"
+        normalized_health = "healthy" if health_status == "healthy" else "unhealthy"
+        # Connection lifecycle remains "connected" while the agent WebSocket is active.
+        # Agent health is tracked separately in session.health_status and connection_metadata
+        # so clusters.status and cluster_connections.connection_status never emit invalid "degraded".
+        new_state = "connected"
         revoked_detected = False
 
         async with self._lock:
@@ -275,6 +280,9 @@ class AgentConnectionManager:
                             if conn is not None and conn.connection_status != "revoked":
                                 conn.last_heartbeat_at = now
                                 conn.connection_status = new_state
+                                meta = dict(conn.connection_metadata or {})
+                                meta["health_status"] = normalized_health
+                                conn.connection_metadata = meta
                         db.commit()
                 except Exception:
                     try:
@@ -288,6 +296,7 @@ class AgentConnectionManager:
                 if agent_version:
                     session.agent_version = agent_version
                 session.lifecycle_state = new_state
+                session.health_status = normalized_health
                 AGENT_HEARTBEAT_AGE_SECONDS.labels(cluster_id=str(cluster_id)).set(0)
 
         if revoked_detected:

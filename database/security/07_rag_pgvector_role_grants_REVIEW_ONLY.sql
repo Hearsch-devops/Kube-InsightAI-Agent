@@ -11,6 +11,25 @@
 --   - No SUPERUSER grants to application runtime roles.
 --   - No migration/DDL privileges granted to runtime roles.
 --   - Does NOT modify existing Batch 1-5 or AUTH-03-A1 security SQL.
+--
+-- Query validation matrix (verified against repository source):
+--   - public.llm_provider_configs : SELECT, INSERT, UPDATE
+--       app/api/rag_routes.py (rag_health, list_embedding_configs,
+--         set_default_embedding_config, reconcile_documents)
+--       app/rag/pg_embedding_service.py (get_default_embedding_config_row,
+--         save_embedding_provider_config)
+--       No DELETE issued by application code.
+--   - public.rag_documents        : SELECT, INSERT, UPDATE, DELETE
+--       app/api/rag_routes.py (list_documents, remove_document)
+--       app/rag/ingestion.py (ingest_document_pg, mark_stale_for_model_change,
+--         recover_stale_indexing, delete_document_pg)
+--       app/rag/pg_retriever.py (JOIN public.rag_documents)
+--   - public.rag_chunks           : SELECT, INSERT, DELETE
+--       app/rag/ingestion.py (ingest_document_pg does atomic DELETE + INSERT;
+--         mark_stale_for_model_change does SELECT)
+--       app/rag/pg_retriever.py (SELECT FROM public.rag_chunks)
+--       No UPDATE issued by application code (omitted for strict least privilege).
+--   - Sequences: None required (all three tables use UUID primary keys).
 
 -- 1. Explicitly revoke PUBLIC access on the three new RAG tables.
 REVOKE ALL ON public.llm_provider_configs FROM PUBLIC;
@@ -18,18 +37,17 @@ REVOKE ALL ON public.rag_documents        FROM PUBLIC;
 REVOKE ALL ON public.rag_chunks           FROM PUBLIC;
 
 -- 2. Central agent runtime role (svc_central_agent — verified in database/security/*.sql)
---    Reads/writes RAG documents, chunks, and provider configs.
---    No TRUNCATE, no REFERENCES, no TRIGGER, no DDL.
+--    No TRUNCATE, no REFERENCES, no TRIGGER, no DDL, no unused UPDATE on rag_chunks.
+GRANT SELECT, INSERT, UPDATE
+    ON public.llm_provider_configs
+    TO svc_central_agent;
+
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON public.rag_documents
     TO svc_central_agent;
 
-GRANT SELECT, INSERT, UPDATE, DELETE
+GRANT SELECT, INSERT, DELETE
     ON public.rag_chunks
-    TO svc_central_agent;
-
-GRANT SELECT, INSERT, UPDATE
-    ON public.llm_provider_configs
     TO svc_central_agent;
 
 -- 3. Explicitly deny RAG access to isolated boundary roles.
@@ -45,9 +63,10 @@ REVOKE ALL ON public.rag_chunks           FROM svc_ca_signer, svc_executor;
 --      WHERE rolname IN ('appadmin', 'kube_insightai_app', 'svc_central_agent', 'svc_db_migrator');
 --
 --    If `kube_insightai_app` is the active runtime login role in production:
---      GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_documents        TO kube_insightai_app;
---      GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_chunks           TO kube_insightai_app;
+--      GRANT USAGE ON SCHEMA public TO kube_insightai_app;
 --      GRANT SELECT, INSERT, UPDATE         ON public.llm_provider_configs TO kube_insightai_app;
+--      GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_documents        TO kube_insightai_app;
+--      GRANT SELECT, INSERT, DELETE         ON public.rag_chunks           TO kube_insightai_app;
 --
 --    Ownership: tables should remain owned by `svc_db_migrator` (NOLOGIN).
 --    If `appadmin` is the DBA/admin owner role in production, confirm whether
