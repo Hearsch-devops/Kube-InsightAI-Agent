@@ -864,6 +864,14 @@ AUTH03_A1_TABLE_NAMES = frozenset(
     }
 )
 
+RAG_PGVECTOR_TABLE_NAMES = frozenset(
+    {
+        "llm_provider_configs",
+        "rag_documents",
+        "rag_chunks",
+    }
+)
+
 
 
 class EnrollmentTransaction(Base):
@@ -1036,6 +1044,7 @@ def _build_legacy_metadata() -> MetaData:
             source_table.name in MULTI_CLUSTER_TABLE_NAMES
             or source_table.name in INCIDENT_MEMORY_TABLE_NAMES
             or source_table.name in AUTH03_A1_TABLE_NAMES
+            or source_table.name in RAG_PGVECTOR_TABLE_NAMES
         ):
             continue
 
