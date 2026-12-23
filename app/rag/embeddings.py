@@ -17,7 +17,7 @@ from app.llm.config_service import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 DEFAULT_EMBEDDING_MODEL = "models/gemini-embedding-001"
 
 #DEFAULT_BASE_URL = "https://llmfoundry.straive.com/gemini/v1beta/openai"
