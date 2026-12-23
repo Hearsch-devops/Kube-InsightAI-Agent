@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db, require_roles
@@ -119,17 +119,77 @@ def _resolve_cluster_id(db: Session, cluster_id: str | None) -> str | None:
     return cleaned
 
 
+_REQUIRED_RAG_TABLES = ("llm_provider_configs", "rag_documents", "rag_chunks")
+_TARGET_MIGRATION_REVISION = "20261223_0005"
+
+
 @router.get("/health")
 def rag_health(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     del current_user  # authenticated access enforced
-    default_cfg: dict[str, Any] | None = None
+    bind = db.get_bind()
+    is_pg = bind.dialect.name == "postgresql"
+
+    # 1. Inspect required RAG schema tables.
     try:
-        default_cfg = get_default_embedding_config_row(db).to_safe_dict()
+        existing_tables = set(inspect(bind).get_table_names(schema="public" if is_pg else None))
     except Exception:
-        default_cfg = None
+        existing_tables = set()
+    present_tables = [t for t in _REQUIRED_RAG_TABLES if t in existing_tables]
+    missing_tables = [t for t in _REQUIRED_RAG_TABLES if t not in existing_tables]
+    schema_provisioned = len(missing_tables) == 0
+
+    # 2. Check live Alembic revision.
+    alembic_revision: str | None = None
+    try:
+        alembic_revision = db.execute(
+            text("SELECT version_num FROM public.alembic_version LIMIT 1" if is_pg else "SELECT version_num FROM alembic_version LIMIT 1")
+        ).scalar_one_or_none()
+    except Exception:
+        alembic_revision = None
+
+    # 3. Check pgvector extension status (PostgreSQL only).
+    if is_pg:
+        try:
+            ext_version = db.execute(
+                text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+            ).scalar_one_or_none()
+            pgvector_extension = {
+                "installed": ext_version is not None,
+                "version": str(ext_version) if ext_version is not None else None,
+                "status": "available" if ext_version is not None else "missing",
+            }
+        except Exception:
+            pgvector_extension = {"installed": False, "version": None, "status": "unavailable"}
+    else:
+        pgvector_extension = {"installed": False, "version": None, "status": "unavailable"}
+
+    # 4. Read default embedding provider config safely.
+    default_cfg: dict[str, Any] | None = None
+    if schema_provisioned:
+        try:
+            default_cfg = get_default_embedding_config_row(db).to_safe_dict()
+        except Exception:
+            default_cfg = None
+
+    migration_applied = schema_provisioned and alembic_revision == _TARGET_MIGRATION_REVISION
+    migration_status = "applied" if migration_applied else "pending"
+
+    if not schema_provisioned:
+        operational_readiness = "not_ready"
+        readiness_reason = f"RAG schema is not provisioned (migration {_TARGET_MIGRATION_REVISION} pending)."
+    elif is_pg and not pgvector_extension["installed"]:
+        operational_readiness = "not_ready"
+        readiness_reason = "pgvector extension ('vector') is not installed."
+    elif default_cfg is None:
+        operational_readiness = "not_ready"
+        readiness_reason = "No default embedding provider configured."
+    else:
+        operational_readiness = "ready"
+        readiness_reason = "RAG schema provisioned and default embedding provider configured."
+
     return {
         "backend": get_active_rag_backend(),
         "pgvector_rag_enabled": is_pgvector_rag_enabled(),
@@ -137,6 +197,19 @@ def rag_health(
         "embedding_config_authority": "llm_provider_configs",
         "default_embedding_config": default_cfg,
         "chroma_retained": True,
+        "alembic_revision": alembic_revision,
+        "target_migration_revision": _TARGET_MIGRATION_REVISION,
+        "migration_status": migration_status,
+        "operational_readiness": operational_readiness,
+        "readiness_reason": readiness_reason,
+        "pgvector_extension": pgvector_extension,
+        "schema_tables": {
+            "required": list(_REQUIRED_RAG_TABLES),
+            "present": present_tables,
+            "missing": missing_tables,
+            "provisioned": schema_provisioned,
+        },
+        "evaluation_status": "not_run",
     }
 
 
