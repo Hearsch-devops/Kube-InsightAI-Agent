@@ -89,6 +89,7 @@ def create_access_token(
 
     payload = {
         "sub": str(user.id),
+        "tv": int(getattr(user, "token_version", 1) or 1),
         "iat": now,
         "exp": now + timedelta(minutes=duration),
     }
@@ -134,6 +135,11 @@ def get_current_user(
     user = db.get(User, user_id)
 
     if user is None or not user.is_active:
+        raise unauthorized
+
+    expected_tv = int(getattr(user, "token_version", 1) or 1)
+    token_tv = payload.get("tv")
+    if token_tv is not None and int(token_tv) != expected_tv:
         raise unauthorized
 
     return user

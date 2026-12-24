@@ -327,6 +327,7 @@ def reset_user_password(
 
     try:
         user.password_hash = hash_password(payload.new_password)
+        user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
 
         record_audit(
             db,
@@ -371,6 +372,8 @@ def change_user_role(
 
     old_role = user.role
     user.role = payload.role
+    if old_role != payload.role:
+        user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
 
     record_audit(
         db,
@@ -411,6 +414,8 @@ def change_user_status(
 
     old_status = user.is_active
     user.is_active = payload.is_active
+    if old_status and not payload.is_active:
+        user.token_version = int(getattr(user, "token_version", 1) or 1) + 1
 
     record_audit(
         db,

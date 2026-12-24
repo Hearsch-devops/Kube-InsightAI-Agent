@@ -29,6 +29,7 @@ from app.database import (
     utc_now,
 )
 from app.monitoring.incident_metrics import INCIDENT_AUTH_DENIALS_TOTAL
+from app.services.blast_radius import enforce_approval_ttl, enforce_deletion_rate_limit
 from app.services.cluster_registry import (
     ClusterAccessDeniedError,
     ClusterNotFoundError,
@@ -575,6 +576,9 @@ def execute_proposal(
             status_code=400,
             detail="This action is not supported by the Executor.",
         )
+
+    enforce_approval_ttl(proposal)
+    enforce_deletion_rate_limit(db, proposal)
 
     def notify_requester(
         event_type: str,

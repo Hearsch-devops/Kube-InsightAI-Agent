@@ -72,3 +72,13 @@ def get_me(
         role=current_user.role,
         is_active=current_user.is_active,
     )
+
+@router.post("/logout")
+def logout(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    """Revoke all active JWTs for the signed-in user by bumping token_version."""
+    current_user.token_version = int(getattr(current_user, "token_version", 1) or 1) + 1
+    db.commit()
+    return {"message": "Logged out successfully."}

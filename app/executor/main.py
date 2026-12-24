@@ -23,6 +23,11 @@ from app.database import (
     User,
 )
 
+from app.services.blast_radius import (
+    enforce_approval_ttl,
+    enforce_deletion_rate_limit,
+    verify_target_uid,
+)
 from app.executor.service import (
     ExecutionValidationError,
     claim_proposal_for_execution,
@@ -132,6 +137,14 @@ def verify_authenticated_user(
         raise HTTPException(
             status_code=403,
             detail="The authenticated user is missing or inactive.",
+        )
+
+    expected_tv = int(getattr(user, "token_version", 1) or 1)
+    token_tv = payload.get("tv")
+    if token_tv is not None and int(token_tv) != expected_tv:
+        raise HTTPException(
+            status_code=401,
+            detail="User token has been revoked. Please sign in again.",
         )
 
     if user.role not in ("admin", "approver"):
@@ -244,6 +257,10 @@ def execute_pod_deletion(
             detail=str(exc),
         ) from exc
 
+    # Enforce approval TTL and per-namespace deletion rate limit before claiming.
+    enforce_approval_ttl(proposal)
+    enforce_deletion_rate_limit(db, proposal)
+
     # Atomically claim the proposal before any Kubernetes operation.
     try:
         claim_proposal_for_execution(
@@ -280,6 +297,13 @@ def execute_pod_deletion(
 
         if proposal.action == "delete_pod":
             pod_name = proposal.resource_name
+
+            if getattr(proposal, "target_uid", None):
+                live_pod = core_v1.read_namespaced_pod(
+                    name=pod_name,
+                    namespace=proposal.namespace,
+                )
+                verify_target_uid(proposal, live_pod.metadata.uid)
 
             core_v1.delete_namespaced_pod(
                 name=pod_name,
@@ -458,6 +482,9 @@ def execute_deployment_deletion(
             detail=str(exc),
         ) from exc
 
+    enforce_approval_ttl(proposal)
+    enforce_deletion_rate_limit(db, proposal)
+
     try:
         claim_proposal_for_execution(
             db=db,
@@ -485,6 +512,13 @@ def execute_deployment_deletion(
 
     try:
         apps_v1 = load_kubernetes_apps_client()
+
+        if getattr(proposal, "target_uid", None):
+            live_dep = apps_v1.read_namespaced_deployment(
+                name=proposal.resource_name,
+                namespace=proposal.namespace,
+            )
+            verify_target_uid(proposal, live_dep.metadata.uid)
 
         apps_v1.delete_namespaced_deployment(
             name=proposal.resource_name,
