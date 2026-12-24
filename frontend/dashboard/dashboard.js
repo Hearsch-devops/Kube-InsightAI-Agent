@@ -128,32 +128,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     showDashboard();
 
-    // Settings — User Management
+    // Settings & Access Management — Pearl White V2
     const usersTableBody = document.getElementById("usersTableBody");
     const usersStatus = document.getElementById("usersStatus");
     const addUserButton = document.getElementById("addUserButton");
-    // Admin Password Management
-    const passwordManagementPanel = document.getElementById(
-        "passwordManagementPanel"
-    );
-    const passwordUserSelect = document.getElementById(
-        "passwordUserSelect"
-    );
-    const adminPasswordForm = document.getElementById(
-        "adminPasswordForm"
-    );
-    const adminNewPassword = document.getElementById(
-        "adminNewPassword"
-    );
-    const adminConfirmPassword = document.getElementById(
-        "adminConfirmPassword"
-    );
-    const updatePasswordButton = document.getElementById(
-        "updatePasswordButton"
-    );
-    const passwordUpdateStatus = document.getElementById(
-        "passwordUpdateStatus"
-    );
     const addUserPanel = document.getElementById("addUserPanel");
     const addUserForm = document.getElementById("addUserForm");
     const addUserStatus = document.getElementById("addUserStatus");
@@ -1477,7 +1455,75 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadInvestigationHistory();
     }
     
+    // ==========================================
+    // SETTINGS & ACCESS MANAGEMENT (PEARL V2)
+    // ==========================================
+
     let cachedAdminClusters = [];
+    let cachedAdminUsers = [];
+    let activeDrawerUserId = null;
+    let activeDrawerTab = "access";
+    let samDeleteArmed = false;
+
+    const samSearchInput = document.getElementById("samSearchInput");
+    const samRoleFilter = document.getElementById("samRoleFilter");
+    const samStatusFilter = document.getElementById("samStatusFilter");
+    const samUsersView = document.getElementById("samUsersView");
+    const samAuditView = document.getElementById("samAuditView");
+    const samAuditTableBody = document.getElementById("samAuditTableBody");
+    const samAuditStatus = document.getElementById("samAuditStatus");
+    const samRefreshAuditBtn = document.getElementById("samRefreshAuditBtn");
+    const samOverlay = document.getElementById("samOverlay");
+    const samUserDrawer = document.getElementById("samUserDrawer");
+    const samDrawerAvatar = document.getElementById("samDrawerAvatar");
+    const samDrawerTitle = document.getElementById("samDrawerTitle");
+    const samDrawerSubtitle = document.getElementById("samDrawerSubtitle");
+    const samDrawerStatus = document.getElementById("samDrawerStatus");
+    const samDrawerRoleSelect = document.getElementById("samDrawerRoleSelect");
+    const samDrawerActiveToggle = document.getElementById("samDrawerActiveToggle");
+    const samDrawerStatusHint = document.getElementById("samDrawerStatusHint");
+    const samDrawerBindingsList = document.getElementById("samDrawerBindingsList");
+    const samResetPw1 = document.getElementById("samResetPw1");
+    const samResetPw2 = document.getElementById("samResetPw2");
+    const samDeleteUserBtn = document.getElementById("samDeleteUserBtn");
+    const samDeleteConfirmRow = document.getElementById("samDeleteConfirmRow");
+    const samSaveDrawerBtn = document.getElementById("samSaveDrawerBtn");
+    const samCancelDrawerBtn = document.getElementById("samCancelDrawerBtn");
+    const samCloseDrawerBtn = document.getElementById("samCloseDrawerBtn");
+    const samCloseModalBtn = document.getElementById("samCloseModalBtn");
+    const samToast = document.getElementById("samToast");
+
+    function showSamToast(message) {
+        if (!samToast) return;
+        samToast.textContent = message;
+        samToast.classList.add("show");
+        clearTimeout(showSamToast._timer);
+        showSamToast._timer = setTimeout(() => samToast.classList.remove("show"), 2600);
+    }
+
+    function setSamInlineStatus(el, message, kind) {
+        if (!el) return;
+        el.textContent = message || "";
+        el.classList.remove("error", "success");
+        if (kind) el.classList.add(kind);
+    }
+
+    function samInitials(username) {
+        const clean = String(username || "U").trim();
+        return clean.slice(0, 2).toUpperCase();
+    }
+
+    function samRoleLabel(role) {
+        if (role === "admin") return "Admin";
+        if (role === "approver") return "Approver";
+        return "Standard User";
+    }
+
+    function samRoleClass(role) {
+        if (role === "admin") return "admin";
+        if (role === "approver") return "approver";
+        return "user";
+    }
 
     async function loadAdminClusters() {
         try {
@@ -1496,7 +1542,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         containerEl.replaceChildren();
         if (!clusters || clusters.length === 0) {
             const empty = document.createElement("span");
-            empty.className = "cluster-access-muted";
+            empty.className = "kvi-sam-empty-inline";
             empty.textContent = "No active clusters available.";
             containerEl.appendChild(empty);
             return;
@@ -1507,26 +1553,35 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         clusters.forEach(cluster => {
+            const cid = String(cluster.id);
+            const checked = existingMap.has(cid);
             const row = document.createElement("div");
-            row.className = "cluster-binding-row";
+            row.className = "kvi-sam-binding-row" + (checked ? " checked" : "");
 
             const label = document.createElement("label");
-            label.className = "cluster-binding-label";
+            label.className = "kvi-sam-binding-left";
 
             const checkbox = document.createElement("input");
             checkbox.type = "checkbox";
-            checkbox.dataset.clusterId = String(cluster.id);
-            checkbox.checked = existingMap.has(String(cluster.id));
+            checkbox.dataset.clusterId = cid;
+            checkbox.checked = checked;
 
-            const nameSpan = document.createElement("span");
-            nameSpan.textContent = cluster.name;
+            const textWrap = document.createElement("span");
+            textWrap.textContent = cluster.name || cid;
 
-            label.append(checkbox, nameSpan);
+            const envSpan = document.createElement("span");
+            envSpan.className = "kvi-sam-binding-env";
+            envSpan.textContent = cluster.connection_method === "local"
+                ? "in-cluster · primary"
+                : `${cluster.connection_method || "remote"} · ${cluster.status || "active"}`;
+            textWrap.appendChild(envSpan);
+
+            label.append(checkbox, textWrap);
 
             const roleSelect = document.createElement("select");
-            roleSelect.className = "cluster-binding-role";
-            roleSelect.dataset.clusterId = String(cluster.id);
-            roleSelect.disabled = !checkbox.checked;
+            roleSelect.className = "kvi-sam-binding-role";
+            roleSelect.dataset.clusterId = cid;
+            roleSelect.disabled = !checked;
             [
                 { value: "user", text: "User" },
                 { value: "approver", text: "Approver" },
@@ -1537,10 +1592,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                 o.textContent = opt.text;
                 roleSelect.appendChild(o);
             });
-            roleSelect.value = existingMap.get(String(cluster.id)) || "user";
+            roleSelect.value = existingMap.get(cid) || "user";
 
             checkbox.addEventListener("change", () => {
                 roleSelect.disabled = !checkbox.checked;
+                row.classList.toggle("checked", checkbox.checked);
             });
 
             row.append(label, roleSelect);
@@ -1563,33 +1619,212 @@ document.addEventListener("DOMContentLoaded", async () => {
         return bindings;
     }
 
-    function openManageUserClusters(user) {
-        const panel = document.getElementById("manageUserClustersPanel");
-        const heading = document.getElementById("manageClustersHeading");
-        const userIdInput = document.getElementById("manageClustersUserId");
-        const listEl = document.getElementById("manageUserClustersList");
-        const statusEl = document.getElementById("manageClustersStatus");
-        if (!panel || !userIdInput || !listEl) return;
+    function renderSamKpis() {
+        const total = cachedAdminUsers.length;
+        const admins = cachedAdminUsers.filter(u => u.role === "admin").length;
+        const approvers = cachedAdminUsers.filter(u => u.role === "approver").length;
+        const bindings = cachedAdminUsers.reduce(
+            (sum, u) => sum + ((u.cluster_bindings || []).length),
+            0
+        );
+        const setText = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = String(val);
+        };
+        setText("samTabUserCount", total);
+        setText("samKpiTotal", total);
+        setText("samKpiAdmins", admins);
+        setText("samKpiApprovers", approvers);
+        setText("samKpiBindings", bindings);
+    }
 
-        heading.textContent = `Cluster Access — ${user.username}`;
-        userIdInput.value = String(user.id);
-        statusEl.textContent = "";
-        panel.classList.remove("hidden");
+    function renderUsersTable() {
+        if (!usersTableBody) return;
+        usersTableBody.replaceChildren();
+
+        const currentUser = window.KubeAuth.getUser();
+        const q = (samSearchInput?.value || "").trim().toLowerCase();
+        const roleFilter = samRoleFilter?.value || "";
+        const statusFilter = samStatusFilter?.value || "";
+
+        const filtered = cachedAdminUsers.filter(u => {
+            if (roleFilter && u.role !== roleFilter) return false;
+            if (statusFilter === "active" && !u.is_active) return false;
+            if (statusFilter === "disabled" && u.is_active) return false;
+            if (q) {
+                const clusterNames = (u.cluster_bindings || [])
+                    .map(b => b.cluster_name || b.cluster_id || "")
+                    .join(" ")
+                    .toLowerCase();
+                if (!String(u.username || "").toLowerCase().includes(q) && !clusterNames.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        if (!filtered.length) {
+            const row = document.createElement("tr");
+            const td = document.createElement("td");
+            td.colSpan = 5;
+            td.className = "kvi-sam-empty";
+            td.textContent = cachedAdminUsers.length
+                ? "No users match your current filters."
+                : "No registered users found.";
+            row.appendChild(td);
+            usersTableBody.appendChild(row);
+            return;
+        }
+
+        filtered.forEach(user => {
+            const row = document.createElement("tr");
+            const rClass = samRoleClass(user.role);
+
+            // User cell
+            const userTd = document.createElement("td");
+            const userCell = document.createElement("div");
+            userCell.className = "kvi-sam-user-cell";
+            const avatar = document.createElement("div");
+            avatar.className = `kvi-sam-avatar ${rClass}`;
+            avatar.textContent = samInitials(user.username);
+            const info = document.createElement("div");
+            const nameLine = document.createElement("div");
+            nameLine.className = "kvi-sam-user-name";
+            nameLine.textContent = user.username;
+            if (currentUser && String(currentUser.id) === String(user.id)) {
+                const you = document.createElement("span");
+                you.className = "kvi-sam-you-tag";
+                you.textContent = "You";
+                nameLine.appendChild(you);
+            }
+            const sub = document.createElement("div");
+            sub.className = "kvi-sam-user-sub";
+            sub.textContent = `ID #${user.id}`;
+            info.append(nameLine, sub);
+            userCell.append(avatar, info);
+            userTd.appendChild(userCell);
+
+            // Role cell
+            const roleTd = document.createElement("td");
+            const rolePill = document.createElement("span");
+            rolePill.className = `kvi-sam-pill kvi-sam-pill-role-${rClass}`;
+            rolePill.textContent = samRoleLabel(user.role);
+            roleTd.appendChild(rolePill);
+
+            // Cluster access cell
+            const clusterTd = document.createElement("td");
+            const chips = document.createElement("div");
+            chips.className = "kvi-sam-chips";
+            const bindings = user.cluster_bindings || [];
+            if (!bindings.length) {
+                const none = document.createElement("span");
+                none.className = "kvi-sam-none";
+                none.textContent = "No clusters assigned";
+                chips.appendChild(none);
+            } else {
+                bindings.forEach(b => {
+                    const chip = document.createElement("span");
+                    chip.className = "kvi-sam-chip";
+                    chip.append(document.createTextNode(b.cluster_name || b.cluster_id));
+                    const roleBadge = document.createElement("span");
+                    roleBadge.className = "kvi-sam-chip-role";
+                    roleBadge.textContent = b.role || "user";
+                    chip.appendChild(roleBadge);
+                    chips.appendChild(chip);
+                });
+            }
+            clusterTd.appendChild(chips);
+
+            // Status cell
+            const statusTd = document.createElement("td");
+            const statusPill = document.createElement("span");
+            statusPill.className = `kvi-sam-pill ${user.is_active ? "kvi-sam-pill-active" : "kvi-sam-pill-disabled"}`;
+            const dot = document.createElement("span");
+            dot.className = "kvi-sam-dot";
+            statusPill.append(dot, document.createTextNode(user.is_active ? "Active" : "Disabled"));
+            statusTd.appendChild(statusPill);
+
+            // Action cell
+            const actionTd = document.createElement("td");
+            const manageBtn = document.createElement("button");
+            manageBtn.type = "button";
+            manageBtn.className = "kvi-sam-btn-ghost-sm";
+            manageBtn.textContent = "Manage";
+            manageBtn.addEventListener("click", () => openSamDrawer(user));
+            actionTd.appendChild(manageBtn);
+
+            row.append(userTd, roleTd, clusterTd, statusTd, actionTd);
+            usersTableBody.appendChild(row);
+        });
+    }
+
+    function setSamDrawerTab(tab) {
+        activeDrawerTab = tab;
+        samDeleteArmed = false;
+        if (samDeleteUserBtn) samDeleteUserBtn.textContent = "Delete Account";
+        setSamInlineStatus(samDrawerStatus, "", "");
+        document.querySelectorAll("[data-sam-drawer-tab]").forEach(btn => {
+            btn.classList.toggle("active", btn.dataset.samDrawerTab === tab);
+        });
+        document.querySelectorAll("[data-sam-drawer-pane]").forEach(pane => {
+            pane.classList.toggle("hidden", pane.dataset.samDrawerPane !== tab);
+        });
+        if (samSaveDrawerBtn) {
+            samSaveDrawerBtn.textContent = tab === "security" ? "Update Password" : "Save Changes";
+            samSaveDrawerBtn.classList.toggle("hidden", tab === "danger");
+        }
+    }
+
+    function closeSamOverlays() {
+        if (samOverlay) samOverlay.classList.remove("open");
+        if (samUserDrawer) {
+            samUserDrawer.classList.remove("open");
+            samUserDrawer.setAttribute("aria-hidden", "true");
+        }
+        if (addUserPanel) addUserPanel.classList.add("hidden");
+        activeDrawerUserId = null;
+        samDeleteArmed = false;
+    }
+
+    function openSamDrawer(user) {
+        if (!samUserDrawer || !user) return;
+        activeDrawerUserId = user.id;
+        const rClass = samRoleClass(user.role);
+        if (samDrawerAvatar) {
+            samDrawerAvatar.className = `kvi-sam-avatar ${rClass}`;
+            samDrawerAvatar.textContent = samInitials(user.username);
+        }
+        if (samDrawerTitle) samDrawerTitle.textContent = user.username;
+        if (samDrawerSubtitle) {
+            samDrawerSubtitle.textContent = `${samRoleLabel(user.role)} · ${user.is_active ? "Active account" : "Disabled account"}`;
+        }
+        if (samDrawerRoleSelect) samDrawerRoleSelect.value = user.role || "user";
+        if (samDrawerActiveToggle) samDrawerActiveToggle.checked = Boolean(user.is_active);
+        if (samDrawerStatusHint) {
+            samDrawerStatusHint.textContent = user.is_active
+                ? "User can sign in and access assigned clusters."
+                : "Sign-in is blocked while disabled.";
+        }
+        if (samResetPw1) samResetPw1.value = "";
+        if (samResetPw2) samResetPw2.value = "";
+        setSamDrawerTab("access");
+        if (samOverlay) samOverlay.classList.add("open");
+        samUserDrawer.classList.add("open");
+        samUserDrawer.setAttribute("aria-hidden", "false");
 
         loadAdminClusters().then(clusters => {
-            renderClusterBindingCheckboxes(listEl, clusters, user.cluster_bindings || []);
+            renderClusterBindingCheckboxes(
+                samDrawerBindingsList,
+                clusters,
+                user.cluster_bindings || []
+            );
         });
     }
 
     async function loadRegisteredUsers() {
-        usersStatus.textContent = "Loading registered users...";
-        usersTableBody.replaceChildren();
-
+        if (usersStatus) usersStatus.textContent = "Loading registered users...";
         try {
-            const response = await window.KubeAuth.apiFetch(
-                "/api/admin/users"
-            );
-
+            const response = await window.KubeAuth.apiFetch("/api/admin/users");
             if (!response.ok) {
                 throw new Error(
                     response.status === 403
@@ -1597,246 +1832,276 @@ document.addEventListener("DOMContentLoaded", async () => {
                         : `Failed to load users (HTTP ${response.status}).`
                 );
             }
-
             const users = await response.json();
-
-            // Populate Password Management user dropdown
-            passwordUserSelect.replaceChildren();
-
-            const defaultOption = document.createElement("option");
-            defaultOption.value = "";
-            defaultOption.textContent = "Select a user";
-            passwordUserSelect.appendChild(defaultOption);
-
-            users.forEach(user => {
-                const option = document.createElement("option");
-
-                option.value = user.id;
-                option.textContent = `${user.username} (${user.role})`;
-
-                passwordUserSelect.appendChild(option);
-            });
-
-            if (users.length === 0) {
-                usersStatus.textContent = "No registered users found.";
-                return;
-            }
-
-            usersStatus.textContent =
-                `${users.length} registered user(s).`;
-
-            users.forEach(user => {
-                const row = document.createElement("tr");
-
-                const usernameCell = document.createElement("td");
-                usernameCell.textContent = user.username;
-
-                const roleCell = document.createElement("td");
-                roleCell.textContent =
-                    user.role === "admin" ? "Admin" :
-                    user.role === "approver" ? "Approver" :
-                    "Standard User";
-
-                const clustersCell = document.createElement("td");
-                clustersCell.className = "cluster-access-cell";
-                const bindingsWrap = document.createElement("div");
-                bindingsWrap.className = "cluster-access-badges";
-                const userBindings = Array.isArray(user.cluster_bindings) ? user.cluster_bindings : [];
-                if (userBindings.length === 0) {
-                    const noneSpan = document.createElement("span");
-                    noneSpan.className = "cluster-access-muted";
-                    noneSpan.textContent = "None";
-                    bindingsWrap.appendChild(noneSpan);
-                } else {
-                    userBindings.forEach(b => {
-                        const badge = document.createElement("span");
-                        badge.className = "cluster-access-badge";
-                        const shortRole = b.role === "admin" ? "admin" : b.role === "approver" ? "approver" : "user";
-                        badge.textContent = `${b.cluster_name} (${shortRole})`;
-                        bindingsWrap.appendChild(badge);
-                    });
-                }
-                const manageBtn = document.createElement("button");
-                manageBtn.type = "button";
-                manageBtn.className = "cluster-manage-button";
-                manageBtn.textContent = "Manage";
-                manageBtn.addEventListener("click", () => openManageUserClusters(user));
-                clustersCell.append(bindingsWrap, manageBtn);
-
-                const statusCell = document.createElement("td");
-                statusCell.textContent =
-                    user.is_active ? "Active" : "Inactive";
-
-                const actionCell = document.createElement("td");
-                const deleteButton = document.createElement("button");
-
-                deleteButton.type = "button";
-                deleteButton.textContent = "Delete";
-                deleteButton.className = "settings-delete-button";
-
-                const currentUser = window.KubeAuth.getUser();
-
-                if (currentUser && currentUser.id === user.id) {
-                    deleteButton.disabled = true;
-                    deleteButton.title = "You cannot delete your own account";
-                }
-
-                deleteButton.addEventListener("click", async () => {
-                    const confirmed = window.confirm(
-                        `Permanently delete user "${user.username}"?\n\n` +
-                        "This cannot be undone. Users with investigation history " +
-                        "cannot be deleted."
-                    );
-
-                    if (!confirmed) return;
-
-                    deleteButton.disabled = true;
-
-                    try {
-                        const response = await window.KubeAuth.apiFetch(
-                            `/api/admin/users/${user.id}`,
-                            { method: "DELETE" }
-                        );
-
-                        const result = await response.json().catch(() => ({}));
-
-                        if (!response.ok) {
-                            throw new Error(
-                                typeof result.detail === "string"
-                                    ? result.detail
-                                    : `Deletion failed (HTTP ${response.status}).`
-                            );
-                        }
-
-                        await loadRegisteredUsers();
-                    } catch (error) {
-                        window.alert(error.message || "Unable to delete user.");
-                        deleteButton.disabled = false;
-                    }
-                });
-
-                actionCell.appendChild(deleteButton);
-                
-                row.append(
-                    usernameCell,
-                    roleCell,
-                    clustersCell,
-                    statusCell,
-                    actionCell
-                );
-
-                usersTableBody.appendChild(row);
-            });
+            cachedAdminUsers = Array.isArray(users) ? users : [];
+            if (usersStatus) usersStatus.textContent = "";
+            renderSamKpis();
+            renderUsersTable();
         } catch (error) {
             console.error("Failed to load registered users:", error);
-            usersStatus.textContent =
-                error.message || "Unable to load registered users.";
+            if (usersStatus) {
+                usersStatus.textContent = error.message || "Unable to load registered users.";
+            }
+            if (usersTableBody) usersTableBody.replaceChildren();
         }
     }
 
-    // Admin Password Management
-    adminPasswordForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const userId = passwordUserSelect.value;
-        const newPassword = adminNewPassword.value;
-        const confirmPassword = adminConfirmPassword.value;
-
-        passwordUpdateStatus.textContent = "";
-
-        if (!userId) {
-            passwordUpdateStatus.textContent = "Please select a user.";
-            return;
-        }
-
-        if (newPassword !== confirmPassword) {
-            passwordUpdateStatus.textContent =
-                "Passwords do not match.";
-            return;
-        }
-
-        if (newPassword.length < 12 || newPassword.length > 128) {
-            passwordUpdateStatus.textContent =
-                "Password must be between 12 and 128 characters.";
-            return;
-        }
-
-        updatePasswordButton.disabled = true;
-        updatePasswordButton.textContent = "Updating...";
-
+    async function loadSamAuditLogs() {
+        if (!samAuditTableBody) return;
+        if (samAuditStatus) samAuditStatus.textContent = "Loading access logs...";
+        samAuditTableBody.replaceChildren();
         try {
-            const response = await window.KubeAuth.apiFetch(
-                `/api/admin/users/${userId}/password`,
-                {
-                    method: "PUT",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        new_password: newPassword
-                    })
-                }
-            );
-
-            const result = await response.json().catch(() => ({}));
-
+            const response = await window.KubeAuth.apiFetch("/api/admin/audit?limit=50");
             if (!response.ok) {
                 throw new Error(
-                    typeof result.detail === "string"
-                        ? result.detail
-                        : `Password update failed (HTTP ${response.status}).`
+                    response.status === 403
+                        ? "Admin or Approver access required to view access logs."
+                        : `Failed to load audit logs (HTTP ${response.status}).`
                 );
             }
-
-            passwordUpdateStatus.textContent =
-                result.message || "Password updated successfully.";
-
-            adminPasswordForm.reset();
-
+            const payload = await response.json();
+            const items = Array.isArray(payload.items) ? payload.items : [];
+            if (samAuditStatus) samAuditStatus.textContent = "";
+            if (!items.length) {
+                const row = document.createElement("tr");
+                const td = document.createElement("td");
+                td.colSpan = 4;
+                td.className = "kvi-sam-empty";
+                td.textContent = "No audit events recorded yet.";
+                row.appendChild(td);
+                samAuditTableBody.appendChild(row);
+                return;
+            }
+            items.forEach(ev => {
+                const row = document.createElement("tr");
+                const tsTd = document.createElement("td");
+                tsTd.textContent = ev.created_at
+                    ? new Date(ev.created_at).toLocaleString()
+                    : "-";
+                const actorTd = document.createElement("td");
+                const strong = document.createElement("strong");
+                strong.textContent = ev.actor || "system";
+                actorTd.appendChild(strong);
+                const eventTd = document.createElement("td");
+                const badge = document.createElement("span");
+                badge.className = "kvi-sam-audit-event";
+                badge.textContent = ev.event_type || "event";
+                eventTd.appendChild(badge);
+                const detTd = document.createElement("td");
+                detTd.className = "kvi-sam-audit-details";
+                detTd.textContent = ev.details ? JSON.stringify(ev.details) : "-";
+                row.append(tsTd, actorTd, eventTd, detTd);
+                samAuditTableBody.appendChild(row);
+            });
         } catch (error) {
-            console.error("Password update failed:", error);
-
-            passwordUpdateStatus.textContent =
-                error.message || "Unable to update password.";
-
-        } finally {
-            updatePasswordButton.disabled = false;
-            updatePasswordButton.textContent = "Update Password";
+            if (samAuditStatus) {
+                samAuditStatus.textContent = error.message || "Unable to load access logs.";
+            }
         }
-    });
+    }
 
-    addUserButton.addEventListener("click", () => {
-        addUserForm.reset();
-        addUserStatus.textContent = "";
-        addUserPanel.classList.remove("hidden");
-        const addClustersList = document.getElementById("newUserClustersList");
-        loadAdminClusters().then(clusters => {
-            renderClusterBindingCheckboxes(addClustersList, clusters, []);
+    // Sub-tabs (Users & Roles / Access Logs)
+    document.querySelectorAll("[data-sam-tab]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const tab = btn.dataset.samTab;
+            document.querySelectorAll("[data-sam-tab]").forEach(b => {
+                const active = b.dataset.samTab === tab;
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-selected", active ? "true" : "false");
+            });
+            if (samUsersView) samUsersView.classList.toggle("hidden", tab !== "users");
+            if (samAuditView) samAuditView.classList.toggle("hidden", tab !== "audit");
+            if (tab === "audit") loadSamAuditLogs();
         });
-        document.getElementById("newUsername").focus();
     });
 
-    cancelAddUserButton.addEventListener("click", () => {
-        addUserPanel.classList.add("hidden");
-        addUserForm.reset();
-        addUserStatus.textContent = "";
+    if (samRefreshAuditBtn) {
+        samRefreshAuditBtn.addEventListener("click", loadSamAuditLogs);
+    }
+
+    // Search & filter listeners
+    [samSearchInput, samRoleFilter, samStatusFilter].forEach(el => {
+        if (!el) return;
+        el.addEventListener("input", renderUsersTable);
+        el.addEventListener("change", renderUsersTable);
     });
 
-    addUserForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
+    // Drawer tabs & close controls
+    document.querySelectorAll("[data-sam-drawer-tab]").forEach(btn => {
+        btn.addEventListener("click", () => setSamDrawerTab(btn.dataset.samDrawerTab));
+    });
+    if (samDrawerActiveToggle && samDrawerStatusHint) {
+        samDrawerActiveToggle.addEventListener("change", () => {
+            samDrawerStatusHint.textContent = samDrawerActiveToggle.checked
+                ? "User can sign in and access assigned clusters."
+                : "Sign-in is blocked while disabled.";
+        });
+    }
+    [samOverlay, samCloseDrawerBtn, samCancelDrawerBtn, samCloseModalBtn, cancelAddUserButton].forEach(el => {
+        if (el) el.addEventListener("click", closeSamOverlays);
+    });
 
-        const saveButton = document.getElementById("saveUserButton");
-        const username = document.getElementById("newUsername").value.trim();
-        const password = document.getElementById("newUserPassword").value;
-        const role = document.getElementById("newUserRole").value;
+    // Save Drawer Changes (Access or Security)
+    if (samSaveDrawerBtn) {
+        samSaveDrawerBtn.addEventListener("click", async () => {
+            const user = cachedAdminUsers.find(u => u.id === activeDrawerUserId);
+            if (!user) return;
+            setSamInlineStatus(samDrawerStatus, "", "");
+            samSaveDrawerBtn.disabled = true;
 
-        saveButton.disabled = true;
-        addUserStatus.textContent = "Creating user...";
+            try {
+                if (activeDrawerTab === "access") {
+                    const newRole = samDrawerRoleSelect.value;
+                    const newActive = Boolean(samDrawerActiveToggle.checked);
+                    const bindings = readClusterBindingSelections(samDrawerBindingsList);
 
-        try {
-            const response = await window.KubeAuth.apiFetch(
-                "/api/admin/users",
-                {
+                    if (newRole !== user.role) {
+                        const rRes = await window.KubeAuth.apiFetch(
+                            `/api/admin/users/${user.id}/role`,
+                            {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ role: newRole }),
+                            }
+                        );
+                        const rData = await rRes.json().catch(() => ({}));
+                        if (!rRes.ok) {
+                            throw new Error(typeof rData.detail === "string" ? rData.detail : `Role update failed (HTTP ${rRes.status}).`);
+                        }
+                    }
+
+                    if (newActive !== Boolean(user.is_active)) {
+                        const sRes = await window.KubeAuth.apiFetch(
+                            `/api/admin/users/${user.id}/status`,
+                            {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ is_active: newActive }),
+                            }
+                        );
+                        const sData = await sRes.json().catch(() => ({}));
+                        if (!sRes.ok) {
+                            throw new Error(typeof sData.detail === "string" ? sData.detail : `Status update failed (HTTP ${sRes.status}).`);
+                        }
+                    }
+
+                    const cRes = await window.KubeAuth.apiFetch(
+                        `/api/admin/users/${user.id}/clusters`,
+                        {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ bindings }),
+                        }
+                    );
+                    const cData = await cRes.json().catch(() => ({}));
+                    if (!cRes.ok) {
+                        throw new Error(typeof cData.detail === "string" ? cData.detail : `Cluster access update failed (HTTP ${cRes.status}).`);
+                    }
+
+                    await loadRegisteredUsers();
+                    closeSamOverlays();
+                    showSamToast(`Updated access for ${user.username}.`);
+                } else if (activeDrawerTab === "security") {
+                    const pw1 = samResetPw1.value;
+                    const pw2 = samResetPw2.value;
+                    if (pw1 !== pw2) {
+                        throw new Error("Passwords do not match.");
+                    }
+                    if (pw1.length < 12 || pw1.length > 128) {
+                        throw new Error("Password must be between 12 and 128 characters.");
+                    }
+                    const pRes = await window.KubeAuth.apiFetch(
+                        `/api/admin/users/${user.id}/password`,
+                        {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ new_password: pw1 }),
+                        }
+                    );
+                    const pData = await pRes.json().catch(() => ({}));
+                    if (!pRes.ok) {
+                        throw new Error(typeof pData.detail === "string" ? pData.detail : `Password update failed (HTTP ${pRes.status}).`);
+                    }
+                    closeSamOverlays();
+                    showSamToast(pData.message || `Password updated for ${user.username}.`);
+                }
+            } catch (error) {
+                setSamInlineStatus(samDrawerStatus, error.message || "Update failed.", "error");
+            } finally {
+                samSaveDrawerBtn.disabled = false;
+            }
+        });
+    }
+
+    // Delete User (two-click confirm inside Danger Zone)
+    if (samDeleteUserBtn) {
+        samDeleteUserBtn.addEventListener("click", async () => {
+            const user = cachedAdminUsers.find(u => u.id === activeDrawerUserId);
+            if (!user) return;
+            if (!samDeleteArmed) {
+                samDeleteArmed = true;
+                samDeleteUserBtn.textContent = `Confirm delete "${user.username}"`;
+                setSamInlineStatus(
+                    samDrawerStatus,
+                    `Click again to permanently delete "${user.username}".`,
+                    "error"
+                );
+                return;
+            }
+            samDeleteUserBtn.disabled = true;
+            try {
+                const res = await window.KubeAuth.apiFetch(`/api/admin/users/${user.id}`, {
+                    method: "DELETE",
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    throw new Error(typeof data.detail === "string" ? data.detail : `Delete failed (HTTP ${res.status}).`);
+                }
+                await loadRegisteredUsers();
+                closeSamOverlays();
+                showSamToast(`Deleted user ${user.username}.`);
+            } catch (error) {
+                samDeleteArmed = false;
+                samDeleteUserBtn.textContent = "Delete Account";
+                setSamInlineStatus(samDrawerStatus, error.message || "Unable to delete user.", "error");
+            } finally {
+                samDeleteUserBtn.disabled = false;
+            }
+        });
+    }
+
+    // Add User Modal
+    if (addUserButton && addUserForm && addUserPanel) {
+        addUserButton.addEventListener("click", () => {
+            addUserForm.reset();
+            setSamInlineStatus(addUserStatus, "", "");
+            if (samOverlay) samOverlay.classList.add("open");
+            addUserPanel.classList.remove("hidden");
+            const addClustersList = document.getElementById("newUserClustersList");
+            loadAdminClusters().then(clusters => {
+                renderClusterBindingCheckboxes(addClustersList, clusters, []);
+            });
+            const uInput = document.getElementById("newUsername");
+            if (uInput) uInput.focus();
+        });
+
+        addUserForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const saveButton = document.getElementById("saveUserButton");
+            const username = document.getElementById("newUsername").value.trim();
+            const password = document.getElementById("newUserPassword").value;
+            const role = document.getElementById("newUserRole").value;
+
+            if (password.length < 12 || password.length > 128) {
+                setSamInlineStatus(addUserStatus, "Password must be between 12 and 128 characters.", "error");
+                return;
+            }
+
+            saveButton.disabled = true;
+            setSamInlineStatus(addUserStatus, "Creating user...", "");
+
+            try {
+                const response = await window.KubeAuth.apiFetch("/api/admin/users", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -1845,80 +2110,25 @@ document.addEventListener("DOMContentLoaded", async () => {
                         role,
                         cluster_bindings: readClusterBindingSelections(
                             document.getElementById("newUserClustersList")
-                        )
-                    })
-                }
-            );
-
-            const result = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                throw new Error(
-                    typeof result.detail === "string"
-                        ? result.detail
-                        : `Failed to create user (HTTP ${response.status}).`
-                );
-            }
-
-            addUserStatus.textContent =
-                `User "${result.username}" created successfully.`;
-            addUserForm.reset();
-
-            await loadRegisteredUsers();
-        } catch (error) {
-            addUserStatus.textContent =
-                error.message || "Unable to create user.";
-        } finally {
-            saveButton.disabled = false;
-        }
-    });
-
-    const manageClustersPanelEl = document.getElementById("manageUserClustersPanel");
-    const manageClustersFormEl = document.getElementById("manageUserClustersForm");
-    const cancelManageClustersBtn = document.getElementById("cancelManageClustersButton");
-    if (cancelManageClustersBtn && manageClustersPanelEl) {
-        cancelManageClustersBtn.addEventListener("click", () => {
-            manageClustersPanelEl.classList.add("hidden");
-        });
-    }
-    if (manageClustersFormEl) {
-        manageClustersFormEl.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            const userId = document.getElementById("manageClustersUserId").value;
-            const listEl = document.getElementById("manageUserClustersList");
-            const statusEl = document.getElementById("manageClustersStatus");
-            const saveBtn = document.getElementById("saveUserClustersButton");
-            if (!userId) return;
-
-            saveBtn.disabled = true;
-            statusEl.textContent = "Saving cluster access...";
-            try {
-                const bindings = readClusterBindingSelections(listEl);
-                const response = await window.KubeAuth.apiFetch(
-                    `/api/admin/users/${userId}/clusters`,
-                    {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ bindings }),
-                    }
-                );
+                        ),
+                    }),
+                });
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) {
                     throw new Error(
                         typeof result.detail === "string"
                             ? result.detail
-                            : `Failed to save cluster access (HTTP ${response.status}).`
+                            : `Failed to create user (HTTP ${response.status}).`
                     );
                 }
-                statusEl.textContent = "Cluster access updated.";
+                addUserForm.reset();
                 await loadRegisteredUsers();
-                setTimeout(() => {
-                    if (manageClustersPanelEl) manageClustersPanelEl.classList.add("hidden");
-                }, 400);
+                closeSamOverlays();
+                showSamToast(`Created user ${result.username}.`);
             } catch (error) {
-                statusEl.textContent = error.message || "Unable to update cluster access.";
+                setSamInlineStatus(addUserStatus, error.message || "Unable to create user.", "error");
             } finally {
-                saveBtn.disabled = false;
+                saveButton.disabled = false;
             }
         });
     }
@@ -1936,35 +2146,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         llmConfigPage.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
-
-        addUserPanel.classList.add("hidden");
         remediationPage.classList.add("hidden");
+
+        closeSamOverlays();
 
         const user = window.KubeAuth.getUser();
         const isAdmin = user?.role === "admin";
-
-        // Admin-only User Management
-        addUserButton.classList.toggle("hidden", !isAdmin);
-
-        // Admin-only Password Management
-        passwordManagementPanel.classList.toggle("hidden", !isAdmin);
+        if (addUserButton) addUserButton.classList.toggle("hidden", !isAdmin);
 
         if (isAdmin) {
             loadRegisteredUsers();
         } else {
-            usersTableBody.replaceChildren();
-
-            usersStatus.textContent =
-                "Administrator access is required to manage users.";
-
-            passwordUserSelect.replaceChildren();
-
-            adminPasswordForm.reset();
-
-            passwordUpdateStatus.textContent = "";
+            cachedAdminUsers = [];
+            renderSamKpis();
+            if (usersTableBody) usersTableBody.replaceChildren();
+            if (usersStatus) {
+                usersStatus.textContent = "Administrator access is required to manage users.";
+            }
         }
     }
-
 
     // ==========================================
     // MASTER LLM CONFIGURATION
@@ -2230,73 +2430,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Configure administrator-only navigation.
     configureLLMConfigAccess();
 
-    // Open the Add User form
-    addUserButton.addEventListener("click", () => {
-        addUserForm.reset();
-        addUserStatus.textContent = "";
-        addUserPanel.classList.remove("hidden");
-        document.getElementById("newUsername").focus();
-    });
-
-    // Close the Add User form
-    cancelAddUserButton.addEventListener("click", () => {
-        addUserPanel.classList.add("hidden");
-        addUserForm.reset();
-        addUserStatus.textContent = "";
-    });
-
-    // Create a user through the existing admin API
-    addUserForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const saveButton = document.getElementById("saveUserButton");
-        const username = document.getElementById("newUsername").value.trim();
-        const password = document.getElementById("newUserPassword").value;
-        const role = document.getElementById("newUserRole").value;
-
-        addUserStatus.textContent = "Creating user...";
-        saveButton.disabled = true;
-
-        try {
-            const response = await window.KubeAuth.apiFetch(
-                "/api/admin/users",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        username,
-                        password,
-                        role
-                    })
-                }
-            );
-
-            const result = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                const detail = result.detail;
-                throw new Error(
-                    typeof detail === "string"
-                        ? detail
-                        : `Failed to create user (HTTP ${response.status}).`
-                );
-            }
-
-            addUserForm.reset();
-            addUserStatus.textContent =
-                `User "${result.username}" created successfully.`;
-
-            await loadRegisteredUsers();
-        } catch (error) {
-            console.error("Create user failed:", error);
-            addUserStatus.textContent =
-                error.message || "Unable to create user.";
-        } finally {
-            saveButton.disabled = false;
-        }
-    });
 
     function renderHistory() {
         if (!historyList || !historySearch) return;

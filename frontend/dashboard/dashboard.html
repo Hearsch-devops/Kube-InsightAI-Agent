@@ -1155,213 +1155,274 @@
 
         </section>
 
-        <!-- Settings Page -->
-        <section id="settingsPage" class="page-view hidden kvi-settings-page">
-
-            <!-- Settings Introduction -->
-            <div class="kvi-settings-intro">
+        <!-- Settings & Access Management Page (Pearl White V2 Redesign) -->
+        <section id="settingsPage" class="page-view hidden kvi-sam-page">
+            <header class="kvi-sam-header">
                 <div>
-                    <span class="section-eyebrow">ADMINISTRATION CENTER</span>
-                    <h2>Settings & Access Management</h2>
-                    <p>Manage user accounts, permissions and account security.</p>
+                    <span class="kvi-sam-eyebrow">Administration Center</span>
+                    <h2>Settings &amp; Access Management</h2>
+                    <p>Manage accounts, per-cluster RBAC bindings, and security controls.</p>
                 </div>
-                <span class="kvi-settings-security-badge">
-                    <span class="status-dot"></span> Access Controls
-                </span>
-            </div>
-
-            <!-- User Management -->
-            <section class="panel kvi-settings-users-panel">
-
-                <div class="panel-header settings-users-header">
-                    <div>
-                        <span class="section-eyebrow">IDENTITY MANAGEMENT</span>
-                        <h2>User Management</h2>
-                        <p>Manage access to Kube-InsightAI</p>
-                    </div>
-
-                    <button id="addUserButton" type="button">
-                        <span>＋</span> Add User
+                <div class="kvi-sam-header-actions">
+                    <button id="addUserButton" class="kvi-sam-btn kvi-sam-btn-primary" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                        Add User
                     </button>
                 </div>
+            </header>
 
-                <div class="kvi-settings-table-heading">
-                    <div>
-                        <h3>Registered Users</h3>
-                        <p>Review account roles and access status.</p>
+            <div class="kvi-sam-tabs" role="tablist" aria-label="Settings views">
+                <button class="kvi-sam-tab active" type="button" role="tab" aria-selected="true" data-sam-tab="users">
+                    Users &amp; Roles <span class="kvi-sam-tab-count" id="samTabUserCount">0</span>
+                </button>
+                <button class="kvi-sam-tab" type="button" role="tab" aria-selected="false" data-sam-tab="audit">
+                    Access Logs
+                </button>
+            </div>
+
+            <div id="samUsersView">
+                <div class="kvi-sam-kpis">
+                    <div class="kvi-sam-kpi">
+                        <div>
+                            <div class="kvi-sam-kpi-label">Total Users</div>
+                            <div class="kvi-sam-kpi-val" id="samKpiTotal">0</div>
+                        </div>
+                        <div class="kvi-sam-kpi-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        </div>
                     </div>
-                    <span class="kvi-settings-table-icon">♙</span>
+                    <div class="kvi-sam-kpi">
+                        <div>
+                            <div class="kvi-sam-kpi-label">Admins</div>
+                            <div class="kvi-sam-kpi-val" id="samKpiAdmins">0</div>
+                        </div>
+                        <div class="kvi-sam-kpi-icon purple">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        </div>
+                    </div>
+                    <div class="kvi-sam-kpi">
+                        <div>
+                            <div class="kvi-sam-kpi-label">Approvers</div>
+                            <div class="kvi-sam-kpi-val" id="samKpiApprovers">0</div>
+                        </div>
+                        <div class="kvi-sam-kpi-icon amber">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+                        </div>
+                    </div>
+                    <div class="kvi-sam-kpi">
+                        <div>
+                            <div class="kvi-sam-kpi-label">Cluster Bindings</div>
+                            <div class="kvi-sam-kpi-val" id="samKpiBindings">0</div>
+                        </div>
+                        <div class="kvi-sam-kpi-icon green">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                        </div>
+                    </div>
                 </div>
 
-                <p id="usersStatus" role="status">
-                    Registered users will appear here.
-                </p>
-
-                <div class="settings-table-wrapper">
-                    <table class="settings-users-table">
-                        <thead>
-                            <tr>
-                                <th>Username</th>
-                                <th>Role</th>
-                                <th>Cluster Access</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="usersTableBody">
-                            <tr>
-                                <td colspan="5">Users have not been loaded yet.</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            <!-- Add User Form -->
-            <section id="addUserPanel" class="panel hidden kvi-settings-form-panel">
-
-                <div class="kvi-settings-form-heading">
-                    <div class="kvi-settings-form-icon">＋</div>
-                    <div>
-                        <span class="section-eyebrow">NEW ACCOUNT</span>
-                        <h2>Add User</h2>
-                        <p>Create a new Kube-InsightAI account.</p>
-                    </div>
-                </div>
-
-                <form id="addUserForm" class="kvi-settings-form">
-
-                    <div class="settings-form-field">
-                        <label for="newUsername">Username</label>
-                        <input
-                            id="newUsername"
-                            name="username"
-                            type="text"
-                            minlength="3"
-                            maxlength="100"
-                            pattern="[a-zA-Z0-9_.-]+"
-                            autocomplete="off"
-                            required
-                        />
-                    </div>
-
-                    <div class="settings-form-field">
-                        <label for="newUserPassword">Initial password</label>
-                        <input
-                            id="newUserPassword"
-                            name="password"
-                            type="password"
-                            minlength="12"
-                            maxlength="128"
-                            autocomplete="new-password"
-                            required
-                        />
-                    </div>
-
-                    <div class="settings-form-field">
-                        <label for="newUserRole">Role</label>
-                        <select id="newUserRole" name="role" required>
-                            <option value="user">Standard User</option>
-                            <option value="approver">Approver</option>
-                            <option value="admin">Admin</option>
-                        </select>
-                    </div>
-
-                    <div class="settings-form-field">
-                        <label>Cluster Access</label>
-                        <div id="newUserClustersList" class="cluster-bindings-list">
-                            <span class="cluster-access-muted">Open Add User to load clusters.</span>
+                <div class="kvi-sam-card">
+                    <div class="kvi-sam-toolbar">
+                        <div class="kvi-sam-search">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                            <input id="samSearchInput" type="search" placeholder="Search by username or cluster..." autocomplete="off" />
+                        </div>
+                        <div class="kvi-sam-filters">
+                            <select id="samRoleFilter" class="kvi-sam-select-sm" aria-label="Filter by role">
+                                <option value="">All roles</option>
+                                <option value="admin">Admin</option>
+                                <option value="approver">Approver</option>
+                                <option value="user">Standard User</option>
+                            </select>
+                            <select id="samStatusFilter" class="kvi-sam-select-sm" aria-label="Filter by status">
+                                <option value="">All statuses</option>
+                                <option value="active">Active</option>
+                                <option value="disabled">Disabled</option>
+                            </select>
                         </div>
                     </div>
 
-                    <p id="addUserStatus" role="status" aria-live="polite"></p>
+                    <p id="usersStatus" class="kvi-sam-status" role="status" aria-live="polite"></p>
 
-                    <div class="settings-form-actions">
-                        <button type="submit" id="saveUserButton">
-                            Create User
-                        </button>
-                        <button type="button" id="cancelAddUserButton">
-                            Cancel
-                        </button>
-                    </div>
-
-                </form>
-            </section>
-
-            <!-- Manage User Cluster Access — Admin Only -->
-            <section id="manageUserClustersPanel" class="panel hidden kvi-settings-form-panel">
-                <div class="kvi-settings-form-heading">
-                    <div class="kvi-settings-form-icon">⊞</div>
-                    <div>
-                        <span class="section-eyebrow">CLUSTER RBAC</span>
-                        <h2 id="manageClustersHeading">Manage Cluster Access</h2>
-                        <p>Users can only access, approve, or execute actions on explicitly assigned clusters.</p>
+                    <div class="kvi-sam-table-wrap">
+                        <table class="kvi-sam-table">
+                            <thead>
+                                <tr>
+                                    <th>User</th>
+                                    <th>Role</th>
+                                    <th>Cluster Access</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="usersTableBody">
+                                <tr>
+                                    <td colspan="5" class="kvi-sam-empty">Users have not been loaded yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
+            </div>
 
-                <form id="manageUserClustersForm" class="kvi-settings-form">
-                    <input type="hidden" id="manageClustersUserId" value="" />
-                    <div id="manageUserClustersList" class="cluster-bindings-list"></div>
-                    <p id="manageClustersStatus" role="status" aria-live="polite"></p>
-                    <div class="settings-form-actions">
-                        <button type="submit" id="saveUserClustersButton">Save Cluster Access</button>
-                        <button type="button" id="cancelManageClustersButton">Cancel</button>
+            <div id="samAuditView" class="hidden">
+                <div class="kvi-sam-card">
+                    <div class="kvi-sam-toolbar">
+                        <div class="kvi-sam-audit-title">Recent RBAC &amp; Account Events</div>
+                        <button id="samRefreshAuditBtn" class="kvi-sam-btn-ghost-sm" type="button">Refresh</button>
                     </div>
-                </form>
-            </section>
-
-            <!-- Password Management — Admin Only -->
-            <section id="passwordManagementPanel" class="panel hidden kvi-settings-password-panel">
-
-                <div class="kvi-settings-form-heading">
-                    <div class="kvi-settings-form-icon kvi-password-icon">♙</div>
-                    <div>
-                        <span class="section-eyebrow">ACCOUNT SECURITY</span>
-                        <h2>Password Management</h2>
-                        <p>Reset passwords for registered users.</p>
+                    <p id="samAuditStatus" class="kvi-sam-status" role="status" aria-live="polite"></p>
+                    <div class="kvi-sam-table-wrap">
+                        <table class="kvi-sam-table">
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Actor</th>
+                                    <th>Event</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody id="samAuditTableBody">
+                                <tr>
+                                    <td colspan="4" class="kvi-sam-empty">Open Access Logs to load events.</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
+            </div>
 
-                <form id="adminPasswordForm" class="kvi-settings-form">
+            <!-- Backdrop Overlay -->
+            <div id="samOverlay" class="kvi-sam-overlay"></div>
 
-                    <div class="form-group">
-                        <label for="passwordUserSelect">Select User</label>
-                        <select id="passwordUserSelect" required>
-                            <option value="">Select a user</option>
-                        </select>
+            <!-- Right-Side Slide-Over Drawer -->
+            <aside id="samUserDrawer" class="kvi-sam-drawer" aria-hidden="true" aria-label="Manage User">
+                <div class="kvi-sam-drawer-head">
+                    <div class="kvi-sam-drawer-head-info">
+                        <div id="samDrawerAvatar" class="kvi-sam-avatar user">US</div>
+                        <div>
+                            <h3 id="samDrawerTitle">User</h3>
+                            <p id="samDrawerSubtitle">Account settings &amp; cluster RBAC</p>
+                        </div>
                     </div>
-
-                    <div class="form-group">
-                        <label for="adminNewPassword">New Password</label>
-                        <input
-                            type="password"
-                            id="adminNewPassword"
-                            minlength="8"
-                            required
-                            autocomplete="new-password"
-                        >
-                    </div>
-
-                    <div class="form-group">
-                        <label for="adminConfirmPassword">Confirm New Password</label>
-                        <input
-                            type="password"
-                            id="adminConfirmPassword"
-                            minlength="8"
-                            required
-                            autocomplete="new-password"
-                        >
-                    </div>
-
-                    <button type="submit" id="updatePasswordButton">
-                        Update Password
+                    <button id="samCloseDrawerBtn" class="kvi-sam-icon-close" type="button" aria-label="Close drawer">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
                     </button>
+                </div>
 
-                    <p id="passwordUpdateStatus" role="status"></p>
+                <div class="kvi-sam-drawer-tabs" role="tablist">
+                    <button class="kvi-sam-drawer-tab active" type="button" data-sam-drawer-tab="access">Access</button>
+                    <button class="kvi-sam-drawer-tab" type="button" data-sam-drawer-tab="security">Security</button>
+                    <button class="kvi-sam-drawer-tab danger" type="button" data-sam-drawer-tab="danger">Danger Zone</button>
+                </div>
 
-                </form>
-            </section>
+                <div class="kvi-sam-drawer-body">
+                    <p id="samDrawerStatus" class="kvi-sam-inline-status" role="status" aria-live="polite"></p>
 
+                    <div id="samPaneAccess" class="kvi-sam-pane" data-sam-drawer-pane="access">
+                        <div>
+                            <label class="kvi-sam-label" for="samDrawerRoleSelect">Global Role</label>
+                            <select id="samDrawerRoleSelect" class="kvi-sam-select-full">
+                                <option value="user">Standard User</option>
+                                <option value="approver">Approver</option>
+                                <option value="admin">Admin</option>
+                            </select>
+                            <p class="kvi-sam-hint">Controls administrative and approval permissions.</p>
+                        </div>
+
+                        <div class="kvi-sam-toggle-row">
+                            <div>
+                                <strong>Account Status</strong>
+                                <span id="samDrawerStatusHint">User can sign in and access assigned clusters.</span>
+                            </div>
+                            <label class="kvi-sam-toggle-label">
+                                <input id="samDrawerActiveToggle" type="checkbox" />
+                                <span>Active</span>
+                            </label>
+                        </div>
+
+                        <div>
+                            <label class="kvi-sam-label">Explicit Cluster Access</label>
+                            <div id="samDrawerBindingsList" class="kvi-sam-binding-list"></div>
+                            <p class="kvi-sam-hint">No implicit access — unchecked clusters are denied even for Admins.</p>
+                        </div>
+                    </div>
+
+                    <div id="samPaneSecurity" class="kvi-sam-pane hidden" data-sam-drawer-pane="security">
+                        <div>
+                            <label class="kvi-sam-label" for="samResetPw1">New Password</label>
+                            <input id="samResetPw1" type="password" class="kvi-sam-input" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Minimum 12 characters" />
+                        </div>
+                        <div>
+                            <label class="kvi-sam-label" for="samResetPw2">Confirm New Password</label>
+                            <input id="samResetPw2" type="password" class="kvi-sam-input" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Re-enter new password" />
+                            <p class="kvi-sam-hint">Password must be between 12 and 128 characters.</p>
+                        </div>
+                    </div>
+
+                    <div id="samPaneDanger" class="kvi-sam-pane hidden" data-sam-drawer-pane="danger">
+                        <div class="kvi-sam-danger-box">
+                            <h4>Delete User Account</h4>
+                            <p>Permanently removes this user and their cluster RBAC bindings. Accounts with investigation history must be deactivated instead.</p>
+                            <div id="samDeleteConfirmRow" class="kvi-sam-delete-actions">
+                                <button id="samDeleteUserBtn" class="kvi-sam-btn kvi-sam-btn-danger" type="button">Delete Account</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="kvi-sam-drawer-foot">
+                    <button id="samCancelDrawerBtn" class="kvi-sam-btn kvi-sam-btn-secondary" type="button">Cancel</button>
+                    <button id="samSaveDrawerBtn" class="kvi-sam-btn kvi-sam-btn-primary" type="button">Save Changes</button>
+                </div>
+            </aside>
+
+            <!-- Add User Modal -->
+            <div id="addUserPanel" class="kvi-sam-modal-wrap hidden" role="dialog" aria-modal="true" aria-labelledby="samAddUserHeading">
+                <div class="kvi-sam-modal">
+                    <div class="kvi-sam-drawer-head">
+                        <div>
+                            <h3 id="samAddUserHeading">Add User</h3>
+                            <p>Create an account and assign initial cluster access.</p>
+                        </div>
+                        <button id="samCloseModalBtn" class="kvi-sam-icon-close" type="button" aria-label="Close modal">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                    <form id="addUserForm">
+                        <div class="kvi-sam-drawer-body kvi-sam-modal-body">
+                            <div>
+                                <label class="kvi-sam-label" for="newUsername">Username</label>
+                                <input id="newUsername" name="username" class="kvi-sam-input" type="text" minlength="3" maxlength="100" pattern="[a-zA-Z0-9_.-]+" autocomplete="off" placeholder="e.g. devops-lead" required />
+                            </div>
+                            <div>
+                                <label class="kvi-sam-label" for="newUserPassword">Initial Password</label>
+                                <input id="newUserPassword" name="password" class="kvi-sam-input" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="Minimum 12 characters" required />
+                            </div>
+                            <div>
+                                <label class="kvi-sam-label" for="newUserRole">Global Role</label>
+                                <select id="newUserRole" name="role" class="kvi-sam-select-full" required>
+                                    <option value="user">Standard User</option>
+                                    <option value="approver">Approver</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="kvi-sam-label">Initial Cluster Bindings</label>
+                                <div id="newUserClustersList" class="kvi-sam-binding-list">
+                                    <span class="kvi-sam-empty-inline">Open Add User to load clusters.</span>
+                                </div>
+                            </div>
+                            <p id="addUserStatus" class="kvi-sam-inline-status" role="status" aria-live="polite"></p>
+                        </div>
+                        <div class="kvi-sam-drawer-foot">
+                            <button id="cancelAddUserButton" class="kvi-sam-btn kvi-sam-btn-secondary" type="button">Cancel</button>
+                            <button id="saveUserButton" class="kvi-sam-btn kvi-sam-btn-primary" type="submit">Create User</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div id="samToast" class="kvi-sam-toast" role="status" aria-live="polite"></div>
         </section>
 
         <!-- Placeholder for Query, Settings, etc. -->
