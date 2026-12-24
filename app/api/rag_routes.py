@@ -172,7 +172,7 @@ def rag_health(
         except Exception:
             default_cfg = None
 
-    migration_applied = schema_provisioned and alembic_revision == _TARGET_MIGRATION_REVISION
+    migration_applied = schema_provisioned and bool(alembic_revision and alembic_revision >= _TARGET_MIGRATION_REVISION)
     migration_status = "applied" if migration_applied else "pending"
 
     if not schema_provisioned:
