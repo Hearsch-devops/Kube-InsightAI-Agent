@@ -43,6 +43,7 @@ from app.rag.pg_embedding_service import (
     build_client_from_db,
     get_default_embedding_config_row,
     save_embedding_provider_config,
+    update_embedding_provider_config,
 )
 from app.rag.pg_retriever import (
     DEFAULT_MIN_SIMILARITY,
@@ -301,33 +302,23 @@ def update_embedding_config(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid config_id.") from None
 
-    target = db.get(LLMProviderConfig, cid)
-    if target is None or target.purpose != "embedding":
-        raise HTTPException(status_code=404, detail="Embedding provider config not found.")
-
     try:
-        # Preserve existing provider row when renaming or updating fields
-        if payload.is_default:
-            db.execute(
-                update(LLMProviderConfig)
-                .where(LLMProviderConfig.purpose == "embedding", LLMProviderConfig.id != cid)
-                .values(is_default=False)
-            )
-        target.provider_name = payload.provider_name.strip()
-        target.provider_type = payload.provider_type
-        target.embedding_model_id = payload.embedding_model_id.strip()
-        target.embedding_dimensions = int(payload.embedding_dimensions)
-        target.api_endpoint = payload.api_endpoint.strip()
-        target.auth_header = (payload.auth_header or "Authorization: Bearer").strip()
-        target.enabled = bool(payload.enabled)
-        target.is_default = bool(payload.is_default)
-        target.config_metadata = dict(payload.config_metadata or {})
-        if payload.api_token and payload.api_token.strip():
-            from app.llm.crypto import encrypt_api_token
-            target.encrypted_api_key = encrypt_api_token(payload.api_token.strip())
-        db.commit()
-        db.refresh(target)
-        return target.to_safe_dict()
+        return update_embedding_provider_config(
+            db,
+            config_id=cid,
+            provider_name=payload.provider_name,
+            provider_type=payload.provider_type,
+            embedding_model_id=payload.embedding_model_id,
+            embedding_dimensions=payload.embedding_dimensions,
+            api_endpoint=payload.api_endpoint,
+            api_token=payload.api_token,
+            auth_header=payload.auth_header,
+            enabled=payload.enabled,
+            is_default=payload.is_default,
+            config_metadata=payload.config_metadata,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None

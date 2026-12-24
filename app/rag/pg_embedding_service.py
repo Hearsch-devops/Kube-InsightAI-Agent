@@ -393,3 +393,48 @@ def build_client_from_db(db: Any) -> EmbeddingProviderClient:
         api_token=token,
         auth_header=row.auth_header,
     )
+
+
+def update_embedding_provider_config(
+    db: Session,
+    *,
+    config_id: uuid.UUID,
+    provider_name: str,
+    provider_type: str,
+    embedding_model_id: str,
+    embedding_dimensions: int,
+    api_endpoint: str,
+    api_token: str | None = None,
+    auth_header: str = "Authorization: Bearer",
+    enabled: bool = True,
+    is_default: bool = False,
+    config_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Update an existing embedding provider row by ID, preserving the stored key when blank."""
+    from sqlalchemy import update
+    from app.llm.crypto import encrypt_api_token
+
+    target = db.get(LLMProviderConfig, config_id)
+    if target is None or target.purpose != "embedding":
+        raise LookupError("Embedding provider config not found.")
+
+    if is_default:
+        db.execute(
+            update(LLMProviderConfig)
+            .where(LLMProviderConfig.purpose == "embedding", LLMProviderConfig.id != config_id)
+            .values(is_default=False)
+        )
+    target.provider_name = provider_name.strip()
+    target.provider_type = provider_type
+    target.embedding_model_id = embedding_model_id.strip()
+    target.embedding_dimensions = int(embedding_dimensions)
+    target.api_endpoint = api_endpoint.strip()
+    target.auth_header = (auth_header or "Authorization: Bearer").strip()
+    target.enabled = bool(enabled)
+    target.is_default = bool(is_default)
+    target.config_metadata = dict(config_metadata or {})
+    if api_token and api_token.strip():
+        target.encrypted_api_key = encrypt_api_token(api_token.strip())
+    db.commit()
+    db.refresh(target)
+    return target.to_safe_dict()
