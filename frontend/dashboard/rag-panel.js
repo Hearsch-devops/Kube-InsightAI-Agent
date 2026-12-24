@@ -42,6 +42,7 @@
       provisioned: false,
     },
     evaluation_status: "not_run",
+    latest_evaluation: null,
   };
 
   const state = {
@@ -54,6 +55,7 @@
     operationalReadiness: "not_ready",
     alembicRevision: "20261216_0001",
     lastHealth: null,
+    editingConfigId: null,
     abortController: null,
     adminAbortController: null,
     adminRequestSeq: 0,
@@ -89,6 +91,9 @@
     if (status === 403) return "You are not authorized to access knowledge for this cluster.";
     if (status === 503) {
       return "RAG schema is not provisioned (migration 20261223_0005 pending).";
+    }
+    if (err.detail && typeof err.detail === "string") {
+      return err.detail;
     }
     return fallback || "Knowledge retrieval is temporarily unavailable.";
   }
@@ -403,6 +408,24 @@
       h.schema_tables && Array.isArray(h.schema_tables.missing)
         ? h.schema_tables.missing
         : [];
+    let evalStatus;
+    let evalBadgeClass = schemaProvisioned ? "historical" : "pending";
+    if (h.evaluation_status === "passed") {
+      evalStatus = "Passed";
+      evalBadgeClass = "ready";
+    } else if (h.evaluation_status === "warning") {
+      evalStatus = "Warning";
+      evalBadgeClass = "pending";
+    } else if (h.evaluation_status === "ready_for_eval") {
+      evalStatus = "Ready for evaluation";
+      evalBadgeClass = "historical";
+    } else if (schemaProvisioned) {
+      evalStatus = "Not run yet";
+      evalBadgeClass = "historical";
+    } else {
+      evalStatus = "Not configured — migration pending";
+      evalBadgeClass = "pending";
+    }
     return {
       extText,
       extBadge: ext.installed || ext.status === "sqlite_test" ? "ready" : "failed",
@@ -420,13 +443,78 @@
       alembicRev: h.alembic_revision || "unknown",
       targetRev,
       missingTables: missing,
-      evalStatus:
-        h.evaluation_status === "ready_for_eval"
-          ? "Ready for evaluation"
-          : schemaProvisioned
-            ? "Not run yet"
-            : "Not configured — migration pending",
+      evalStatus,
+      evalBadgeClass,
+      latestEvaluation: h.latest_evaluation || null,
     };
+  }
+
+  function renderEvaluationResults(containerEl, evalData) {
+    const resEl = containerEl.querySelector("#ragEvalResults");
+    const metaEl = containerEl.querySelector("#ragEvalMeta");
+    const badgeEl = containerEl.querySelector("#ragEvalBadge");
+    const runBtn = containerEl.querySelector("#ragRunEvalBtn");
+    if (!evalData || !evalData.ran_at) {
+      if (resEl) resEl.innerHTML = "";
+      return;
+    }
+    if (badgeEl) {
+      const passed = evalData.status === "passed";
+      badgeEl.textContent = passed ? "Passed" : "Warning";
+      badgeEl.className = `kvi-rag-badge kvi-rag-badge--${passed ? "ready" : "pending"}`;
+    }
+    if (metaEl) {
+      const ranText = evalData.ran_at
+        ? new Date(evalData.ran_at).toLocaleString()
+        : "just now";
+      metaEl.textContent =
+        `Last run: ${ranText} · ${evalData.total_queries} probe queries · ` +
+        `Model: ${evalData.active_model_id} (${evalData.active_dimensions} dims)`;
+    }
+    if (runBtn) {
+      runBtn.textContent = "Re-run Evaluation";
+    }
+    if (!resEl) return;
+    const rows = Array.isArray(evalData.per_query) ? evalData.per_query : [];
+    const tableRows = rows
+      .map(
+        (q) =>
+          `<tr>` +
+          `<td>${escapeText(q.query)}</td>` +
+          `<td>${escapeText(q.expected_source)}</td>` +
+          `<td>${escapeText(q.top_match)}</td>` +
+          `<td>${escapeText(q.isolation)}</td>` +
+          `</tr>`
+      )
+      .join("");
+    resEl.innerHTML =
+      `<div class="kvi-rag-status-grid" style="margin-bottom:12px;">` +
+      `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Recall@${escapeText(evalData.top_k || 3)}</span>` +
+      `<span class="kvi-rag-stat-value">${Number(evalData.recall_at_k || 0).toFixed(2)}</span></div>` +
+      `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">MRR</span>` +
+      `<span class="kvi-rag-stat-value">${Number(evalData.mrr || 0).toFixed(2)}</span></div>` +
+      `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Cluster Leaks</span>` +
+      `<span class="kvi-rag-stat-value">${escapeText(evalData.cross_cluster_leaks || 0)}</span></div>` +
+      `<div class="kvi-rag-stat"><span class="kvi-rag-stat-label">Empty Guard</span>` +
+      `<span class="kvi-rag-stat-value">${escapeText(evalData.missing_knowledge_passed || 0)}/${escapeText(evalData.missing_knowledge_total || 1)}</span></div>` +
+      `</div>` +
+      `<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>` +
+      `<th>Probe Query</th><th>Expected Source</th><th>Top Match</th><th>Isolation</th>` +
+      `</tr></thead><tbody>${tableRows}</tbody></table></div>`;
+  }
+
+  function resetEmbeddingForm(containerEl) {
+    state.editingConfigId = null;
+    const form = containerEl.querySelector("#ragEmbeddingConfigForm");
+    if (form) form.reset();
+    const modelInput = containerEl.querySelector("#ragModelId");
+    if (modelInput && !modelInput.value) modelInput.value = "models/gemini-embedding-001";
+    const dimsInput = containerEl.querySelector("#ragDimensions");
+    if (dimsInput && !dimsInput.value) dimsInput.value = "768";
+    const submitBtn = containerEl.querySelector("#ragSaveConfigBtn");
+    if (submitBtn) submitBtn.textContent = "Save Embedding Provider";
+    const cancelBtn = containerEl.querySelector("#ragCancelEditConfigBtn");
+    if (cancelBtn) cancelBtn.hidden = true;
   }
 
   function buildStaticAdminShellHtml(prov, requestedClusterId) {
@@ -470,17 +558,18 @@
       '<div class="kvi-rag-header"><h3>Embedding Provider Configuration</h3>' +
       '<span class="kvi-rag-badge kvi-rag-badge--historical">Credentials Redacted</span></div>' +
       '<div class="kvi-rag-table-wrap"><table class="kvi-rag-table"><thead><tr>' +
-      "<th>Provider</th><th>Model</th><th>Dims</th><th>Key Status</th><th>Role</th></tr></thead>" +
-      `<tbody id="ragConfigsBody"><tr><td colspan="5">${prov.schemaProvisioned ? "Loading embedding providers…" : "Unavailable — RAG schema not provisioned."}</td></tr></tbody></table></div>` +
+      "<th>Provider</th><th>Model</th><th>Dims</th><th>Key Status</th><th>Role</th><th>Actions</th></tr></thead>" +
+      `<tbody id="ragConfigsBody"><tr><td colspan="6">${prov.schemaProvisioned ? "Loading embedding providers…" : "Unavailable — RAG schema not provisioned."}</td></tr></tbody></table></div>` +
       '<form id="ragEmbeddingConfigForm" class="kvi-rag-form-grid">' +
       `<div class="kvi-rag-field"><label for="ragProviderName">Provider Name</label><input id="ragProviderName" class="kvi-rag-input" type="text" placeholder="gemini-default" data-rag-control="true"${disabledAttr}></div>` +
       `<div class="kvi-rag-field"><label for="ragProviderType">Provider Type</label><select id="ragProviderType" class="kvi-rag-select" data-rag-control="true"${disabledAttr}><option value="gemini">gemini</option><option value="openai">openai</option><option value="openai_compatible">openai_compatible</option></select></div>` +
       `<div class="kvi-rag-field"><label for="ragModelId">Embedding Model</label><input id="ragModelId" class="kvi-rag-input" type="text" value="models/gemini-embedding-001" data-rag-control="true"${disabledAttr}></div>` +
       `<div class="kvi-rag-field"><label for="ragDimensions">Dimensions</label><input id="ragDimensions" class="kvi-rag-input" type="number" value="768" min="1" max="3072" data-rag-control="true"${disabledAttr}></div>` +
-      `<div class="kvi-rag-field"><label for="ragEndpoint">API Endpoint</label><input id="ragEndpoint" class="kvi-rag-input" type="url" placeholder="https://..." data-rag-control="true"${disabledAttr}></div>` +
+      `<div class="kvi-rag-field"><label for="ragEndpoint">API Endpoint</label><input id="ragEndpoint" class="kvi-rag-input" type="url" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" data-rag-control="true"${disabledAttr}></div>` +
       `<div class="kvi-rag-field"><label for="ragApiToken">API Key / Token (write-only)</label><input id="ragApiToken" class="kvi-rag-input" type="password" autocomplete="new-password" placeholder="Never displayed after save" data-rag-control="true"${disabledAttr}></div>` +
       '<div class="kvi-rag-field kvi-rag-field--full"><div class="kvi-rag-actions">' +
-      `<button type="submit" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Save Embedding Provider</button>` +
+      `<button type="submit" id="ragSaveConfigBtn" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Save Embedding Provider</button>` +
+      `<button type="button" id="ragCancelEditConfigBtn" class="kvi-rag-btn kvi-rag-btn--secondary" hidden>Cancel Edit</button>` +
       '<span id="ragConfigMsg" class="kvi-rag-meta" role="status" aria-live="polite">' +
       (prov.schemaProvisioned ? "" : "Disabled until migration 20261223_0005 is applied.") +
       "</span></div></div></form></section>" +
@@ -525,8 +614,14 @@
       // Section F: Evaluation Status
       '<section class="kvi-rag-card" data-rag-section="evaluation">' +
       '<div class="kvi-rag-header"><h3>RAG Evaluation Status</h3>' +
-      `<span id="ragEvalBadge" class="kvi-rag-badge kvi-rag-badge--${prov.schemaProvisioned ? "historical" : "pending"}">${escapeText(prov.evalStatus)}</span></div>` +
-      `<div id="ragEvalMeta" class="kvi-rag-meta">${prov.schemaProvisioned ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance." : "Evaluation is not configured yet because llm_provider_configs, rag_documents, and rag_chunks are not provisioned."}</div></section>` +
+      `<span id="ragEvalBadge" class="kvi-rag-badge kvi-rag-badge--${prov.evalBadgeClass}">${escapeText(prov.evalStatus)}</span></div>` +
+      `<div id="ragEvalMeta" class="kvi-rag-meta">${prov.schemaProvisioned ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance." : "Evaluation is not configured yet because llm_provider_configs, rag_documents, and rag_chunks are not provisioned."}</div>` +
+      '<div class="kvi-rag-actions" style="margin-top:12px;">' +
+      `<button type="button" id="ragRunEvalBtn" class="kvi-rag-btn" data-rag-control="true"${disabledAttr}>Run Evaluation</button>` +
+      '<span id="ragEvalRunMsg" class="kvi-rag-meta" role="status" aria-live="polite"></span>' +
+      "</div>" +
+      '<div id="ragEvalResults" style="margin-top:12px;"></div>' +
+      "</section>" +
       "</div>"
     );
   }
@@ -548,7 +643,12 @@
     updateText(containerEl, "#ragSchemaValue", prov.schemaText);
     updateText(containerEl, "#ragMigrationValue", prov.migrationText);
     updateText(containerEl, "#ragReadinessValue", prov.readinessText);
-    updateText(containerEl, "#ragEvalBadge", prov.evalStatus);
+
+    const evalBadge = containerEl.querySelector("#ragEvalBadge");
+    if (evalBadge) {
+      evalBadge.textContent = prov.evalStatus;
+      evalBadge.className = `kvi-rag-badge kvi-rag-badge--${prov.evalBadgeClass}`;
+    }
 
     const badge = containerEl.querySelector("#ragReadinessBadge");
     if (badge) {
@@ -594,13 +694,17 @@
       containerEl,
       "#ragEvalMeta",
       prov.schemaProvisioned
-        ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance."
+        ? "Schema is provisioned. Click Run Evaluation to test retrieval quality and cluster isolation against indexed documents."
         : "Evaluation is not configured yet because llm_provider_configs, rag_documents, and rag_chunks are not provisioned."
     );
 
+    if (prov.latestEvaluation) {
+      renderEvaluationResults(containerEl, prov.latestEvaluation);
+    }
   }
 
   function renderTablesInPlace(containerEl, configs, docs, schemaProvisioned) {
+    const disabledAttr = schemaProvisioned ? "" : " disabled";
     const cfgBody = containerEl.querySelector("#ragConfigsBody");
     if (cfgBody) {
       cfgBody.innerHTML = configs.length
@@ -611,15 +715,18 @@
                 `<td>${escapeText(c.embedding_model_id)}</td>` +
                 `<td>${escapeText(c.embedding_dimensions)}</td>` +
                 `<td>${c.has_api_key ? "Configured (Encrypted)" : "Missing"}</td>` +
-                `<td>${c.is_default ? "Default" : "Secondary"}</td></tr>`
+                `<td>${c.is_default ? "Default" : "Secondary"}</td>` +
+                `<td style="white-space:nowrap;">` +
+                `<button type="button" class="kvi-rag-btn kvi-rag-btn--secondary" data-rag-edit-config="${escapeText(c.id)}" data-rag-control="true"${disabledAttr}>Edit</button> ` +
+                `<button type="button" class="kvi-rag-btn kvi-rag-btn--danger" data-rag-delete-config="${escapeText(c.id)}" data-rag-control="true"${disabledAttr}>Delete</button>` +
+                `</td></tr>`
             )
             .join("")
-        : `<tr><td colspan="5">${schemaProvisioned ? "No embedding providers configured." : "Unavailable — RAG schema not provisioned."}</td></tr>`;
+        : `<tr><td colspan="6">${schemaProvisioned ? "No embedding providers configured." : "Unavailable — RAG schema not provisioned."}</td></tr>`;
     }
 
     const docBody = containerEl.querySelector("#ragDocsBody");
     if (docBody) {
-      const disabledAttr = schemaProvisioned ? "" : " disabled";
       docBody.innerHTML = docs.length
         ? docs
             .map(
@@ -637,6 +744,16 @@
   }
 
   function bindAdminHandlers(containerEl, activeClusterId) {
+    const cancelEditBtn = containerEl.querySelector("#ragCancelEditConfigBtn");
+    if (cancelEditBtn && cancelEditBtn.getAttribute("data-rag-bound") !== "true") {
+      cancelEditBtn.setAttribute("data-rag-bound", "true");
+      cancelEditBtn.addEventListener("click", () => {
+        resetEmbeddingForm(containerEl);
+        const msg = containerEl.querySelector("#ragConfigMsg");
+        if (msg) msg.textContent = "Edit cancelled.";
+      });
+    }
+
     const cfgForm = containerEl.querySelector("#ragEmbeddingConfigForm");
     if (cfgForm && cfgForm.getAttribute("data-rag-bound") !== "true") {
       cfgForm.setAttribute("data-rag-bound", "true");
@@ -644,28 +761,109 @@
         e.preventDefault();
         if (!state.schemaProvisioned) return;
         const msg = containerEl.querySelector("#ragConfigMsg");
-        if (msg) msg.textContent = "Saving…";
+        const editingId = state.editingConfigId;
+        const existing = editingId
+          ? state.cachedConfigs.find((item) => String(item.id) === String(editingId))
+          : null;
+        if (msg) msg.textContent = editingId ? "Updating…" : "Saving…";
         try {
-          await apiFetchJson("/api/rag/embedding-configs", {
-            method: "POST",
+          const payload = {
+            provider_name: containerEl.querySelector("#ragProviderName").value.trim(),
+            provider_type: containerEl.querySelector("#ragProviderType").value,
+            embedding_model_id: containerEl.querySelector("#ragModelId").value.trim(),
+            embedding_dimensions: Number(containerEl.querySelector("#ragDimensions").value || 768),
+            api_endpoint: containerEl.querySelector("#ragEndpoint").value.trim(),
+            api_token: containerEl.querySelector("#ragApiToken").value,
+            enabled: existing ? Boolean(existing.enabled) : true,
+            is_default: existing ? Boolean(existing.is_default) : true,
+          };
+          const url = editingId
+            ? `/api/rag/embedding-configs/${encodeURIComponent(editingId)}`
+            : "/api/rag/embedding-configs";
+          const method = editingId ? "PUT" : "POST";
+          await apiFetchJson(url, {
+            method,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              provider_name: containerEl.querySelector("#ragProviderName").value.trim(),
-              provider_type: containerEl.querySelector("#ragProviderType").value,
-              embedding_model_id: containerEl.querySelector("#ragModelId").value.trim(),
-              embedding_dimensions: Number(containerEl.querySelector("#ragDimensions").value || 768),
-              api_endpoint: containerEl.querySelector("#ragEndpoint").value.trim(),
-              api_token: containerEl.querySelector("#ragApiToken").value,
-              enabled: true,
-              is_default: true,
-            }),
+            body: JSON.stringify(payload),
           });
-          containerEl.querySelector("#ragApiToken").value = "";
-          if (msg) msg.textContent = "Saved (credentials encrypted server-side).";
+          resetEmbeddingForm(containerEl);
           await renderAdminRagPage(containerEl);
+          const refreshedMsg = containerEl.querySelector("#ragConfigMsg");
+          if (refreshedMsg) {
+            refreshedMsg.textContent = editingId
+              ? "Embedding provider updated."
+              : "Saved (credentials encrypted server-side).";
+          }
         } catch (err) {
           if (msg) msg.textContent = sanitizeClientError(err, "Failed to save embedding config.");
         }
+      });
+    }
+
+    if (typeof containerEl.querySelectorAll === "function") {
+      containerEl.querySelectorAll("[data-rag-edit-config]").forEach((btn) => {
+        if (btn.getAttribute("data-rag-bound") === "true") return;
+        btn.setAttribute("data-rag-bound", "true");
+        btn.addEventListener("click", () => {
+          if (!state.schemaProvisioned) return;
+          const cfgId = btn.getAttribute("data-rag-edit-config");
+          const cfg = state.cachedConfigs.find((item) => String(item.id) === String(cfgId));
+          if (!cfg) return;
+          state.editingConfigId = cfg.id;
+          const nameEl = containerEl.querySelector("#ragProviderName");
+          const typeEl = containerEl.querySelector("#ragProviderType");
+          const modelEl = containerEl.querySelector("#ragModelId");
+          const dimsEl = containerEl.querySelector("#ragDimensions");
+          const endpointEl = containerEl.querySelector("#ragEndpoint");
+          const tokenEl = containerEl.querySelector("#ragApiToken");
+          const submitBtn = containerEl.querySelector("#ragSaveConfigBtn");
+          const cancelBtn = containerEl.querySelector("#ragCancelEditConfigBtn");
+          const msg = containerEl.querySelector("#ragConfigMsg");
+          if (nameEl) nameEl.value = cfg.provider_name || "";
+          if (typeEl) typeEl.value = cfg.provider_type || "gemini";
+          if (modelEl) modelEl.value = cfg.embedding_model_id || "";
+          if (dimsEl) dimsEl.value = String(cfg.embedding_dimensions || 768);
+          if (endpointEl) endpointEl.value = cfg.api_endpoint || "";
+          if (tokenEl) tokenEl.value = "";
+          if (submitBtn) submitBtn.textContent = "Update Embedding Provider";
+          if (cancelBtn) cancelBtn.hidden = false;
+          if (msg) {
+            msg.textContent = `Editing "${cfg.provider_name}". Leave API Key blank to keep the saved encrypted key.`;
+          }
+          if (nameEl) {
+            nameEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            nameEl.focus();
+          }
+        });
+      });
+
+      containerEl.querySelectorAll("[data-rag-delete-config]").forEach((btn) => {
+        if (btn.getAttribute("data-rag-bound") === "true") return;
+        btn.setAttribute("data-rag-bound", "true");
+        btn.addEventListener("click", async () => {
+          if (!state.schemaProvisioned) return;
+          const cfgId = btn.getAttribute("data-rag-delete-config");
+          if (!cfgId) return;
+          const cfg = state.cachedConfigs.find((item) => String(item.id) === String(cfgId));
+          const label = cfg ? cfg.provider_name : "this embedding provider";
+          if (!global.confirm(`Delete embedding provider "${label}"?`)) return;
+          const msg = containerEl.querySelector("#ragConfigMsg");
+          btn.disabled = true;
+          try {
+            await apiFetchJson(`/api/rag/embedding-configs/${encodeURIComponent(cfgId)}`, {
+              method: "DELETE",
+            });
+            if (String(state.editingConfigId) === String(cfgId)) {
+              resetEmbeddingForm(containerEl);
+            }
+            await renderAdminRagPage(containerEl);
+            const refreshedMsg = containerEl.querySelector("#ragConfigMsg");
+            if (refreshedMsg) refreshedMsg.textContent = `Deleted "${label}".`;
+          } catch (err) {
+            btn.disabled = false;
+            if (msg) msg.textContent = sanitizeClientError(err, "Failed to delete embedding provider.");
+          }
+        });
       });
     }
 
@@ -771,6 +969,41 @@
           liveEvidence: "Diagnostics query only — no live pod/event evidence attached.",
           citations: res.results,
         });
+      });
+    }
+
+    const runEvalBtn = containerEl.querySelector("#ragRunEvalBtn");
+    if (runEvalBtn && runEvalBtn.getAttribute("data-rag-bound") !== "true") {
+      runEvalBtn.setAttribute("data-rag-bound", "true");
+      runEvalBtn.addEventListener("click", async () => {
+        if (!state.schemaProvisioned) return;
+        const msgEl = containerEl.querySelector("#ragEvalRunMsg");
+        const badgeEl = containerEl.querySelector("#ragEvalBadge");
+        runEvalBtn.disabled = true;
+        runEvalBtn.textContent = "Running…";
+        if (badgeEl) {
+          badgeEl.textContent = "Running";
+          badgeEl.className = "kvi-rag-badge kvi-rag-badge--historical";
+        }
+        if (msgEl) msgEl.textContent = "Running probe queries against indexed documents…";
+        try {
+          const out = await apiFetchJson("/api/rag/evaluation/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ top_k: 3 }),
+          });
+          if (msgEl) msgEl.textContent = "";
+          renderEvaluationResults(containerEl, out);
+        } catch (err) {
+          if (badgeEl) {
+            badgeEl.textContent = "Not run yet";
+            badgeEl.className = "kvi-rag-badge kvi-rag-badge--historical";
+          }
+          if (msgEl) msgEl.textContent = sanitizeClientError(err, "Evaluation failed.");
+          runEvalBtn.textContent = "Run Evaluation";
+        } finally {
+          runEvalBtn.disabled = !state.schemaProvisioned;
+        }
       });
     }
   }
