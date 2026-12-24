@@ -94,6 +94,30 @@ stages {
         }
     }
 
+    stage('Build RAG Knowledge Base') {
+        steps {
+            echo 'Building Kubernetes RAG knowledge base...'
+
+            withCredentials([
+                string(
+                    credentialsId: 'llmfoundry_token',
+                    variable: 'LLMFOUNDRY_TOKEN'
+                )
+            ]) {
+                sh '''
+                    set +x
+                    set -eu
+
+                    . .venv/bin/activate
+                    export PROJECT_NAME="$PROJECT_NAME"
+
+                    cd retrieval-augmented-generation
+                    python -m rag.vector_store
+                '''
+            }
+        }
+    }
+
     stage('Build Application Image') {
         steps {
             echo "Building backend image: ${IMAGE_NAME}:${IMAGE_TAG}"
@@ -239,6 +263,10 @@ stages {
                     string(
                         credentialsId: 'GATEWAY_AUTH_TOKEN',
                         variable: 'GATEWAY_AUTH_TOKEN'
+                    ),
+                    string(
+                        credentialsId: 'CENTRAL_AGENT_DATABASE_URL',
+                        variable: 'CENTRAL_AGENT_DATABASE_URL'
                     )
                 ]) {
                     sh '''
@@ -249,12 +277,15 @@ stages {
                         test -s "$AGENT_CA_CERT_FILE"
                         test -s "$AGENT_CA_KEY_FILE"
                         test -n "$GATEWAY_AUTH_TOKEN"
+                        test -n "$CENTRAL_AGENT_DATABASE_URL"
 
                         SECRET_DIR=$(mktemp -d)
                         trap 'rm -rf "$SECRET_DIR"' EXIT
 
                         printf '%s' "$GATEWAY_AUTH_TOKEN" \
                             > "$SECRET_DIR/GATEWAY_AUTH_TOKEN"
+                        printf '%s' "$CENTRAL_AGENT_DATABASE_URL" \
+                            > "$SECRET_DIR/CENTRAL_AGENT_DATABASE_URL"
 
                         # Isolated CA Signer ONLY: Agent CA certificate and private signing key.
                         kubectl create secret generic kube-insightai-ca-private-key \
@@ -275,7 +306,13 @@ stages {
                             --from-file=GATEWAY_AUTH_TOKEN="$SECRET_DIR/GATEWAY_AUTH_TOKEN" \
                             --dry-run=client -o yaml | kubectl apply -f -
 
-                        echo "Isolated Agent CA key, public CA cert, and Gateway auth Secrets provisioned."
+                        # Dedicated central agent identity (svc_central_agent).
+                        kubectl create secret generic kube-insightai-central-agent-db \
+                            -n kube-insightaiv2 \
+                            --from-file=CENTRAL_AGENT_DATABASE_URL="$SECRET_DIR/CENTRAL_AGENT_DATABASE_URL" \
+                            --dry-run=client -o yaml | kubectl apply -f -
+
+                        echo "Isolated Agent CA key, public CA cert, Gateway auth, and central-agent DB Secrets provisioned."
                     '''
                 }
 
