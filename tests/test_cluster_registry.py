@@ -120,6 +120,7 @@ from app.database import (
     ClusterRegistrationToken,
     SessionLocal,
     User,
+    UserClusterBinding,
     init_db,
     utc_now,
 )
