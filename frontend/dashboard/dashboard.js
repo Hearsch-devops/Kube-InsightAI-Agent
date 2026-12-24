@@ -150,8 +150,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const settingsPage = document.getElementById("settingsPage");
     const llmConfigPage = document.getElementById("llmConfigPage");
     const llmConfigNavItem = document.querySelector(
-        '.nav-item[data-page="llm-config"]'
+        '.page-tab[data-page="llm-config"], .nav-item[data-page="llm-config"]'
     );
+    const ragConfigNavBtn = document.getElementById("ragConfigNavBtn");
+    const ragConfigPage = document.getElementById("ragConfigPage");
+    const ragAdminContainer = document.getElementById("ragAdminContainer");
     const placeholderPage = document.getElementById("placeholderPage");
     const remediationPage = document.getElementById("remediationPage");
     const historyPage = document.getElementById("historyPage");
@@ -387,6 +390,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showSettings();
             } else if (page === "llm-config") {
                 showLLMConfig();
+            } else if (page === "rag-config") {
+                showRagConfig();
             } else if (page === "ai-assistant") {
                 if (assistantPanel) {
                     assistantPanel.classList.add("open");
@@ -1420,6 +1425,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1433,6 +1439,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
     }
     
     function showHistory() {
@@ -1451,6 +1458,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryTitle.textContent = "Investigation History";
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         loadInvestigationHistory();
     }
@@ -2144,6 +2152,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
         remediationPage.classList.add("hidden");
@@ -2181,6 +2190,46 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         return isAdmin;
+    }
+
+    function configureRagConfigAccess() {
+        const user = window.KubeAuth.getUser();
+        const isAdmin = user?.role === "admin";
+        ragConfigNavBtn?.classList.toggle("hidden", !isAdmin);
+        if (!isAdmin) {
+            ragConfigPage?.classList.add("hidden");
+        }
+        return isAdmin;
+    }
+
+    function showRagConfig() {
+        if (!configureRagConfigAccess()) {
+            showOverview();
+            return;
+        }
+        dashboardView.classList.add("hidden");
+        secondaryView.classList.remove("hidden");
+
+        clustersPage.classList.add("hidden");
+        logsPage.classList.add("hidden");
+        recommendationsPage.classList.add("hidden");
+        historyPage.classList.add("hidden");
+        placeholderPage.classList.add("hidden");
+        queryPage.classList.add("hidden");
+        settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
+
+        ragConfigPage?.classList.remove("hidden");
+        secondaryTitle.textContent = "RAG Knowledge";
+
+        if (ragAdminContainer) {
+            ragAdminContainer.hidden = false;
+            if (window.KubeRAGPanel && typeof window.KubeRAGPanel.renderAdminRagPage === "function") {
+                Promise.resolve(window.KubeRAGPanel.loadRagHealth?.())
+                    .finally(() => window.KubeRAGPanel.renderAdminRagPage(ragAdminContainer));
+            }
+        }
     }
 
     function showLLMConfig() {
@@ -2429,6 +2478,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Configure administrator-only navigation.
     configureLLMConfigAccess();
+    configureRagConfigAccess();
 
 
     function renderHistory() {
@@ -2627,6 +2677,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         recommendationsPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         loadRecommendations();
     }
@@ -2670,6 +2721,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         loadClustersPage();
     }
@@ -2683,6 +2735,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
     }
 
     function showPlaceholder(title) {
@@ -2692,6 +2745,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.remove("hidden");
         logsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
         settingsPage.classList.add("hidden");
 
         secondaryTitle.textContent = title;
@@ -3694,6 +3748,7 @@ async function showRemediations() {
     settingsPage.classList.add("hidden");
     historyPage.classList.add("hidden");
     llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
     remediationPage.classList.remove("hidden");
 
