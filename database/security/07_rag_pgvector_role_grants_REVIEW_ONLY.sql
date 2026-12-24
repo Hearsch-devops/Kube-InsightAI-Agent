@@ -13,12 +13,12 @@
 --   - Does NOT modify existing Batch 1-5 or AUTH-03-A1 security SQL.
 --
 -- Query validation matrix (verified against repository source):
---   - public.llm_provider_configs : SELECT, INSERT, UPDATE
+--   - public.llm_provider_configs : SELECT, INSERT, UPDATE, DELETE
 --       app/api/rag_routes.py (rag_health, list_embedding_configs,
---         set_default_embedding_config, reconcile_documents)
+--         set_default_embedding_config, update_embedding_config,
+--         delete_embedding_config, reconcile_documents)
 --       app/rag/pg_embedding_service.py (get_default_embedding_config_row,
---         save_embedding_provider_config)
---       No DELETE issued by application code.
+--         save_embedding_provider_config, update_embedding_provider_config)
 --   - public.rag_documents        : SELECT, INSERT, UPDATE, DELETE
 --       app/api/rag_routes.py (list_documents, remove_document)
 --       app/rag/ingestion.py (ingest_document_pg, mark_stale_for_model_change,
@@ -38,7 +38,7 @@ REVOKE ALL ON public.rag_chunks           FROM PUBLIC;
 
 -- 2. Central agent runtime role (svc_central_agent — verified in database/security/*.sql)
 --    No TRUNCATE, no REFERENCES, no TRIGGER, no DDL, no unused UPDATE on rag_chunks.
-GRANT SELECT, INSERT, UPDATE
+GRANT SELECT, INSERT, UPDATE, DELETE
     ON public.llm_provider_configs
     TO svc_central_agent;
 
@@ -64,7 +64,7 @@ REVOKE ALL ON public.rag_chunks           FROM svc_ca_signer, svc_executor;
 --
 --    If `kube_insightai_app` is the active runtime login role in production:
 --      GRANT USAGE ON SCHEMA public TO kube_insightai_app;
---      GRANT SELECT, INSERT, UPDATE         ON public.llm_provider_configs TO kube_insightai_app;
+--      GRANT SELECT, INSERT, UPDATE, DELETE ON public.llm_provider_configs TO kube_insightai_app;
 --      GRANT SELECT, INSERT, UPDATE, DELETE ON public.rag_documents        TO kube_insightai_app;
 --      GRANT SELECT, INSERT, DELETE         ON public.rag_chunks           TO kube_insightai_app;
 --

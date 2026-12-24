@@ -396,7 +396,7 @@ def build_client_from_db(db: Any) -> EmbeddingProviderClient:
 
 
 def update_embedding_provider_config(
-    db: Session,
+    db: Any,
     *,
     config_id: uuid.UUID,
     provider_name: str,
@@ -413,6 +413,7 @@ def update_embedding_provider_config(
     """Update an existing embedding provider row by ID, preserving the stored key when blank."""
     from sqlalchemy import update
     from app.llm.crypto import encrypt_api_token
+    from app.rag_models import LLMProviderConfig
 
     target = db.get(LLMProviderConfig, config_id)
     if target is None or target.purpose != "embedding":
