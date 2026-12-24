@@ -1001,7 +1001,7 @@ table tbody tr:hover {
 }
 
 /* User status */
-#settingsPage .settings-users-table td:nth-child(3) {
+#settingsPage .settings-users-table td:nth-child(4) {
     color: #159b75 !important;
     font-weight: 700;
 }
@@ -1076,6 +1076,7 @@ table tbody tr:hover {
 /* Primary buttons */
 #settingsPage #addUserButton,
 #settingsPage #saveUserButton,
+#settingsPage #saveUserClustersButton,
 #settingsPage #updatePasswordButton {
     background: linear-gradient(135deg, #3978ed, #6656d9) !important;
     border: 1px solid transparent !important;
@@ -1094,14 +1095,16 @@ table tbody tr:hover {
 }
 
 /* Secondary button */
-#settingsPage #cancelAddUserButton {
+#settingsPage #cancelAddUserButton,
+#settingsPage #cancelManageClustersButton {
     background: #f1f5fb !important;
     border: 1px solid #dce4ef !important;
     color: #475873 !important;
     border-radius: 10px;
 }
 
-#settingsPage #cancelAddUserButton:hover {
+#settingsPage #cancelAddUserButton:hover,
+#settingsPage #cancelManageClustersButton:hover {
     background: #e8eef8 !important;
 }
 
@@ -3566,6 +3569,7 @@ table tbody tr:hover {
 
 #settingsPage #addUserButton:hover,
 #settingsPage #saveUserButton:hover,
+#settingsPage #saveUserClustersButton:hover,
 #settingsPage #updatePasswordButton:hover {
     transform: translateY(-2px);
     box-shadow: 0 9px 20px rgba(66, 108, 224, 0.26);
@@ -7949,23 +7953,50 @@ textarea {
 }
 
 /* User Management — Cluster Access RBAC column & editor */
-.cluster-access-cell {
-    display: flex;
+#settingsPage .settings-table-wrapper {
+    overflow-x: auto;
+    width: 100%;
+}
+
+#settingsPage .settings-users-table {
+    table-layout: auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+}
+
+#settingsPage .settings-users-table th,
+#settingsPage .settings-users-table td {
+    padding: 14px 16px !important;
+    vertical-align: middle !important;
+}
+
+#settingsPage .settings-users-table th:last-child,
+#settingsPage .settings-users-table td:last-child {
+    white-space: nowrap;
+    text-align: right;
+    width: 1%;
+}
+
+#settingsPage .settings-users-table td.cluster-access-cell {
+    display: table-cell !important;
+    color: #34445d !important;
+    font-weight: 500;
+    white-space: normal;
+}
+
+#settingsPage .cluster-access-badges {
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-}
-
-.cluster-access-badges {
-    display: flex;
-    flex-wrap: wrap;
     gap: 6px;
+    margin-right: 8px;
+    vertical-align: middle;
 }
 
-.cluster-access-badge {
+#settingsPage .cluster-access-badge {
     display: inline-flex;
     align-items: center;
-    padding: 3px 9px;
+    padding: 4px 10px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
@@ -7973,28 +8004,40 @@ textarea {
     background: #eff6ff;
     border: 1px solid #bfdbfe;
     white-space: nowrap;
+    line-height: 1.25;
 }
 
-.cluster-access-muted {
+#settingsPage .cluster-access-muted {
     font-size: 12.5px;
     color: #64748b;
+    font-weight: 500;
 }
 
-.cluster-manage-button {
-    padding: 4px 10px;
-    border-radius: 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #334155;
-    background: #f8fafc;
-    border: 1px solid #cbd5e1;
+#settingsPage .cluster-manage-button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: auto !important;
+    min-width: 72px !important;
+    height: auto !important;
+    padding: 5px 12px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.25 !important;
+    color: #334155 !important;
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    vertical-align: middle !important;
     cursor: pointer;
 }
 
-.cluster-manage-button:hover {
-    background: #eff6ff;
-    border-color: #93c5fd;
-    color: #1d4ed8;
+#settingsPage .cluster-manage-button:hover {
+    background: #eff6ff !important;
+    border-color: #93c5fd !important;
+    color: #1d4ed8 !important;
 }
 
 .cluster-bindings-list {
@@ -8031,4 +8074,13 @@ textarea {
     background: #ffffff;
     color: #0f172a;
     font-size: 13px;
+}
+
+#settingsPage #manageUserClustersList,
+#settingsPage #manageClustersStatus {
+    grid-column: 1 / -1;
+}
+
+#settingsPage #manageClustersStatus:empty {
+    display: none;
 }
