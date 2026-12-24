@@ -15,6 +15,7 @@ from app.database import (
     Cluster,
     RemediationProposal,
     User,
+    UserClusterBinding,
 )
 from app.services.cluster_registry import ensure_local_cluster
 from app.api.remediation_routes import (
@@ -61,6 +62,28 @@ def _local_cluster_id(db):
     )
     assert cluster_id is not None, "Test Local Cluster was not initialized."
     return cluster_id
+
+
+
+def _make_bound_approver(db):
+    user = User(
+        username="test-approver",
+        role="approver",
+        is_active=True,
+        password_hash="not-used-in-this-test",
+    )
+    db.add(user)
+    db.flush()
+    db.add(
+        UserClusterBinding(
+            user_id=user.id,
+            cluster_id=_local_cluster_id(db),
+            role="approver",
+        )
+    )
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 def add_proposal(db, resource_kind, resource_name):
@@ -126,12 +149,7 @@ def test_decision_records_audit_without_execution(
     db, decision, expected_status, expected_event, kind, name
 ):
     proposal = add_proposal(db, kind, name)
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used-in-this-test",
-    )
+    user = _make_bound_approver(db)
 
     response = decide_proposal(
         proposal.id,
@@ -178,12 +196,7 @@ def test_decision_records_audit_without_execution(
 
 def test_cannot_decide_proposal_twice(db):
     proposal = add_proposal(db, "Pod", "demo-pod")
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used-in-this-test",
-    )
+    user = _make_bound_approver(db)
 
     decide_proposal(
         proposal.id, "approve", DecisionRequest(), db, user
@@ -256,12 +269,7 @@ def add_deployment_deletion_proposal(db, status="approved"):
 def test_execution_requires_approved_proposal(db):
     proposal = add_deletion_proposal(db, status="proposed")
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     with pytest.raises(HTTPException) as exc:
         execute_proposal(
@@ -278,12 +286,7 @@ def test_execution_requires_approved_proposal(db):
 def test_execution_requires_confirmation(db):
     proposal = add_deletion_proposal(db)
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     with pytest.raises(HTTPException) as exc:
         execute_proposal(
@@ -302,12 +305,7 @@ def test_execution_rejects_unsupported_action(db):
     proposal.status = "approved"
     db.commit()
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     with pytest.raises(HTTPException) as exc:
         execute_proposal(
@@ -324,12 +322,7 @@ def test_execution_rejects_unsupported_action(db):
 def test_execution_forwards_request_to_executor(db, monkeypatch):
     proposal = add_deletion_proposal(db)
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.setenv(
         "EXECUTOR_URL",
@@ -390,12 +383,7 @@ def test_single_pod_execution_forwards_request_to_executor(
 ):
     proposal = add_single_pod_deletion_proposal(db)
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
     monkeypatch.setenv("EXECUTOR_TOKEN", "test-executor-token")
@@ -453,12 +441,7 @@ def test_deployment_execution_forwards_request_to_executor(
 ):
     proposal = add_deployment_deletion_proposal(db)
 
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
     monkeypatch.setenv("EXECUTOR_TOKEN", "test-executor-token")
@@ -516,12 +499,7 @@ def test_deployment_execution_forwards_request_to_executor(
 # Missing Executor configuration
 def test_execution_fails_when_executor_config_missing(db, monkeypatch):
     proposal = add_deletion_proposal(db)
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.delenv("EXECUTOR_URL", raising=False)
     monkeypatch.delenv("EXECUTOR_TOKEN", raising=False)
@@ -540,12 +518,7 @@ def test_execution_fails_when_executor_config_missing(db, monkeypatch):
 # Executor service unavailable
 def test_execution_handles_executor_unavailable(db, monkeypatch):
     proposal = add_deletion_proposal(db)
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
     monkeypatch.setenv("EXECUTOR_TOKEN", "test-token")
@@ -572,12 +545,7 @@ def test_execution_handles_executor_unavailable(db, monkeypatch):
 # Executor rejects the request
 def test_execution_propagates_executor_rejection(db, monkeypatch):
     proposal = add_deletion_proposal(db)
-    user = User(
-        username="test-approver",
-        role="approver",
-        is_active=True,
-        password_hash="not-used",
-    )
+    user = _make_bound_approver(db)
 
     monkeypatch.setenv("EXECUTOR_URL", "http://executor:8001")
     monkeypatch.setenv("EXECUTOR_TOKEN", "test-token")

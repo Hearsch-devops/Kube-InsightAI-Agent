@@ -13,6 +13,7 @@ from app.database import (
     Cluster,
     SessionLocal,
     User,
+    UserClusterBinding,
     init_db,
 )
 
@@ -207,7 +208,17 @@ with SessionLocal() as db:
     except ClusterConflictError:
         pass
 
-    # Access policy: admin sees both, normal_user sees only Local Cluster
+    # Strict RBAC: unbound users see nothing until explicitly assigned
+    assert list_clusters(db, normal_user) == []
+    assert {c.id for c in list_clusters(db, admin)} == {remote.id}
+
+    db.add_all([
+        UserClusterBinding(user_id=admin.id, cluster_id=local_id, role="admin"),
+        UserClusterBinding(user_id=normal_user.id, cluster_id=local_id, role="user"),
+    ])
+    db.commit()
+
+    # After binding to Local Cluster: admin sees both, normal_user sees only Local Cluster
     admin_clusters = list_clusters(db, admin)
     assert {c.id for c in admin_clusters} == {local_id, remote.id}
 

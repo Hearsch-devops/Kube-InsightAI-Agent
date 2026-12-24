@@ -13,6 +13,7 @@ from app.database import (
     ApprovalDecision,
     AuditEvent,
     Cluster,
+    UserClusterBinding,
 )
 from app.services.cluster_registry import ensure_local_cluster
 from sqlalchemy import select
@@ -49,6 +50,14 @@ def chat_client(monkeypatch):
         role="approver",
     )
     db.add(approver)
+    db.flush()
+    db.add(
+        UserClusterBinding(
+            user_id=approver.id,
+            cluster_id=local_cluster_id,
+            role="approver",
+        )
+    )
     db.commit()
     db.refresh(approver)
 
