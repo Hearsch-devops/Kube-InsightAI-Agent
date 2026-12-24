@@ -432,14 +432,6 @@ async def chat(
                         "question": request.message,
                         "cluster_id": target_cluster_id,
                         "user_id": current_user.id,
-                        "user_role": str(getattr(current_user, "role", "viewer") or "viewer"),
-                        "allowed_cluster_ids": [
-                            str(cid)
-                            for cid in (
-                                getattr(current_user, "allowed_cluster_ids", None)
-                                or [target_cluster_id]
-                            )
-                        ],
                     }
                 )
 
@@ -1291,6 +1283,37 @@ async def update_master_llm_config(
         raise HTTPException(
             status_code=500,
             detail="Failed to save Master LLM configuration.",
+        )
+
+
+@router.delete("/llm/config")
+async def delete_master_llm_config(
+    current_user: User = Depends(get_current_user),
+):
+    """Delete the active Master LLM configuration."""
+
+    require_llm_admin(current_user)
+
+    from app.llm.config_service import delete_llm_config
+
+    try:
+        deleted = delete_llm_config()
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail="No active Master LLM configuration found.",
+            )
+        return {
+            "deleted": True,
+            "message": "Master LLM configuration deleted successfully.",
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to delete Master LLM configuration")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to delete Master LLM configuration.",
         )
 
 

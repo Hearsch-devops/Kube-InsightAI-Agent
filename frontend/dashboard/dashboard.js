@@ -2393,6 +2393,61 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
 
+    // Edit Master LLM configuration (focus form while preserving existing key if blank).
+    document.getElementById("editLlmConfigBtn")
+        ?.addEventListener("click", () => {
+            if (!configureLLMConfigAccess()) return;
+            const providerInput = document.getElementById("llmProvider");
+            const tokenInput = document.getElementById("llmApiToken");
+            if (tokenInput) tokenInput.value = "";
+            if (providerInput) {
+                providerInput.scrollIntoView({ behavior: "smooth", block: "center" });
+                providerInput.focus();
+            }
+            setLLMConfigMessage(
+                "Editing active configuration. Leave API token blank to keep the saved key, then click Save Configuration."
+            );
+        });
+
+    // Delete the active Master LLM configuration.
+    document.getElementById("deleteLlmConfigBtn")
+        ?.addEventListener("click", async () => {
+            if (!configureLLMConfigAccess()) return;
+            if (!window.confirm("Delete the active Master LLM configuration?")) return;
+
+            const button = document.getElementById("deleteLlmConfigBtn");
+            button.disabled = true;
+            button.textContent = "Deleting...";
+            setLLMConfigMessage("Deleting Master LLM configuration...");
+
+            try {
+                const response = await window.KubeAuth.apiFetch(
+                    "/api/llm/config",
+                    { method: "DELETE" }
+                );
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(
+                        result.detail || `Delete failed (HTTP ${response.status}).`
+                    );
+                }
+                const form = document.getElementById("llmConfigForm");
+                if (form) form.reset();
+                const tempValue = document.getElementById("llmTemperatureValue");
+                if (tempValue) tempValue.textContent = "0.1";
+                renderActiveLLMConfig({ configured: false });
+                setLLMConfigMessage(
+                    result.message || "Master LLM configuration deleted successfully."
+                );
+            } catch (error) {
+                console.error("LLM config delete failed:", error);
+                setLLMConfigMessage(error.message, true);
+            } finally {
+                button.disabled = false;
+                button.textContent = "Delete Configuration";
+            }
+        });
+
     // Save Master LLM configuration.
     document.getElementById("llmConfigForm")
         ?.addEventListener("submit", async event => {

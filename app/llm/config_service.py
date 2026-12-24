@@ -315,3 +315,23 @@ def get_active_embedding_config() -> dict[str, Any]:
         "api_token": env_token,
         "auth_header": "Authorization: Bearer",
     }
+
+
+def delete_llm_config() -> bool:
+    """Delete the active Master LLM configuration (returns True if removed)."""
+    db = SessionLocal()
+    try:
+        rows = db.execute(
+            select(LLMConfig).where(LLMConfig.is_active.is_(True))
+        ).scalars().all()
+        if not rows:
+            return False
+        for row in rows:
+            db.delete(row)
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

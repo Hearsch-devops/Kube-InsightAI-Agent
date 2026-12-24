@@ -15,7 +15,9 @@ Security invariants:
 
 from __future__ import annotations
 
+import threading
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -119,6 +121,8 @@ def _resolve_cluster_id(db: Session, cluster_id: str | None) -> str | None:
 
 _REQUIRED_RAG_TABLES = ("llm_provider_configs", "rag_documents", "rag_chunks")
 _TARGET_MIGRATION_REVISION = "20261223_0005"
+_EVAL_LOCK = threading.Lock()
+_LATEST_EVALUATION: dict[str, Any] | None = None
 
 
 @router.get("/health")
@@ -207,7 +211,8 @@ def rag_health(
             "missing": missing_tables,
             "provisioned": schema_provisioned,
         },
-        "evaluation_status": "not_run",
+        "evaluation_status": (_LATEST_EVALUATION["status"] if _LATEST_EVALUATION else "not_run"),
+        "latest_evaluation": _LATEST_EVALUATION,
     }
 
 
@@ -280,6 +285,79 @@ def set_default_embedding_config(
     db.commit()
     db.refresh(target)
     return target.to_safe_dict()
+
+
+@router.put("/embedding-configs/{config_id}")
+def update_embedding_config(
+    config_id: str,
+    payload: EmbeddingConfigRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Edit an existing embedding provider config by ID (blank api_token preserves existing key)."""
+    del current_user
+    try:
+        cid = uuid.UUID(config_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid config_id.") from None
+
+    target = db.get(LLMProviderConfig, cid)
+    if target is None or target.purpose != "embedding":
+        raise HTTPException(status_code=404, detail="Embedding provider config not found.")
+
+    try:
+        # Preserve existing provider row when renaming or updating fields
+        if payload.is_default:
+            db.execute(
+                update(LLMProviderConfig)
+                .where(LLMProviderConfig.purpose == "embedding", LLMProviderConfig.id != cid)
+                .values(is_default=False)
+            )
+        target.provider_name = payload.provider_name.strip()
+        target.provider_type = payload.provider_type
+        target.embedding_model_id = payload.embedding_model_id.strip()
+        target.embedding_dimensions = int(payload.embedding_dimensions)
+        target.api_endpoint = payload.api_endpoint.strip()
+        target.auth_header = (payload.auth_header or "Authorization: Bearer").strip()
+        target.enabled = bool(payload.enabled)
+        target.is_default = bool(payload.is_default)
+        target.config_metadata = dict(payload.config_metadata or {})
+        if payload.api_token and payload.api_token.strip():
+            from app.llm.crypto import encrypt_api_token
+            target.encrypted_api_key = encrypt_api_token(payload.api_token.strip())
+        db.commit()
+        db.refresh(target)
+        return target.to_safe_dict()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
+
+
+@router.delete("/embedding-configs/{config_id}")
+def delete_embedding_config(
+    config_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Delete an embedding provider configuration by ID."""
+    del current_user
+    try:
+        cid = uuid.UUID(config_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid config_id.") from None
+
+    target = db.get(LLMProviderConfig, cid)
+    if target is None or target.purpose != "embedding":
+        raise HTTPException(status_code=404, detail="Embedding provider config not found.")
+
+    was_default = bool(target.is_default)
+    db.delete(target)
+    db.commit()
+    return {
+        "deleted": True,
+        "config_id": str(cid),
+        "was_default": was_default,
+    }
 
 
 @router.post("/documents/ingest")
@@ -456,3 +534,165 @@ def retrieve_knowledge(
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except (EmbeddingServiceError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
+
+
+class EvaluationRunRequest(BaseModel):
+    top_k: int = Field(default=3, ge=1, le=10)
+    min_similarity: float = Field(default=DEFAULT_MIN_SIMILARITY, ge=0.0, le=1.0)
+    max_probes: int = Field(default=3, ge=1, le=10)
+
+
+@router.get("/evaluation/latest")
+def get_latest_evaluation(
+    current_user: User = Depends(require_roles("admin")),
+):
+    del current_user
+    with _EVAL_LOCK:
+        return _LATEST_EVALUATION or {"status": "not_run"}
+
+
+@router.post("/evaluation/run")
+def run_rag_evaluation(
+    payload: EvaluationRunRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Run live retrieval quality & cluster-isolation probes against indexed pgvector documents."""
+    global _LATEST_EVALUATION
+    req = payload or EvaluationRunRequest()
+
+    try:
+        embedder = build_client_from_db(db)
+    except (EmbeddingServiceError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
+
+    allowed_clusters = _get_user_allowed_clusters(db, current_user)
+    allowed_set = set(allowed_clusters)
+
+    indexed_docs = (
+        db.execute(
+            select(RagDocument)
+            .where(RagDocument.indexing_status == "indexed")
+            .order_by(RagDocument.updated_at.desc())
+            .limit(req.max_probes)
+        )
+        .scalars()
+        .all()
+    )
+    if not indexed_docs:
+        raise HTTPException(
+            status_code=400,
+            detail="No indexed documents found. Index at least one Markdown document before running evaluation.",
+        )
+
+    recall_scores: list[float] = []
+    rr_scores: list[float] = []
+    leaks = 0
+    per_query: list[dict[str, Any]] = []
+
+    try:
+        for doc in indexed_docs:
+            probe_query = (doc.title or doc.source_identifier).strip()
+            req_cluster_id = str(doc.cluster_id) if doc.cluster_id else None
+            if doc.scope == "cluster" and req_cluster_id and req_cluster_id not in allowed_set:
+                continue
+
+            q_vec = embedder.embed_query(probe_query)
+            hits = retrieve_pgvector(
+                db,
+                query_text=probe_query,
+                query_embedding=q_vec,
+                active_model_id=embedder.model_id,
+                active_dimensions=embedder.dimensions,
+                user_role=current_user.role,
+                allowed_cluster_ids=allowed_clusters,
+                requested_cluster_id=req_cluster_id,
+                include_global=True,
+                include_incident_scope=True,
+                top_k=req.top_k,
+                min_similarity=req.min_similarity,
+            )
+
+            returned_sources = [h.source_identifier for h in hits]
+            for h in hits:
+                h_cluster = getattr(h, "cluster_id", None)
+                if getattr(h, "scope", None) == "cluster" and h_cluster and str(h_cluster) not in allowed_set:
+                    leaks += 1
+
+            hit_rank: int | None = None
+            hit_score: float | None = None
+            for idx, h in enumerate(hits, start=1):
+                if h.source_identifier == doc.source_identifier:
+                    hit_rank = idx
+                    hit_score = round(float(h.similarity), 3)
+                    break
+
+            recall = 1.0 if hit_rank is not None else 0.0
+            rr = (1.0 / hit_rank) if hit_rank is not None else 0.0
+            recall_scores.append(recall)
+            rr_scores.append(rr)
+
+            per_query.append(
+                {
+                    "query": probe_query,
+                    "expected_source": doc.source_identifier,
+                    "top_match": f"#{hit_rank} ({hit_score})" if hit_rank is not None else (returned_sources[0] if returned_sources else "None"),
+                    "recall_at_k": recall,
+                    "reciprocal_rank": round(rr, 4),
+                    "isolation": "Pass" if leaks == 0 else "Leak detected",
+                }
+            )
+
+        # Negative / empty-query guard probe
+        neg_query = "zzzz-nonexistent-kube-insight-eval-sentinel-98234"
+        neg_vec = embedder.embed_query(neg_query)
+        neg_hits = retrieve_pgvector(
+            db,
+            query_text=neg_query,
+            query_embedding=neg_vec,
+            active_model_id=embedder.model_id,
+            active_dimensions=embedder.dimensions,
+            user_role=current_user.role,
+            allowed_cluster_ids=allowed_clusters,
+            requested_cluster_id=None,
+            include_global=True,
+            include_incident_scope=True,
+            top_k=req.top_k,
+            min_similarity=max(req.min_similarity, 0.8),
+        )
+        empty_ok = len(neg_hits) == 0
+        per_query.append(
+            {
+                "query": "Unrelated sentinel query",
+                "expected_source": "(expect empty)",
+                "top_match": "None" if empty_ok else neg_hits[0].source_identifier,
+                "recall_at_k": 1.0 if empty_ok else 0.0,
+                "reciprocal_rank": 1.0 if empty_ok else 0.0,
+                "isolation": "Pass" if empty_ok else "Unexpected hit",
+            }
+        )
+    except (EmbeddingServiceError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
+
+    avg_recall = round(sum(recall_scores) / len(recall_scores), 4) if recall_scores else 0.0
+    avg_mrr = round(sum(rr_scores) / len(rr_scores), 4) if rr_scores else 0.0
+    eval_status = "passed" if (leaks == 0 and avg_recall >= 0.5 and empty_ok) else "warning"
+
+    summary: dict[str, Any] = {
+        "status": eval_status,
+        "ran_at": datetime.now(timezone.utc).isoformat(),
+        "total_queries": len(per_query),
+        "top_k": req.top_k,
+        "recall_at_k": avg_recall,
+        "mrr": avg_mrr,
+        "cross_cluster_leaks": leaks,
+        "missing_knowledge_passed": 1 if empty_ok else 0,
+        "missing_knowledge_total": 1,
+        "active_model_id": embedder.model_id,
+        "active_dimensions": embedder.dimensions,
+        "indexed_documents_count": len(indexed_docs),
+        "per_query": per_query,
+    }
+    with _EVAL_LOCK:
+        _LATEST_EVALUATION = summary
+    return summary
