@@ -60,6 +60,9 @@ class FakeDB:
     def add(self, item):
         self.added.append(item)
 
+    def scalars(self, _stmt):
+        return SimpleNamespace(all=lambda: [])
+
     def commit(self):
         self.commits += 1
 
