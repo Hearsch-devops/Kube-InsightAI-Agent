@@ -423,7 +423,9 @@
       evalStatus:
         h.evaluation_status === "ready_for_eval"
           ? "Ready for evaluation"
-          : "Not configured — migration pending",
+          : schemaProvisioned
+            ? "Not run yet"
+            : "Not configured — migration pending",
     };
   }
 
@@ -595,7 +597,7 @@
         ? "Schema is provisioned. Run offline/runtime evaluation against indexed documents before enabling production reliance."
         : "Evaluation is not configured yet because llm_provider_configs, rag_documents, and rag_chunks are not provisioned."
     );
-    
+
   }
 
   function renderTablesInPlace(containerEl, configs, docs, schemaProvisioned) {
