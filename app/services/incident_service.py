@@ -33,6 +33,7 @@ from app.services.cluster_registry import (
     ClusterNotFoundError,
     ClusterRevokedError,
     get_cluster,
+    get_user_cluster_role,
 )
 
 INCIDENT_LIFECYCLE_STATES = frozenset(
@@ -485,13 +486,12 @@ def confirm_incident_resolution(
     Requires role in {'approver', 'admin'} AND same-cluster authorization AND
     aggregate verification_status == 'recovered' (2 clean runs).
     """
-    if current_user.role not in ("approver", "admin"):
+    incident = get_authorized_incident(db, incident_id, current_user, for_update=True, surface="incident_confirm")
+    if get_user_cluster_role(db, current_user, incident.cluster_id) not in ("approver", "admin"):
         INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="incident_confirm_resolution").inc()
         raise IncidentAuthorizationError(
-            "Only authorized approvers or administrators may confirm incident resolution."
+            "Only authorized approvers or administrators on this cluster may confirm incident resolution."
         )
-
-    incident = get_authorized_incident(db, incident_id, current_user, for_update=True, surface="incident_confirm")
     if incident.verification_status != "recovered" or incident.clean_run_streak < 2:
         raise IncidentConflictError(
             "Incident resolution requires aggregate verification_status='recovered' "
@@ -544,10 +544,9 @@ def update_rca_provenance(
             "semantically_verified is reserved for an independent semantic verification mechanism "
             "and cannot be set directly in Batch 5."
         )
-    if new_provenance == "operator_confirmed" and current_user.role not in ("approver", "admin"):
-        raise IncidentAuthorizationError("Only approvers or administrators can confirm RCA provenance.")
-
     incident = get_authorized_incident(db, incident_id, current_user, for_update=True, surface="incident_rca_prov")
+    if new_provenance == "operator_confirmed" and get_user_cluster_role(db, current_user, incident.cluster_id) not in ("approver", "admin"):
+        raise IncidentAuthorizationError("Only approvers or administrators on this cluster can confirm RCA provenance.")
     now = utc_now()
     old_prov = incident.rca_provenance
     incident.rca_provenance = new_provenance
@@ -578,14 +577,14 @@ def retract_incident(
     reason: str,
 ) -> Incident:
     """Soft-retract an incident while preserving all audit and verification history."""
-    if current_user.role not in ("approver", "admin"):
-        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="incident_retract").inc()
-        raise IncidentAuthorizationError("Only approvers or administrators may retract incidents.")
     cleaned_reason = (reason or "").strip()
     if not cleaned_reason:
         raise IncidentConflictError("A non-empty retraction reason is required.")
 
     incident = get_authorized_incident(db, incident_id, current_user, for_update=True, surface="incident_retract")
+    if get_user_cluster_role(db, current_user, incident.cluster_id) not in ("approver", "admin"):
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="incident_retract").inc()
+        raise IncidentAuthorizationError("Only approvers or administrators on this cluster may retract incidents.")
     if not incident.is_active and incident.retracted_at is not None:
         return incident
 

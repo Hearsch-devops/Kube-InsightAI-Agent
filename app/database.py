@@ -103,6 +103,46 @@ class User(Base):
     )
 
 
+class UserClusterBinding(Base):
+    """Explicit per-user, per-cluster RBAC binding."""
+
+    __tablename__ = "user_cluster_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "cluster_id",
+            name="uq_user_cluster_bindings_user_cluster",
+        ),
+        CheckConstraint(
+            "role IN ('user', 'approver', 'admin')",
+            name="ck_user_cluster_bindings_role",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    cluster_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("clusters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(30), nullable=False, default="user")
+    assigned_by: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
 class Cluster(Base):
     __tablename__ = "clusters"
     __table_args__ = (
@@ -371,6 +411,18 @@ class RemediationProposal(Base):
     )
     requested_by: Mapped[str | None] = mapped_column(
         String(255), nullable=True
+    )
+    first_approved_by: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, default=None
+    )
+    first_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
+    second_approved_by: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, default=None
+    )
+    second_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
@@ -864,14 +916,6 @@ AUTH03_A1_TABLE_NAMES = frozenset(
     }
 )
 
-RAG_PGVECTOR_TABLE_NAMES = frozenset(
-    {
-        "llm_provider_configs",
-        "rag_documents",
-        "rag_chunks",
-    }
-)
-
 
 
 class EnrollmentTransaction(Base):
@@ -1044,7 +1088,6 @@ def _build_legacy_metadata() -> MetaData:
             source_table.name in MULTI_CLUSTER_TABLE_NAMES
             or source_table.name in INCIDENT_MEMORY_TABLE_NAMES
             or source_table.name in AUTH03_A1_TABLE_NAMES
-            or source_table.name in RAG_PGVECTOR_TABLE_NAMES
         ):
             continue
 

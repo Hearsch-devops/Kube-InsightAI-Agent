@@ -24,6 +24,7 @@ from sqlalchemy import inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db, require_roles
+from app.services.cluster_registry import get_user_cluster_ids
 from app.database import Cluster, User
 from app.rag.ingestion import (
     DEFAULT_CHUNK_OVERLAP,
@@ -94,12 +95,9 @@ class RetrieveRequest(BaseModel):
     min_similarity: float = Field(default=DEFAULT_MIN_SIMILARITY, ge=0.0, le=1.0)
 
 
-def _get_user_allowed_clusters(user: User) -> list[str]:
-    """Extract server-side authorized cluster IDs attached to the authenticated user."""
-    raw = getattr(user, "allowed_cluster_ids", None)
-    if raw is None:
-        return []
-    return [str(cid) for cid in raw]
+def _get_user_allowed_clusters(db: Session, user: User) -> list[str]:
+    """Return cluster UUID strings explicitly bound to user via user_cluster_bindings."""
+    return [str(cid) for cid in get_user_cluster_ids(db, user)]
 
 
 def _resolve_cluster_id(db: Session, cluster_id: str | None) -> str | None:
@@ -293,7 +291,7 @@ def ingest_document(
     try:
         auth_cluster = authorize_cluster_access(
             user_role=current_user.role,
-            allowed_cluster_ids=_get_user_allowed_clusters(current_user),
+            allowed_cluster_ids=_get_user_allowed_clusters(db, current_user),
             requested_cluster_id=_resolve_cluster_id(db, payload.cluster_id),
             scope=payload.scope,
             is_write=True,
@@ -334,7 +332,7 @@ def list_documents(
         scope = "global" if resolved_cluster_id is None else "cluster"
         auth_cluster = authorize_cluster_access(
             user_role=current_user.role,
-            allowed_cluster_ids=_get_user_allowed_clusters(current_user),
+            allowed_cluster_ids=_get_user_allowed_clusters(db, current_user),
             requested_cluster_id=resolved_cluster_id,
             scope=scope,
             allow_global_read=include_global,
@@ -390,7 +388,7 @@ def remove_document(
     try:
         authorize_cluster_access(
             user_role=current_user.role,
-            allowed_cluster_ids=_get_user_allowed_clusters(current_user),
+            allowed_cluster_ids=_get_user_allowed_clusters(db, current_user),
             requested_cluster_id=str(doc.cluster_id) if doc.cluster_id else None,
             scope=doc.scope,
             is_write=True,
@@ -439,7 +437,7 @@ def retrieve_knowledge(
             active_model_id=embedder.model_id,
             active_dimensions=embedder.dimensions,
             user_role=current_user.role,
-            allowed_cluster_ids=_get_user_allowed_clusters(current_user),
+            allowed_cluster_ids=_get_user_allowed_clusters(db, current_user),
             requested_cluster_id=_resolve_cluster_id(db, payload.cluster_id),
             include_global=payload.include_global,
             include_incident_scope=payload.include_incident_scope,

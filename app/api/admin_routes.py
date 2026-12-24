@@ -1,16 +1,23 @@
 
 
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import get_db, hash_password, require_roles
-from app.database import AuditEvent, InvestigationHistory, User
+from app.database import (
+    AuditEvent,
+    Cluster,
+    InvestigationHistory,
+    User,
+    UserClusterBinding,
+)
+from app.services.cluster_registry import get_user_cluster_ids
 
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -18,32 +25,122 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 RoleName = Literal["admin", "approver", "user"]
 
 
+class ClusterBindingInput(BaseModel):
+    cluster_id: str = Field(min_length=1)
+    role: RoleName = "user"
+
+
+class ClusterBindingResponse(BaseModel):
+    cluster_id: str
+    cluster_name: str
+    connection_method: str
+    role: str
+
+
+class UpdateUserClustersRequest(BaseModel):
+    bindings: list[ClusterBindingInput] = Field(default_factory=list)
+
+
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9_.-]+$")
     password: str = Field(min_length=12, max_length=128)
     role: RoleName = "user"
+    cluster_bindings: list[ClusterBindingInput] = Field(default_factory=list)
+
 
 class ChangeRoleRequest(BaseModel):
     role: RoleName
 
+
 class ChangeStatusRequest(BaseModel):
     is_active: bool
 
+
 class ResetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=12, max_length=128)
+
 
 class UserResponse(BaseModel):
     id: int
     username: str
     role: str
     is_active: bool
+    cluster_bindings: list[ClusterBindingResponse] = Field(default_factory=list)
 
-def user_response(user: User) -> UserResponse:
+
+def _fetch_user_bindings_map(
+    db: Session,
+    user_ids: list[int],
+) -> dict[int, list[ClusterBindingResponse]]:
+    if not user_ids:
+        return {}
+    rows = db.execute(
+        select(
+            UserClusterBinding.user_id,
+            UserClusterBinding.cluster_id,
+            UserClusterBinding.role,
+            Cluster.name,
+            Cluster.connection_method,
+        )
+        .join(Cluster, Cluster.id == UserClusterBinding.cluster_id)
+        .where(UserClusterBinding.user_id.in_(user_ids))
+        .order_by(Cluster.connection_method.desc(), Cluster.name.asc())
+    ).all()
+    mapping: dict[int, list[ClusterBindingResponse]] = {}
+    for uid, cid, role, cname, cmethod in rows:
+        mapping.setdefault(uid, []).append(
+            ClusterBindingResponse(
+                cluster_id=str(cid),
+                cluster_name=cname,
+                connection_method=cmethod,
+                role=role,
+            )
+        )
+    return mapping
+
+
+def _resolve_binding_inputs(
+    db: Session,
+    inputs: list[ClusterBindingInput],
+) -> list[tuple[uuid.UUID, str]]:
+    resolved: dict[uuid.UUID, str] = {}
+    for item in inputs:
+        raw = item.cluster_id.strip()
+        if raw.lower() == "local":
+            cluster = db.scalar(
+                select(Cluster).where(Cluster.connection_method == "local").limit(1)
+            )
+        else:
+            try:
+                cid = uuid.UUID(raw)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid cluster_id '{raw}'.",
+                ) from exc
+            cluster = db.get(Cluster, cid)
+        if cluster is None or cluster.status == "revoked" or cluster.revoked_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Cluster '{raw}' not found or revoked.",
+            )
+        resolved[cluster.id] = item.role
+    return list(resolved.items())
+
+
+def user_response(
+    user: User,
+    db: Session | None = None,
+    bindings: list[ClusterBindingResponse] | None = None,
+) -> UserResponse:
+    if bindings is None and db is not None:
+        bindings = _fetch_user_bindings_map(db, [user.id]).get(user.id, [])
     return UserResponse(
         id=user.id,
         username=user.username,
         role=user.role,
         is_active=user.is_active,
+        cluster_bindings=bindings or [],
     )
 
 def record_audit(
@@ -88,11 +185,30 @@ def create_user(
         db.add(user)
         db.flush()
 
+        resolved_bindings = _resolve_binding_inputs(db, payload.cluster_bindings)
+        for cluster_uuid, binding_role in resolved_bindings:
+            db.add(
+                UserClusterBinding(
+                    user_id=user.id,
+                    cluster_id=cluster_uuid,
+                    role=binding_role,
+                    assigned_by=current_user.id,
+                )
+            )
+
         record_audit(
             db,
             current_user.username,
             "user_created",
-            {"user_id": user.id, "username": user.username, "role": user.role},
+            {
+                "user_id": user.id,
+                "username": user.username,
+                "role": user.role,
+                "cluster_bindings": [
+                    {"cluster_id": str(cid), "role": brole}
+                    for cid, brole in resolved_bindings
+                ],
+            },
         )
         db.commit()
         db.refresh(user)
@@ -103,7 +219,7 @@ def create_user(
             detail="Username already exists",
         )
 
-    return user_response(user)
+    return user_response(user, db=db)
 
 @router.get("/users", response_model=list[UserResponse])
 def list_users(
@@ -111,7 +227,11 @@ def list_users(
     current_user: User = Depends(require_roles("admin")),
 ):
     users = db.scalars(select(User).order_by(User.id)).all()
-    return [user_response(user) for user in users]
+    bindings_map = _fetch_user_bindings_map(db, [u.id for u in users])
+    return [
+        user_response(user, bindings=bindings_map.get(user.id, []))
+        for user in users
+    ]
 
 @router.delete("/users/{user_id}")
 def delete_user(
@@ -260,7 +380,7 @@ def change_user_role(
     )
     db.commit()
     db.refresh(user)
-    return user_response(user)
+    return user_response(user, db=db)
 
 @router.patch("/users/{user_id}/status", response_model=UserResponse)
 def change_user_status(
@@ -304,7 +424,81 @@ def change_user_status(
     )
     db.commit()
     db.refresh(user)
-    return user_response(user)
+    return user_response(user, db=db)
+
+@router.get("/clusters")
+def list_all_clusters_for_admin(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    del current_user
+    clusters = db.scalars(
+        select(Cluster)
+        .where(Cluster.status != "revoked", Cluster.revoked_at.is_(None))
+        .order_by((Cluster.connection_method == "local").desc(), Cluster.name.asc())
+    ).all()
+    return [
+        {
+            "id": str(c.id),
+            "name": c.name,
+            "connection_method": c.connection_method,
+            "status": c.status,
+        }
+        for c in clusters
+    ]
+
+
+@router.put("/users/{user_id}/clusters", response_model=UserResponse)
+def update_user_clusters(
+    user_id: int,
+    payload: UpdateUserClustersRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    resolved_bindings = _resolve_binding_inputs(db, payload.bindings)
+    old_bindings = _fetch_user_bindings_map(db, [user.id]).get(user.id, [])
+
+    db.execute(
+        delete(UserClusterBinding).where(UserClusterBinding.user_id == user.id)
+    )
+    for cluster_uuid, binding_role in resolved_bindings:
+        db.add(
+            UserClusterBinding(
+                user_id=user.id,
+                cluster_id=cluster_uuid,
+                role=binding_role,
+                assigned_by=current_user.id,
+            )
+        )
+
+    record_audit(
+        db,
+        current_user.username,
+        "user_clusters_updated",
+        {
+            "user_id": user.id,
+            "username": user.username,
+            "old_bindings": [
+                {"cluster_id": b.cluster_id, "role": b.role}
+                for b in old_bindings
+            ],
+            "new_bindings": [
+                {"cluster_id": str(cid), "role": brole}
+                for cid, brole in resolved_bindings
+            ],
+        },
+    )
+    db.commit()
+    db.refresh(user)
+    return user_response(user, db=db)
+
 
 @router.get("/audit")
 def list_audit_events(
@@ -313,9 +507,15 @@ def list_audit_events(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin", "approver")),
 ):
+    stmt = select(AuditEvent)
+    if current_user.role != "admin":
+        allowed_cids = get_user_cluster_ids(db, current_user)
+        if not allowed_cids:
+            return {"items": [], "limit": limit, "offset": offset}
+        stmt = stmt.where(AuditEvent.cluster_id.in_(allowed_cids))
+
     events = db.scalars(
-        select(AuditEvent)
-        .order_by(
+        stmt.order_by(
             AuditEvent.created_at.desc(),
             AuditEvent.id.desc(),
         )
@@ -327,6 +527,7 @@ def list_audit_events(
         "items": [
             {
                 "id": event.id,
+                "cluster_id": str(event.cluster_id) if event.cluster_id is not None else None,
                 "proposal_id": event.proposal_id,
                 "actor": event.actor,
                 "event_type": event.event_type,

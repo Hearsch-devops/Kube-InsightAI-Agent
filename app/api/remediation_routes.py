@@ -26,6 +26,7 @@ from app.database import (
     RemediationProposal,
     User,
     UserNotification,
+    utc_now,
 )
 from app.monitoring.incident_metrics import INCIDENT_AUTH_DENIALS_TOTAL
 from app.services.cluster_registry import (
@@ -33,6 +34,7 @@ from app.services.cluster_registry import (
     ClusterNotFoundError,
     ClusterRevokedError,
     get_cluster,
+    get_user_cluster_role,
     list_clusters,
 )
 
@@ -61,6 +63,11 @@ class ProposalResponse(BaseModel):
     execution_enabled: bool
     execution_status: str
     requested_by: str | None
+    first_approved_by: str | None = None
+    first_approved_at: str | None = None
+    second_approved_by: str | None = None
+    second_approved_at: str | None = None
+    approvals_count: int = 0
     created_at: str
 
 
@@ -71,6 +78,16 @@ def proposal_response(proposal: RemediationProposal) -> dict:
         or proposal.deployment
         or ""
     )
+    approvals_count = sum(
+        1
+        for val in (
+            getattr(proposal, "first_approved_by", None),
+            getattr(proposal, "second_approved_by", None),
+        )
+        if val
+    )
+    first_at = getattr(proposal, "first_approved_at", None)
+    second_at = getattr(proposal, "second_approved_at", None)
 
     return {
         "id": proposal.id,
@@ -89,6 +106,11 @@ def proposal_response(proposal: RemediationProposal) -> dict:
         "execution_enabled": False,
         "execution_status": proposal.execution_status,
         "requested_by": proposal.requested_by,
+        "first_approved_by": getattr(proposal, "first_approved_by", None),
+        "first_approved_at": first_at.isoformat() if first_at is not None else None,
+        "second_approved_by": getattr(proposal, "second_approved_by", None),
+        "second_approved_at": second_at.isoformat() if second_at is not None else None,
+        "approvals_count": approvals_count,
         "created_at": proposal.created_at.isoformat(),
     }
 
@@ -135,16 +157,25 @@ def list_proposals(
         RemediationProposal.cluster_id.in_(allowed_cluster_ids)
     )
 
-    if current_user.role == "user":
-        query = query.where(
-            RemediationProposal.requested_by == current_user.username
-        )
-
     proposals = db.scalars(
         query.order_by(RemediationProposal.created_at.desc())
     ).all()
 
-    return [proposal_response(item) for item in proposals]
+    role_cache: dict[str, str | None] = {}
+    visible: list[RemediationProposal] = []
+    for proposal in proposals:
+        cid_key = str(proposal.cluster_id)
+        if cid_key not in role_cache:
+            role_cache[cid_key] = get_user_cluster_role(
+                db, current_user, proposal.cluster_id
+            )
+        cluster_role = role_cache[cid_key]
+        if cluster_role in ("admin", "approver"):
+            visible.append(proposal)
+        elif cluster_role == "user" and proposal.requested_by == current_user.username:
+            visible.append(proposal)
+
+    return [proposal_response(item) for item in visible]
 
 @router.get(
     "/proposals/{proposal_id}",
@@ -158,8 +189,11 @@ def get_proposal(
     proposal = db.get(RemediationProposal, proposal_id)
     _authorize_proposal_cluster(db, proposal, current_user, surface="remediation_get")
 
+    caller_cluster_role = get_user_cluster_role(
+        db, current_user, proposal.cluster_id
+    )
     if (
-        current_user.role == "user"
+        caller_cluster_role == "user"
         and proposal.requested_by != current_user.username
     ):
         raise HTTPException(
@@ -173,10 +207,16 @@ def get_proposal(
 def get_proposal_history(
     proposal_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "approver")),
+    current_user: User = Depends(get_current_user),
 ):
     proposal = db.get(RemediationProposal, proposal_id)
     _authorize_proposal_cluster(db, proposal, current_user, surface="remediation_history")
+    if get_user_cluster_role(db, current_user, proposal.cluster_id) not in ("admin", "approver"):
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_history").inc()
+        raise HTTPException(
+            status_code=403,
+            detail="Only approvers and admins on this cluster can view proposal history.",
+        )
 
     decisions = db.scalars(
         select(ApprovalDecision)
@@ -214,6 +254,21 @@ def get_proposal_history(
         ],
     }
 
+def _get_requester_cluster_role(
+    db: Session,
+    proposal: RemediationProposal,
+) -> str:
+    """Resolve the requester's role on the proposal's target cluster."""
+    if not proposal.requested_by or proposal.cluster_id is None:
+        return "user"
+    requester = db.scalar(
+        select(User).where(User.username == proposal.requested_by)
+    )
+    if requester is None:
+        return "user"
+    return get_user_cluster_role(db, requester, proposal.cluster_id) or "user"
+
+
 def decide_proposal(
     proposal_id: int,
     decision: Decision,
@@ -224,13 +279,6 @@ def decide_proposal(
     if decision not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="Invalid decision")
 
-    new_status = "approved" if decision == "approve" else "rejected"
-    event_type = (
-        "proposal_approved"
-        if decision == "approve"
-        else "proposal_rejected"
-    )
-
     target_proposal = db.get(RemediationProposal, proposal_id)
     _authorize_proposal_cluster(
         db,
@@ -239,18 +287,102 @@ def decide_proposal(
         surface=f"remediation_{decision}",
     )
 
+    caller_cluster_role = get_user_cluster_role(
+        db, current_user, target_proposal.cluster_id
+    )
+    if caller_cluster_role not in ("approver", "admin"):
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface=f"remediation_{decision}").inc()
+        raise HTTPException(
+            status_code=403,
+            detail="Only approvers and admins assigned to this cluster can decide proposals.",
+        )
+
+    now = utc_now()
+    admin_self_approved = False
+
+    if decision == "reject":
+        allowed_from = ("proposed", "awaiting_second_approval")
+        new_status = "rejected"
+        event_type = "proposal_rejected"
+        update_values = {
+            "status": new_status,
+            "execution_enabled": False,
+        }
+    else:
+        requester_cluster_role = _get_requester_cluster_role(db, target_proposal)
+
+        if target_proposal.status == "proposed":
+            allowed_from = ("proposed",)
+            if requester_cluster_role == "approver":
+                # Approver-raised requests require 2 distinct same-cluster approvals.
+                new_status = "awaiting_second_approval"
+                event_type = "proposal_first_approved"
+                update_values = {
+                    "status": new_status,
+                    "execution_enabled": False,
+                    "first_approved_by": current_user.username,
+                    "first_approved_at": now,
+                }
+            elif requester_cluster_role == "admin":
+                # Admin-raised requests may be approved solo by a same-cluster admin.
+                if caller_cluster_role != "admin":
+                    INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_approve").inc()
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Only an admin on this cluster can approve an admin-raised proposal.",
+                    )
+                new_status = "approved"
+                event_type = "proposal_approved"
+                admin_self_approved = (
+                    target_proposal.requested_by == current_user.username
+                )
+                update_values = {
+                    "status": new_status,
+                    "execution_enabled": False,
+                    "first_approved_by": current_user.username,
+                    "first_approved_at": now,
+                }
+            else:
+                # User-raised requests require 1 same-cluster approver or admin.
+                new_status = "approved"
+                event_type = "proposal_approved"
+                update_values = {
+                    "status": new_status,
+                    "execution_enabled": False,
+                    "first_approved_by": current_user.username,
+                    "first_approved_at": now,
+                }
+        elif target_proposal.status == "awaiting_second_approval":
+            allowed_from = ("awaiting_second_approval",)
+            if target_proposal.first_approved_by == current_user.username:
+                INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_second_approval").inc()
+                raise HTTPException(
+                    status_code=403,
+                    detail="A second distinct approver or admin on this cluster is required.",
+                )
+            new_status = "approved"
+            event_type = "proposal_approved"
+            update_values = {
+                "status": new_status,
+                "execution_enabled": False,
+                "second_approved_by": current_user.username,
+                "second_approved_at": now,
+            }
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="Proposal has already been decided",
+            )
+
     try:
-        # Atomically change status only if the proposal is still pending.
+        # Atomically update only if still in the expected status.
         result = db.execute(
             update(RemediationProposal)
             .where(
                 RemediationProposal.id == proposal_id,
-                RemediationProposal.status == "proposed",
+                RemediationProposal.status.in_(allowed_from),
             )
-            .values(
-                status=new_status,
-                execution_enabled=False,
-            )
+            .values(**update_values)
             .execution_options(synchronize_session=False)
         )
 
@@ -262,26 +394,17 @@ def decide_proposal(
                     RemediationProposal.id == proposal_id
                 )
             )
-
             if proposal_exists is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Proposal not found",
-                )
-
+                raise HTTPException(status_code=404, detail="Proposal not found")
             raise HTTPException(
                 status_code=409,
                 detail="Proposal has already been decided",
             )
 
-        # Read the persisted proposal values for the audit record.
         proposal = db.get(RemediationProposal, proposal_id)
         if proposal is None:
             db.rollback()
-            raise HTTPException(
-                status_code=404,
-                detail="Proposal not found",
-            )
+            raise HTTPException(status_code=404, detail="Proposal not found")
 
         db.add(
             ApprovalDecision(
@@ -300,6 +423,9 @@ def decide_proposal(
                 event_type=event_type,
                 details={
                     "decision": decision,
+                    "caller_cluster_role": caller_cluster_role,
+                    "new_status": new_status,
+                    "admin_self_approved": admin_self_approved,
                     "namespace": proposal.namespace,
                     "resource_kind": proposal.resource_kind or "Deployment",
                     "resource_name": (
@@ -313,7 +439,6 @@ def decide_proposal(
             )
         )
 
-        # Notify the original requester about the decision.
         if proposal.requested_by:
             resource_kind = proposal.resource_kind or "Deployment"
             resource_name = (
@@ -322,7 +447,17 @@ def decide_proposal(
                 or ""
             )
 
-            if decision == "approve":
+            if new_status == "awaiting_second_approval":
+                notification_message = (
+                    f"Remediation proposal #{proposal_id} received approval 1 of 2 "
+                    f"from {current_user.username}.\n"
+                    f"Action: {proposal.action}.\n"
+                    f"Resource: {resource_kind} {resource_name} "
+                    f"in namespace {proposal.namespace}.\n"
+                    "A second distinct approver or admin on this cluster is required "
+                    "before execution is allowed."
+                )
+            elif decision == "approve":
                 notification_message = (
                     f"Remediation proposal #{proposal_id} "
                     f"has been approved by {current_user.username}.\n"
@@ -341,11 +476,8 @@ def decide_proposal(
                     f"in namespace {proposal.namespace}.\n"
                     "Execution is not permitted."
                 )
-
                 if payload.comment:
-                    notification_message += (
-                        f"\nReason: {payload.comment}"
-                    )
+                    notification_message += f"\nReason: {payload.comment}"
 
             db.add(
                 UserNotification(
@@ -357,8 +489,6 @@ def decide_proposal(
             )
 
         db.commit()
-
-        # Refresh so the response reflects the committed state.
         db.refresh(proposal)
         return proposal_response(proposal)
 
@@ -373,7 +503,7 @@ def approve_proposal(
     proposal_id: int,
     payload: DecisionRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("approver", "admin")),
+    current_user: User = Depends(get_current_user),
 ):
     return decide_proposal(
         proposal_id, "approve", payload, db, current_user
@@ -384,7 +514,7 @@ def reject_proposal(
     proposal_id: int,
     payload: DecisionRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("approver", "admin")),
+    current_user: User = Depends(get_current_user),
 ):
     return decide_proposal(
         proposal_id, "reject", payload, db, current_user
@@ -395,9 +525,7 @@ def execute_proposal(
     proposal_id: int,
     payload: ExecutionRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(
-        require_roles("admin", "approver")
-    ),
+    current_user: User = Depends(get_current_user),
     user_token: str = Depends(oauth2_scheme),
 ):
     """Forward an explicitly confirmed approved proposal to Executor."""
@@ -415,6 +543,16 @@ def execute_proposal(
         current_user,
         surface="remediation_execute",
     )
+    exec_cluster_role = get_user_cluster_role(
+        db, current_user, proposal.cluster_id
+    )
+    if exec_cluster_role not in ("admin", "approver"):
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_execute").inc()
+        raise HTTPException(
+            status_code=403,
+            detail="Only approvers and admins assigned to this cluster can execute proposals.",
+        )
+
     if target_cluster.connection_method != "local":
         INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_remote_blocked").inc()
         raise HTTPException(

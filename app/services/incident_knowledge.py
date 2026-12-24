@@ -37,6 +37,7 @@ from app.services.cluster_registry import (
     ClusterNotFoundError,
     ClusterRevokedError,
     get_cluster,
+    get_user_cluster_role,
 )
 
 logger = logging.getLogger(__name__)
@@ -94,14 +95,15 @@ def _as_uuid(value: uuid.UUID | str, *, label: str = "id") -> uuid.UUID:
 
 
 def _require_governance_role(user: User, db: Session, cluster_id: uuid.UUID | str):
-    if getattr(user, "role", None) not in ("approver", "admin"):
-        raise KnowledgePermissionError(
-            "Only approvers and admins can perform incident knowledge governance actions."
-        )
     try:
-        return get_cluster(db, str(cluster_id), user)
+        cluster = get_cluster(db, str(cluster_id), user)
     except (ClusterNotFoundError, ClusterAccessDeniedError, ClusterRevokedError) as exc:
         raise KnowledgePermissionError("Cluster access denied.") from exc
+    if get_user_cluster_role(db, user, cluster.id) not in ("approver", "admin"):
+        raise KnowledgePermissionError(
+            "Only approvers and admins assigned to this cluster can perform incident knowledge governance actions."
+        )
+    return cluster
 
 
 def _require_read_cluster(user: User, db: Session, cluster_id: uuid.UUID | str):

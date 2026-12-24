@@ -14,6 +14,7 @@ from app.database import (
     ClusterConnection,
     ClusterRegistrationToken,
     User,
+    UserClusterBinding,
     VALID_CLUSTER_STATUSES,
     utc_now,
 )
@@ -144,20 +145,79 @@ def resolve_cluster_id(
     return cluster.id
 
 
-def _user_can_access_cluster(user: User, cluster: Cluster) -> bool:
-    """Conservative initial RBAC policy (extension point for future per-cluster RBAC).
+def get_user_cluster_role(
+    db: Session,
+    user: User,
+    cluster_id: str | uuid.UUID,
+) -> str | None:
+    """Return the user's explicit role on a single cluster, or None if unbound."""
+    if not user.is_active:
+        return None
+    try:
+        resolved_uuid = resolve_cluster_id(db, cluster_id)
+    except (ClusterNotFoundError, ClusterRevokedError, ClusterValidationError):
+        return None
+    binding = db.scalar(
+        select(UserClusterBinding).where(
+            UserClusterBinding.user_id == user.id,
+            UserClusterBinding.cluster_id == resolved_uuid,
+        )
+    )
+    if binding is None:
+        return None
+    return binding.role
 
-    - Local Cluster: accessible to all active authenticated users, matching existing behavior.
-    - Admin users: access to all clusters.
-    - Non-admin users: access only to remote clusters they created.
+
+def get_user_cluster_ids(db: Session, user: User) -> list[uuid.UUID]:
+    """Return all cluster UUIDs explicitly bound to an active user."""
+    if not user.is_active:
+        return []
+    return list(
+        db.scalars(
+            select(UserClusterBinding.cluster_id).where(
+                UserClusterBinding.user_id == user.id
+            )
+        ).all()
+    )
+
+
+def require_cluster_role(
+    db: Session,
+    user: User,
+    cluster_id: str | uuid.UUID,
+    allowed_roles: tuple[str, ...],
+) -> tuple[Cluster, str]:
+    """Verify user has one of allowed_roles on the exact target cluster."""
+    cluster = get_cluster(db, cluster_id, user)
+    role = get_user_cluster_role(db, user, cluster.id)
+    if role not in allowed_roles:
+        raise ClusterAccessDeniedError(
+            "You do not have the required role on this cluster."
+        )
+    return cluster, role
+
+
+def _user_can_access_cluster(
+    user: User,
+    cluster: Cluster,
+    db: Session | None = None,
+) -> bool:
+    """Strict per-cluster RBAC backed by user_cluster_bindings.
+
+    Every user (including approvers and admins) must hold an explicit binding row
+    for the target cluster. No automatic Local Cluster or cross-cluster fallback.
     """
     if not user.is_active:
         return False
-    if cluster.connection_method == "local":
-        return True
-    if user.role == "admin":
-        return True
-    return cluster.created_by == user.id
+    if db is None:
+        return False
+    binding = db.scalar(
+        select(UserClusterBinding.id).where(
+            UserClusterBinding.user_id == user.id,
+            UserClusterBinding.cluster_id == cluster.id,
+        )
+    )
+    return binding is not None
 
 
 def create_cluster(
@@ -220,6 +280,14 @@ def create_cluster(
         db.add(cluster)
         db.flush()
         db.add(
+            UserClusterBinding(
+                user_id=creator.id,
+                cluster_id=cluster.id,
+                role="admin",
+                assigned_by=creator.id,
+            )
+        )
+        db.add(
             AuditEvent(
                 cluster_id=cluster.id,
                 actor=creator.username,
@@ -261,11 +329,10 @@ def list_clusters(
             Cluster.revoked_at.is_(None),
         )
 
-    if current_user.role != "admin":
-        stmt = stmt.where(
-            (Cluster.connection_method == "local")
-            | (Cluster.created_by == current_user.id)
-        )
+    bound_cluster_ids = select(UserClusterBinding.cluster_id).where(
+        UserClusterBinding.user_id == current_user.id
+    )
+    stmt = stmt.where(Cluster.id.in_(bound_cluster_ids))
 
     stmt = stmt.order_by(
         (Cluster.connection_method == "local").desc(),
@@ -285,7 +352,7 @@ def get_cluster(
     if cluster is None:
         raise ClusterNotFoundError(f"Cluster '{resolved_id}' not found.")
 
-    if not _user_can_access_cluster(current_user, cluster):
+    if not _user_can_access_cluster(current_user, cluster, db=db):
         raise ClusterAccessDeniedError(
             "You do not have permission to access this cluster."
         )

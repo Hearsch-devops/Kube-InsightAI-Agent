@@ -69,7 +69,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Show Remediation Approvals only to admin and approver.
         configureRemediationAccess();
-        configureRagAccess();
     }
 
     document.getElementById("logoutButton").addEventListener("click", () => {
@@ -172,7 +171,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     const clustersPage = document.getElementById("clustersPage");
     const settingsPage = document.getElementById("settingsPage");
     const llmConfigPage = document.getElementById("llmConfigPage");
-    const ragConfigPage = document.getElementById("ragConfigPage");
     const llmConfigNavItem = document.querySelector(
         '.nav-item[data-page="llm-config"]'
     );
@@ -411,8 +409,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showSettings();
             } else if (page === "llm-config") {
                 showLLMConfig();
-            } else if (page === "rag-config") {
-                showRAGConfig();
             } else if (page === "ai-assistant") {
                 if (assistantPanel) {
                     assistantPanel.classList.add("open");
@@ -1446,7 +1442,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1460,7 +1455,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         historyPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
     }
     
     function showHistory() {
@@ -1479,11 +1473,114 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryTitle.textContent = "Investigation History";
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
 
         loadInvestigationHistory();
     }
     
+    let cachedAdminClusters = [];
+
+    async function loadAdminClusters() {
+        try {
+            const response = await window.KubeAuth.apiFetch("/api/admin/clusters");
+            if (!response.ok) return cachedAdminClusters;
+            const clusters = await response.json();
+            cachedAdminClusters = Array.isArray(clusters) ? clusters : [];
+        } catch (err) {
+            console.warn("Unable to load admin cluster list:", err);
+        }
+        return cachedAdminClusters;
+    }
+
+    function renderClusterBindingCheckboxes(containerEl, clusters, existingBindings) {
+        if (!containerEl) return;
+        containerEl.replaceChildren();
+        if (!clusters || clusters.length === 0) {
+            const empty = document.createElement("span");
+            empty.className = "cluster-access-muted";
+            empty.textContent = "No active clusters available.";
+            containerEl.appendChild(empty);
+            return;
+        }
+        const existingMap = new Map();
+        (existingBindings || []).forEach(b => {
+            existingMap.set(String(b.cluster_id), b.role || "user");
+        });
+
+        clusters.forEach(cluster => {
+            const row = document.createElement("div");
+            row.className = "cluster-binding-row";
+
+            const label = document.createElement("label");
+            label.className = "cluster-binding-label";
+
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.dataset.clusterId = String(cluster.id);
+            checkbox.checked = existingMap.has(String(cluster.id));
+
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = cluster.name;
+
+            label.append(checkbox, nameSpan);
+
+            const roleSelect = document.createElement("select");
+            roleSelect.className = "cluster-binding-role";
+            roleSelect.dataset.clusterId = String(cluster.id);
+            roleSelect.disabled = !checkbox.checked;
+            [
+                { value: "user", text: "User" },
+                { value: "approver", text: "Approver" },
+                { value: "admin", text: "Admin" },
+            ].forEach(opt => {
+                const o = document.createElement("option");
+                o.value = opt.value;
+                o.textContent = opt.text;
+                roleSelect.appendChild(o);
+            });
+            roleSelect.value = existingMap.get(String(cluster.id)) || "user";
+
+            checkbox.addEventListener("change", () => {
+                roleSelect.disabled = !checkbox.checked;
+            });
+
+            row.append(label, roleSelect);
+            containerEl.appendChild(row);
+        });
+    }
+
+    function readClusterBindingSelections(containerEl) {
+        if (!containerEl) return [];
+        const bindings = [];
+        containerEl.querySelectorAll("input[type='checkbox'][data-cluster-id]").forEach(cb => {
+            if (!cb.checked) return;
+            const cid = cb.dataset.clusterId;
+            const sel = containerEl.querySelector(`select[data-cluster-id="${cid}"]`);
+            bindings.push({
+                cluster_id: cid,
+                role: sel ? sel.value : "user",
+            });
+        });
+        return bindings;
+    }
+
+    function openManageUserClusters(user) {
+        const panel = document.getElementById("manageUserClustersPanel");
+        const heading = document.getElementById("manageClustersHeading");
+        const userIdInput = document.getElementById("manageClustersUserId");
+        const listEl = document.getElementById("manageUserClustersList");
+        const statusEl = document.getElementById("manageClustersStatus");
+        if (!panel || !userIdInput || !listEl) return;
+
+        heading.textContent = `Cluster Access — ${user.username}`;
+        userIdInput.value = String(user.id);
+        statusEl.textContent = "";
+        panel.classList.remove("hidden");
+
+        loadAdminClusters().then(clusters => {
+            renderClusterBindingCheckboxes(listEl, clusters, user.cluster_bindings || []);
+        });
+    }
+
     async function loadRegisteredUsers() {
         usersStatus.textContent = "Loading registered users...";
         usersTableBody.replaceChildren();
@@ -1539,6 +1636,32 @@ document.addEventListener("DOMContentLoaded", async () => {
                     user.role === "admin" ? "Admin" :
                     user.role === "approver" ? "Approver" :
                     "Standard User";
+
+                const clustersCell = document.createElement("td");
+                clustersCell.className = "cluster-access-cell";
+                const bindingsWrap = document.createElement("div");
+                bindingsWrap.className = "cluster-access-badges";
+                const userBindings = Array.isArray(user.cluster_bindings) ? user.cluster_bindings : [];
+                if (userBindings.length === 0) {
+                    const noneSpan = document.createElement("span");
+                    noneSpan.className = "cluster-access-muted";
+                    noneSpan.textContent = "None";
+                    bindingsWrap.appendChild(noneSpan);
+                } else {
+                    userBindings.forEach(b => {
+                        const badge = document.createElement("span");
+                        badge.className = "cluster-access-badge";
+                        const shortRole = b.role === "admin" ? "admin" : b.role === "approver" ? "approver" : "user";
+                        badge.textContent = `${b.cluster_name} (${shortRole})`;
+                        bindingsWrap.appendChild(badge);
+                    });
+                }
+                const manageBtn = document.createElement("button");
+                manageBtn.type = "button";
+                manageBtn.className = "cluster-manage-button";
+                manageBtn.textContent = "Manage";
+                manageBtn.addEventListener("click", () => openManageUserClusters(user));
+                clustersCell.append(bindingsWrap, manageBtn);
 
                 const statusCell = document.createElement("td");
                 statusCell.textContent =
@@ -1597,6 +1720,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 row.append(
                     usernameCell,
                     roleCell,
+                    clustersCell,
                     statusCell,
                     actionCell
                 );
@@ -1685,6 +1809,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         addUserForm.reset();
         addUserStatus.textContent = "";
         addUserPanel.classList.remove("hidden");
+        const addClustersList = document.getElementById("newUserClustersList");
+        loadAdminClusters().then(clusters => {
+            renderClusterBindingCheckboxes(addClustersList, clusters, []);
+        });
         document.getElementById("newUsername").focus();
     });
 
@@ -1711,7 +1839,14 @@ document.addEventListener("DOMContentLoaded", async () => {
                 {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ username, password, role })
+                    body: JSON.stringify({
+                        username,
+                        password,
+                        role,
+                        cluster_bindings: readClusterBindingSelections(
+                            document.getElementById("newUserClustersList")
+                        )
+                    })
                 }
             );
 
@@ -1738,6 +1873,56 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     });
 
+    const manageClustersPanelEl = document.getElementById("manageUserClustersPanel");
+    const manageClustersFormEl = document.getElementById("manageUserClustersForm");
+    const cancelManageClustersBtn = document.getElementById("cancelManageClustersButton");
+    if (cancelManageClustersBtn && manageClustersPanelEl) {
+        cancelManageClustersBtn.addEventListener("click", () => {
+            manageClustersPanelEl.classList.add("hidden");
+        });
+    }
+    if (manageClustersFormEl) {
+        manageClustersFormEl.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const userId = document.getElementById("manageClustersUserId").value;
+            const listEl = document.getElementById("manageUserClustersList");
+            const statusEl = document.getElementById("manageClustersStatus");
+            const saveBtn = document.getElementById("saveUserClustersButton");
+            if (!userId) return;
+
+            saveBtn.disabled = true;
+            statusEl.textContent = "Saving cluster access...";
+            try {
+                const bindings = readClusterBindingSelections(listEl);
+                const response = await window.KubeAuth.apiFetch(
+                    `/api/admin/users/${userId}/clusters`,
+                    {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ bindings }),
+                    }
+                );
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(
+                        typeof result.detail === "string"
+                            ? result.detail
+                            : `Failed to save cluster access (HTTP ${response.status}).`
+                    );
+                }
+                statusEl.textContent = "Cluster access updated.";
+                await loadRegisteredUsers();
+                setTimeout(() => {
+                    if (manageClustersPanelEl) manageClustersPanelEl.classList.add("hidden");
+                }, 400);
+            } catch (error) {
+                statusEl.textContent = error.message || "Unable to update cluster access.";
+            } finally {
+                saveBtn.disabled = false;
+            }
+        });
+    }
+
     function showSettings() {
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
@@ -1749,7 +1934,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
 
@@ -1816,77 +2000,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
 
         llmConfigPage.classList.remove("hidden");
         secondaryTitle.textContent = "LLM Configuration";
 
         loadLLMConfig();
-    }
-
-    function configureRagAccess() {
-        const user = window.KubeAuth?.getUser?.();
-        const isAdmin = Boolean(
-            user && String(user.role || "").toLowerCase() === "admin"
-        );
-        const navBtn = document.getElementById("ragConfigNavBtn");
-        if (navBtn) {
-            // Keep tab visible under AI INTELLIGENCE; non-admins see an explicit access-denied panel.
-            navBtn.classList.remove("hidden");
-            navBtn.dataset.accessDenied = isAdmin ? "false" : "true";
-            navBtn.setAttribute(
-                "title",
-                isAdmin
-                    ? "RAG Knowledge & Embeddings"
-                    : "Administrator access required"
-            );
-        }
-        return isAdmin;
-    }
-
-    function showRAGConfig() {
-        configureRagAccess();
-
-        dashboardView.classList.add("hidden");
-        secondaryView.classList.remove("hidden");
-
-        clustersPage.classList.add("hidden");
-        logsPage.classList.add("hidden");
-        recommendationsPage.classList.add("hidden");
-        historyPage.classList.add("hidden");
-        placeholderPage.classList.add("hidden");
-        queryPage.classList.add("hidden");
-        settingsPage.classList.add("hidden");
-        remediationPage.classList.add("hidden");
-        llmConfigPage.classList.add("hidden");
-
-        const pageEl = ragConfigPage || document.getElementById("ragConfigPage");
-        if (pageEl) {
-            pageEl.classList.remove("hidden");
-        }
-        secondaryTitle.textContent = "RAG Knowledge";
-
-        const container = document.getElementById("ragAdminContainer");
-        if (container) {
-            container.hidden = false;
-            if (
-                window.KubeRAGPanel &&
-                typeof window.KubeRAGPanel.renderAdminRagPage === "function"
-            ) {
-                if (typeof window.KubeRAGPanel.init === "function") {
-                    window.KubeRAGPanel.init();
-                }
-                window.KubeRAGPanel.renderAdminRagPage(container);
-            } else {
-                container.innerHTML =
-                    '<div class="kvi-rag-card">' +
-                    '<div class="kvi-rag-header"><h3>RAG Administration Module Unavailable</h3>' +
-                    '<span class="kvi-rag-badge kvi-rag-badge--failed">Load Error</span></div>' +
-                    '<div class="kvi-rag-state kvi-rag-state--error">' +
-                    'Unable to initialize rag-panel.js. Hard-refresh the page and verify frontend asset deployment.' +
-                    '</div></div>';
-            }
-        }
     }
 
     function setLLMConfigMessage(message, isError = false) {
@@ -2373,7 +2491,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
 
-        ragConfigPage?.classList.add("hidden");
         recommendationsPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
@@ -2414,7 +2531,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     function showClusters() {
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
-        ragConfigPage?.classList.add("hidden");
         clustersPage.classList.remove("hidden");
         placeholderPage.classList.add("hidden");
         queryPage.classList.add("hidden");
@@ -2430,7 +2546,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         secondaryView.classList.remove("hidden");
         clustersPage.classList.add("hidden");
         placeholderPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
         queryPage.classList.remove("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
@@ -2441,7 +2556,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
         clustersPage.classList.add("hidden");
-        ragConfigPage?.classList.add("hidden");
         placeholderPage.classList.remove("hidden");
         logsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
@@ -3447,7 +3561,6 @@ async function showRemediations() {
     settingsPage.classList.add("hidden");
     historyPage.classList.add("hidden");
     llmConfigPage.classList.add("hidden");
-    document.getElementById("ragConfigPage")?.classList.add("hidden");
 
     remediationPage.classList.remove("hidden");
 

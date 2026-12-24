@@ -165,7 +165,7 @@
                     <span class="kvi-nav-text">LLM Configuration</span>
                 </button>
 
-                <button class="page-tab" id="ragConfigNavBtn" data-page="rag-config" type="button">
+                <button class="page-tab hidden" id="ragConfigNavBtn" data-page="rag-config" type="button">
                     <span class="kvi-nav-icon">▤</span>
                     <span class="kvi-nav-text">RAG Knowledge</span>
                 </button>
@@ -1203,13 +1203,14 @@
                             <tr>
                                 <th>Username</th>
                                 <th>Role</th>
+                                <th>Cluster Access</th>
                                 <th>Status</th>
                                 <th>Action</th>
                             </tr>
                         </thead>
                         <tbody id="usersTableBody">
                             <tr>
-                                <td colspan="4">Users have not been loaded yet.</td>
+                                <td colspan="5">Users have not been loaded yet.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1266,6 +1267,13 @@
                         </select>
                     </div>
 
+                    <div class="settings-form-field">
+                        <label>Cluster Access</label>
+                        <div id="newUserClustersList" class="cluster-bindings-list">
+                            <span class="cluster-access-muted">Open Add User to load clusters.</span>
+                        </div>
+                    </div>
+
                     <p id="addUserStatus" role="status" aria-live="polite"></p>
 
                     <div class="settings-form-actions">
@@ -1277,6 +1285,28 @@
                         </button>
                     </div>
 
+                </form>
+            </section>
+
+            <!-- Manage User Cluster Access — Admin Only -->
+            <section id="manageUserClustersPanel" class="panel hidden kvi-settings-form-panel">
+                <div class="kvi-settings-form-heading">
+                    <div class="kvi-settings-form-icon">⊞</div>
+                    <div>
+                        <span class="section-eyebrow">CLUSTER RBAC</span>
+                        <h2 id="manageClustersHeading">Manage Cluster Access</h2>
+                        <p>Users can only access, approve, or execute actions on explicitly assigned clusters.</p>
+                    </div>
+                </div>
+
+                <form id="manageUserClustersForm" class="kvi-settings-form">
+                    <input type="hidden" id="manageClustersUserId" value="" />
+                    <div id="manageUserClustersList" class="cluster-bindings-list"></div>
+                    <p id="manageClustersStatus" role="status" aria-live="polite"></p>
+                    <div class="settings-form-actions">
+                        <button type="submit" id="saveUserClustersButton">Save Cluster Access</button>
+                        <button type="button" id="cancelManageClustersButton">Cancel</button>
+                    </div>
                 </form>
             </section>
 
@@ -1424,7 +1454,7 @@
                     <p>Manage embedding providers, document indexing status, and cluster-scoped retrieval (chat remains in LLM Configuration).</p>
                 </div>
             </div>
-            <div id="ragAdminContainer" class="kvi-rag-panel"></div>
+            <div id="ragAdminContainer" class="kvi-rag-panel" hidden></div>
         </section>
 
         <!-- LLM CONFIGURATION PAGE -->
