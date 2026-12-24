@@ -530,7 +530,7 @@ def retrieve_knowledge(
 class EvaluationRunRequest(BaseModel):
     top_k: int = Field(default=3, ge=1, le=10)
     min_similarity: float = Field(default=DEFAULT_MIN_SIMILARITY, ge=0.0, le=1.0)
-    max_probes: int = Field(default=3, ge=1, le=10)
+    max_probes: int = Field(default=12, ge=1, le=25)
 
 
 @router.get("/evaluation/latest")
