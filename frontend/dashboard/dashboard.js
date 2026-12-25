@@ -155,6 +155,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     const ragConfigNavBtn = document.getElementById("ragConfigNavBtn");
     const ragConfigPage = document.getElementById("ragConfigPage");
     const ragAdminContainer = document.getElementById("ragAdminContainer");
+    const incidentsNavBtn = document.getElementById("incidentsNavBtn");
+    const incidentsPage = document.getElementById("incidentsPage");
+    const incidentsContainer = document.getElementById("incidentsContainer");
     const placeholderPage = document.getElementById("placeholderPage");
     const remediationPage = document.getElementById("remediationPage");
     const historyPage = document.getElementById("historyPage");
@@ -390,6 +393,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showSettings();
             } else if (page === "llm-config") {
                 showLLMConfig();
+            } else if (page === "incidents") {
+                showIncidents();
             } else if (page === "rag-config") {
                 showRagConfig();
             } else if (page === "ai-assistant") {
@@ -1426,6 +1431,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
     }
 
     function showLogs() {
@@ -1440,6 +1446,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
     }
     
     function showHistory() {
@@ -1459,6 +1466,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
 
         loadInvestigationHistory();
     }
@@ -2153,6 +2161,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
         settingsPage.classList.remove("hidden");
         secondaryTitle.textContent = "Settings";
         remediationPage.classList.add("hidden");
@@ -2198,8 +2207,32 @@ document.addEventListener("DOMContentLoaded", async () => {
         ragConfigNavBtn?.classList.toggle("hidden", !isAdmin);
         if (!isAdmin) {
             ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
         }
         return isAdmin;
+    }
+
+    function showIncidents() {
+        dashboardView.classList.add("hidden");
+        secondaryView.classList.remove("hidden");
+
+        clustersPage.classList.add("hidden");
+        logsPage.classList.add("hidden");
+        recommendationsPage.classList.add("hidden");
+        historyPage.classList.add("hidden");
+        placeholderPage.classList.add("hidden");
+        queryPage.classList.add("hidden");
+        settingsPage.classList.add("hidden");
+        remediationPage.classList.add("hidden");
+        llmConfigPage.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
+
+        incidentsPage?.classList.remove("hidden");
+        secondaryTitle.textContent = "Incident Intelligence";
+
+        if (incidentsContainer && window.KubeIncidentsPanel && typeof window.KubeIncidentsPanel.loadIncidentsPage === "function") {
+            window.KubeIncidentsPanel.loadIncidentsPage(incidentsContainer);
+        }
     }
 
     function showRagConfig() {
@@ -2220,6 +2253,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
 
+        incidentsPage?.classList.add("hidden");
         ragConfigPage?.classList.remove("hidden");
         secondaryTitle.textContent = "RAG Knowledge";
 
@@ -2733,6 +2767,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         settingsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
 
         loadRecommendations();
     }
@@ -2777,6 +2812,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
 
         loadClustersPage();
     }
@@ -2791,6 +2827,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         remediationPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
     }
 
     function showPlaceholder(title) {
@@ -2801,6 +2838,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         logsPage.classList.add("hidden");
         llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
         settingsPage.classList.add("hidden");
 
         secondaryTitle.textContent = title;
@@ -3804,6 +3842,7 @@ async function showRemediations() {
     historyPage.classList.add("hidden");
     llmConfigPage.classList.add("hidden");
         ragConfigPage?.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
 
     remediationPage.classList.remove("hidden");
 

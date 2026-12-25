@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="explainable-rca.css">
     <link rel="stylesheet" href="investigation-trace.css">
     <link rel="stylesheet" href="incident-memory.css">
+    <link rel="stylesheet" href="incidents-panel.css?v=20261225-incidents">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -160,6 +161,16 @@
 
                 <p class="nav-label">AI INTELLIGENCE</p>
 
+                <button class="page-tab" data-page="ai-assistant" type="button">
+                    <span class="kvi-nav-icon">◈</span>
+                    <span class="kvi-nav-text">AI Assistant</span>
+                </button>
+
+                <button class="page-tab" id="incidentsNavBtn" data-page="incidents" type="button">
+                    <span class="kvi-nav-icon">◎</span>
+                    <span class="kvi-nav-text">Incident Intelligence</span>
+                </button>
+
                 <button class="page-tab" data-page="llm-config" type="button">
                     <span class="kvi-nav-icon">✦</span>
                     <span class="kvi-nav-text">LLM Configuration</span>
@@ -168,11 +179,6 @@
                 <button class="page-tab hidden" id="ragConfigNavBtn" data-page="rag-config" type="button">
                     <span class="kvi-nav-icon">▤</span>
                     <span class="kvi-nav-text">RAG Knowledge</span>
-                </button>
-
-                <button class="page-tab" data-page="ai-assistant" type="button">
-                    <span class="kvi-nav-icon">◈</span>
-                    <span class="kvi-nav-text">AI Assistant</span>
                 </button>
 
                 <div id="userSession" class="user-session hidden">
@@ -1506,6 +1512,18 @@
         </section>
 
 
+        <!-- INCIDENT INTELLIGENCE PAGE (PHASE A READ-ONLY MVP + CREATE + VERIFY) -->
+        <section id="incidentsPage" class="page-view hidden kvi-llm-page" aria-label="Incident Intelligence">
+            <div class="kvi-llm-intro">
+                <div>
+                    <span class="section-eyebrow">AI INTELLIGENCE</span>
+                    <h2>Incident Intelligence</h2>
+                    <p>Cluster-scoped incidents across all six lifecycle states (open, investigating, mitigating, resolved, closed, reopened) with read-only recovery verification.</p>
+                </div>
+            </div>
+            <div id="incidentsContainer"></div>
+        </section>
+
         <!-- RAG KNOWLEDGE & EMBEDDING CONFIGURATION PAGE (ADMIN-ONLY, FEATURE-FLAGGED) -->
         <section id="ragConfigPage" class="page-view hidden kvi-llm-page" aria-label="RAG Knowledge Configuration">
             <div class="kvi-llm-intro">
@@ -1925,5 +1943,6 @@
 <div id="mcToast" class="mc-toast hidden" role="status" aria-live="polite"></div>
 <script src="multi-cluster.js"></script>
     <script src="rag-panel.js?v=20261224-rag"></script>
+    <script src="incidents-panel.js?v=20261225-incidents"></script>
 </body>
 </html>
