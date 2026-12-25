@@ -9,9 +9,11 @@ remain read-only; this service performs narrowly scoped deletion.
 import hmac
 import logging
 import os
+import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
@@ -21,6 +23,7 @@ from app.database import (
     RemediationProposal,
     SessionLocal,
     User,
+    UserClusterBinding,
 )
 
 from app.services.blast_radius import (
@@ -45,6 +48,81 @@ EXECUTOR_TOKEN = os.getenv("EXECUTOR_TOKEN")
 
 if not EXECUTOR_TOKEN:
     logger.warning("EXECUTOR_TOKEN is not configured")
+
+DEFAULT_PROTECTED_NAMESPACES = frozenset(
+    {
+        "kube-system",
+        "kube-public",
+        "kube-node-lease",
+        "kube-insightaiv2",
+        "kube-insightai-ca-signer",
+    }
+)
+
+
+def get_protected_namespaces() -> frozenset[str]:
+    """Return the immutable default protected namespaces plus any additive env entries."""
+    extra_raw = os.getenv("EXECUTOR_EXTRA_PROTECTED_NAMESPACES", "")
+    extras = {
+        part.strip().lower()
+        for part in extra_raw.split(",")
+        if part.strip()
+    }
+    return DEFAULT_PROTECTED_NAMESPACES | extras
+
+
+def enforce_unprotected_namespace(namespace: str | None) -> None:
+    """Block destructive operations in missing or protected namespaces."""
+    ns = (namespace or "").strip().lower()
+    if not ns:
+        raise HTTPException(
+            status_code=400,
+            detail="Proposal is missing a target namespace.",
+        )
+    if ns in get_protected_namespaces():
+        raise HTTPException(
+            status_code=403,
+            detail=f"Deletion is blocked in protected namespace '{ns}'.",
+        )
+
+
+def enforce_executor_cluster_binding(
+    db: Session,
+    user: User,
+    proposal: RemediationProposal,
+) -> None:
+    """Verify the user holds an explicit admin/approver binding on the target cluster."""
+    raw_cluster_id = getattr(proposal, "cluster_id", None)
+    if raw_cluster_id is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Proposal is missing a target cluster_id; refusing execution.",
+        )
+    if isinstance(raw_cluster_id, uuid.UUID):
+        resolved_cluster_id = raw_cluster_id
+    else:
+        try:
+            resolved_cluster_id = uuid.UUID(str(raw_cluster_id).strip())
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(
+                status_code=403,
+                detail="Proposal target cluster_id is invalid; refusing execution.",
+            )
+
+    binding = db.scalar(
+        select(UserClusterBinding).where(
+            UserClusterBinding.user_id == user.id,
+            UserClusterBinding.cluster_id == resolved_cluster_id,
+        )
+    )
+    if binding is None or getattr(binding, "role", None) not in ("admin", "approver"):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "User lacks an explicit admin or approver binding "
+                "for the target cluster."
+            ),
+        )
 
 app = FastAPI(
     title="Kube-InsightAI Executor",
@@ -256,6 +334,10 @@ def execute_pod_deletion(
             status_code=400,
             detail=str(exc),
         ) from exc
+
+    # Enforce protected-namespace denylist and direct per-cluster RBAC before claiming.
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
 
     # Enforce approval TTL and per-namespace deletion rate limit before claiming.
     enforce_approval_ttl(proposal)
@@ -481,6 +563,9 @@ def execute_deployment_deletion(
             status_code=400,
             detail=str(exc),
         ) from exc
+
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
 
     enforce_approval_ttl(proposal)
     enforce_deletion_rate_limit(db, proposal)
