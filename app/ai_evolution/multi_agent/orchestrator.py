@@ -199,14 +199,25 @@ class InvestigationOrchestrator:
                 try:
                     findings, llm_calls = specialist.collect_findings(request, max_items=max_items)
                     duration_ms = int((time.monotonic() - start) * 1000)
+                    unavailable_count = sum(1 for f in findings if f.evidence_freshness == "unavailable")
+                    if findings and unavailable_count == len(findings):
+                        exec_status = SpecialistStatus.FAILED
+                        err_msg = findings[0].limitations or "Evidence unavailable from specialist adapter."
+                    elif unavailable_count > 0:
+                        exec_status = SpecialistStatus.PARTIAL
+                        err_msg = f"{unavailable_count} of {len(findings)} evidence item(s) unavailable."
+                    else:
+                        exec_status = SpecialistStatus.SUCCEEDED
+                        err_msg = ""
                     return (
                         SpecialistExecutionRecord(
                             specialist_id=specialist.specialist_id,
-                            status=SpecialistStatus.SUCCEEDED,
+                            status=exec_status,
                             attempts=attempts,
                             duration_ms=duration_ms,
                             llm_calls_used=llm_calls,
-                            evidence_items_collected=len(findings),
+                            evidence_items_collected=len(findings) - unavailable_count,
+                            error_message=err_msg,
                         ),
                         findings,
                     )
@@ -434,11 +445,42 @@ class InvestigationOrchestrator:
                 record_fn=record_result,
             )
 
+            # Wave 2: pass an immutable snapshot of Wave 1 findings via request.context.
+            wave2_request = request
+            if wave2:
+                wave1_snapshot = tuple(
+                    {
+                        "finding_id": f.finding_id,
+                        "specialist_id": f.specialist_id,
+                        "resource_kind": f.resource_kind,
+                        "resource_name": f.resource_name,
+                        "resource_uid": f.resource_uid,
+                        "category": f.category,
+                        "severity": f.severity,
+                        "claim_key": f.claim_key,
+                        "claim_polarity": f.claim_polarity,
+                        "evidence_refs": list(f.supporting_evidence_refs),
+                    }
+                    for f in all_findings[:25]
+                )
+                merged_ctx = dict(request.context or {})
+                merged_ctx["wave1_findings"] = wave1_snapshot
+                wave2_request = InvestigationRequest(
+                    cluster_id=request.cluster_id,
+                    namespace=request.namespace,
+                    workload=request.workload,
+                    incident_type=request.incident_type,
+                    symptom_codes=request.symptom_codes,
+                    correlation_id=request.correlation_id,
+                    requested_specialists=request.requested_specialists,
+                    context=merged_ctx,
+                )
+
             # Wave 2: sequential dependent specialists (max_workers=1) with identical timeout protection.
             abandoned.extend(
                 self._run_wave_bounded(
                     wave2,
-                    request,
+                    wave2_request,
                     cancel=cancel,
                     overall_deadline=overall_deadline,
                     max_workers=1,

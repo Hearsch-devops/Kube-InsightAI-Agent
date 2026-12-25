@@ -45,6 +45,14 @@ class BaseSpecialist(ABC):
         recommended_next_step: str = "",
         claim_key: str = "",
         claim_polarity: str = "",
+        resource_kind: str = "",
+        resource_name: str = "",
+        resource_uid: str | None = None,
+        mcp_operation: str | None = None,
+        observed_facts: tuple[str, ...] = (),
+        hypothesis: str | None = None,
+        contradictory_evidence_refs: tuple[str, ...] = (),
+        missing_evidence: tuple[str, ...] = (),
     ) -> SpecialistFinding:
         return SpecialistFinding(
             finding_id=f"fnd-{uuid.uuid4().hex[:12]}",
@@ -65,6 +73,15 @@ class BaseSpecialist(ABC):
             recommended_next_step=recommended_next_step,
             claim_key=claim_key,
             claim_polarity=claim_polarity,
+            resource_kind=resource_kind,
+            resource_name=resource_name,
+            resource_uid=resource_uid,
+            mcp_operation=mcp_operation,
+            correlation_id=request.correlation_id,
+            observed_facts=observed_facts,
+            hypothesis=hypothesis,
+            contradictory_evidence_refs=contradictory_evidence_refs,
+            missing_evidence=missing_evidence,
         )
 
 
@@ -83,6 +100,9 @@ def _adapt_items(
     for idx, item in enumerate(raw_items):
         if item.get("cluster_id") and str(item["cluster_id"]) != request.cluster_id:
             # Strict cluster isolation: drop any cross-cluster item defensively.
+            continue
+        if item.get("namespace") and str(item["namespace"]).strip().lower() != request.namespace.strip().lower():
+            # Strict namespace isolation: drop any cross-namespace item defensively.
             continue
         kind_raw = item.get("evidence_kind", EvidenceKind.OBSERVED_FACT.value)
         try:
@@ -110,6 +130,14 @@ def _adapt_items(
                 recommended_next_step=str(item.get("recommended_next_step", "")),
                 claim_key=str(item.get("claim_key", "")),
                 claim_polarity=str(item.get("claim_polarity", "")),
+                resource_kind=str(item.get("resource_kind", "")),
+                resource_name=str(item.get("resource_name", "")),
+                resource_uid=str(item["resource_uid"]) if item.get("resource_uid") else None,
+                mcp_operation=str(item["mcp_operation"]) if item.get("mcp_operation") else None,
+                observed_facts=tuple(str(x) for x in (item.get("observed_facts") or ())),
+                hypothesis=str(item["hypothesis"]) if item.get("hypothesis") else None,
+                contradictory_evidence_refs=tuple(str(x) for x in (item.get("contradictory_evidence_refs") or ())),
+                missing_evidence=tuple(str(x) for x in (item.get("missing_evidence") or ())),
             )
         )
     return findings, 0

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.ai_evolution.adapters import build_readonly_mcp_adapter
+from app.ai_evolution.adapters import build_composite_readonly_adapter, build_readonly_mcp_adapter
 from app.ai_evolution.config import AIEvolutionConfig
 from app.ai_evolution.historical import HistoricalIncidentMatcher
 from app.ai_evolution.historical.db_repository import (
@@ -240,24 +240,57 @@ def run_multi_agent_investigation(
                 )
             ),
             LogsAndEventsSpecialist(
+                build_composite_readonly_adapter(
+                    [
+                        build_readonly_mcp_adapter(
+                            operation="list_events",
+                            source_name="mcp:logs_events",
+                            route_fn=route_mcp_operation,
+                            session_factory=SessionLocal,
+                            current_user=current_user,
+                            timeout_seconds=timeout_s,
+                        ),
+                        build_readonly_mcp_adapter(
+                            operation="get_pod_logs",
+                            source_name="mcp:logs_events",
+                            route_fn=route_mcp_operation,
+                            session_factory=SessionLocal,
+                            current_user=current_user,
+                            timeout_seconds=timeout_s,
+                        ),
+                    ]
+                )
+            ),
+            MetricsPerformanceSpecialist(
                 build_readonly_mcp_adapter(
-                    operation="list_events",
-                    source_name="mcp:logs_events",
+                    operation="get_pod_metrics",
+                    source_name="mcp:metrics",
                     route_fn=route_mcp_operation,
                     session_factory=SessionLocal,
                     current_user=current_user,
                     timeout_seconds=timeout_s,
                 )
             ),
-            MetricsPerformanceSpecialist(),
             NetworkDependencySpecialist(
-                build_readonly_mcp_adapter(
-                    operation="list_services",
-                    source_name="mcp:network",
-                    route_fn=route_mcp_operation,
-                    session_factory=SessionLocal,
-                    current_user=current_user,
-                    timeout_seconds=timeout_s,
+                build_composite_readonly_adapter(
+                    [
+                        build_readonly_mcp_adapter(
+                            operation="list_services",
+                            source_name="mcp:network",
+                            route_fn=route_mcp_operation,
+                            session_factory=SessionLocal,
+                            current_user=current_user,
+                            timeout_seconds=timeout_s,
+                        ),
+                        build_readonly_mcp_adapter(
+                            operation="list_ingresses",
+                            source_name="mcp:network",
+                            route_fn=route_mcp_operation,
+                            session_factory=SessionLocal,
+                            current_user=current_user,
+                            timeout_seconds=timeout_s,
+                        ),
+                    ]
                 )
             ),
             ConfigAndChangeSpecialist(

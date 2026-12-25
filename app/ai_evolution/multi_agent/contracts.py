@@ -33,6 +33,14 @@ def redact_sensitive_text(text: str, *, max_chars: int = 2000) -> str:
     return safe
 
 
+def fence_untrusted_text(text: str, *, source: str = "kubernetes", max_chars: int = 2000) -> str:
+    """Redact secrets and fence untrusted K8s metadata/logs against prompt injection."""
+    safe_src = re.sub(r"[^a-zA-Z0-9_.:-]", "_", str(source or "kubernetes"))[:64]
+    cleaned = redact_sensitive_text(text, max_chars=max_chars)
+    cleaned = re.sub(r"(?i)</?\s*untrusted_k8s_data\b[^>]*>", "[FENCE_ESCAPED]", cleaned)
+    return f'<untrusted_k8s_data source="{safe_src}">{cleaned}</untrusted_k8s_data>'
+
+
 class EvidenceKind(str, Enum):
     OBSERVED_FACT = "observed_fact"
     DERIVED_FINDING = "derived_finding"
@@ -89,6 +97,16 @@ class SpecialistFinding:
     recommended_next_step: str = ""
     claim_key: str = ""
     claim_polarity: str = ""  # "healthy" | "degraded" | ""
+    # Stage B1 canonical evidence fields (optional/defaulted for backwards compatibility)
+    resource_kind: str = ""
+    resource_name: str = ""
+    resource_uid: str | None = None
+    mcp_operation: str | None = None
+    correlation_id: str = ""
+    observed_facts: tuple[str, ...] = ()
+    hypothesis: str | None = None
+    contradictory_evidence_refs: tuple[str, ...] = ()
+    missing_evidence: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.confidence <= 1.0:
