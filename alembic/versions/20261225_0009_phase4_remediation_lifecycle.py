@@ -17,6 +17,10 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _is_offline_sql() -> bool:
+    return bool(getattr(op.get_context(), "as_sql", False))
+
+
 def upgrade() -> None:
     json_type = sa.JSON().with_variant(
         postgresql.JSONB(astext_type=sa.Text()), "postgresql"
@@ -68,7 +72,9 @@ def upgrade() -> None:
             ondelete="SET NULL",
         )
 
-    if "approval_decisions" in set(sa.inspect(op.get_bind()).get_table_names()):
+    if _is_offline_sql() or "approval_decisions" in set(
+        sa.inspect(op.get_bind()).get_table_names()
+    ):
         op.add_column(
             "approval_decisions",
             sa.Column("approval_stage", sa.Integer(), nullable=True),
@@ -80,7 +86,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if "approval_decisions" in set(sa.inspect(op.get_bind()).get_table_names()):
+    if _is_offline_sql():
+        op.drop_column("approval_decisions", "binding_hash")
+        op.drop_column("approval_decisions", "approval_stage")
+    elif "approval_decisions" in set(sa.inspect(op.get_bind()).get_table_names()):
         ad_cols = {
             c["name"] for c in sa.inspect(op.get_bind()).get_columns("approval_decisions")
         }
