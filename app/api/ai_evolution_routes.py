@@ -19,6 +19,9 @@ from dataclasses import asdict
 from enum import Enum
 from typing import Annotated, Any
 
+import logging
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -51,7 +54,18 @@ from app.ai_evolution.predictive.engine import (
     BATCH6_DEFERRED_ITEMS,
 )
 from app.auth import get_current_user, get_db
-from app.database import SessionLocal, User
+from app.database import (
+    AuditEvent,
+    IncidentInvestigation,
+    SessionLocal,
+    User,
+    _incident_memory_schema_ready,
+)
+from app.services.incident_service import (
+    IncidentAuthorizationError,
+    IncidentNotFoundError,
+    get_authorized_incident,
+)
 from app.services.cluster_mcp_router import route_mcp_operation
 from app.services.cluster_registry import (
     ClusterAccessDeniedError,
@@ -149,6 +163,7 @@ class MultiAgentInvestigationBody(BaseModel):
     symptom_codes: list[str] = Field(default_factory=list, max_length=50)
     requested_specialists: list[str] | None = Field(default=None, max_length=5)
     context: dict[str, Any] = Field(default_factory=dict)
+    incident_id: str | None = Field(default=None, max_length=64)
 
 
 class PredictiveEvaluateBody(BaseModel):
@@ -210,6 +225,97 @@ def get_ai_evolution_status(
         "batch6_compatibility_status": BATCH6_COMPATIBILITY_STATUS,
         "batch6_deferred_items": list(BATCH6_DEFERRED_ITEMS),
     }
+
+
+
+def _persist_multi_agent_run(
+    db: Session,
+    *,
+    actor: str,
+    cluster_id: str,
+    authorized_incident: Any,
+    request_body: MultiAgentInvestigationBody,
+    result: Any,
+    serialized: dict[str, Any],
+) -> str | None:
+    """Write AuditEvent for every run and optional IncidentInvestigation row (no auto-resolve)."""
+    logger = logging.getLogger(__name__)
+    persisted_id: str | None = None
+    cluster_uuid = uuid.UUID(str(cluster_id))
+    evidence_refs = list(
+        dict.fromkeys(
+            ref
+            for f in result.findings
+            for ref in (f.supporting_evidence_refs or ())
+        )
+    )[:100]
+
+    if authorized_incident is not None:
+        inv_row = IncidentInvestigation(
+            incident_id=authorized_incident.id,
+            cluster_id=cluster_uuid,
+            ephemeral_investigation_id=uuid.UUID(str(result.correlation_id)),
+            intent_json={
+                "source": "multi_agent_specialists",
+                "namespace": request_body.namespace,
+                "workload": request_body.workload,
+                "incident_type": request_body.incident_type,
+            },
+            trace_json={
+                "correlation_id": result.correlation_id,
+                "specialist_executions": serialized.get("specialist_executions", []),
+                "conflicts": serialized.get("conflicts", []),
+                "incomplete_evidence": bool(result.incomplete_evidence),
+                "missing_evidence": list(result.missing_evidence),
+                "duration_ms": int(result.duration_ms),
+            },
+            evidence_explorer_json={
+                "findings": serialized.get("findings", [])[:50],
+            },
+            explainable_rca_json={
+                "probable_root_cause": result.probable_root_cause,
+                "probable_root_cause_kind": result.probable_root_cause_kind.value,
+                "confidence": result.confidence,
+                "confidence_justification": result.confidence_justification,
+                "alternative_hypotheses": list(result.alternative_hypotheses),
+                "human_verification_required": True,
+                "rca_provenance": "llm_classified",
+            },
+            evidence_refs_json=evidence_refs,
+            symptom_codes=list(result.confirmed_symptoms),
+            snapshot_available=True,
+        )
+        db.add(inv_row)
+        db.flush()
+        persisted_id = str(inv_row.id)
+
+    db.add(
+        AuditEvent(
+            cluster_id=cluster_uuid,
+            actor=actor,
+            event_type="multi_agent_investigation_run",
+            details={
+                "correlation_id": result.correlation_id,
+                "incident_id": str(authorized_incident.id) if authorized_incident is not None else None,
+                "investigation_id": persisted_id,
+                "namespace": request_body.namespace,
+                "workload": request_body.workload,
+                "specialist_statuses": {
+                    e.specialist_id: e.status.value for e in result.specialist_executions
+                },
+                "conflict_count": len(result.conflicts),
+                "incomplete_evidence": bool(result.incomplete_evidence),
+                "duration_ms": int(result.duration_ms),
+            },
+        )
+    )
+    try:
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 — preserve result if audit/DB commit fails transiently
+        db.rollback()
+        logger.warning("Failed to commit multi-agent audit/investigation record: %s", exc)
+        return None
+    return persisted_id
 
 
 @router.post("/investigations/multi-agent")
@@ -315,6 +421,27 @@ def run_multi_agent_investigation(
         requested_specialists=tuple(body.requested_specialists) if body.requested_specialists is not None else None,
         context=body.context,
     )
+    authorized_incident = None
+    if body.incident_id:
+        if not _incident_memory_schema_ready(db.get_bind()):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Incident memory schema is not migrated yet.",
+            )
+        try:
+            authorized_incident = get_authorized_incident(
+                db,
+                body.incident_id,
+                current_user,
+                cluster_id=authorized_cluster_id,
+                surface="multi_agent_investigation",
+            )
+        except (IncidentAuthorizationError, IncidentNotFoundError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Incident not found.",
+            ) from exc
+
     try:
         result = orchestrator.investigate(req)
     except InvestigationConcurrencyLimitError as exc:
@@ -322,7 +449,20 @@ def run_multi_agent_investigation(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=str(exc),
         ) from exc
-    return _serialize(result)
+
+    serialized = _serialize(result)
+    persisted_investigation_id = _persist_multi_agent_run(
+        db,
+        actor=current_user.username,
+        cluster_id=authorized_cluster_id,
+        authorized_incident=authorized_incident,
+        request_body=body,
+        result=result,
+        serialized=serialized,
+    )
+    if persisted_investigation_id:
+        serialized["persisted_investigation_id"] = persisted_investigation_id
+    return serialized
 
 
 @router.post("/predictive/evaluate")
