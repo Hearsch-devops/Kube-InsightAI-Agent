@@ -16,6 +16,17 @@ class TestPhase4Stage6FrontendUI(unittest.TestCase):
     def test_dashboard_js_syntax_valid(self):
         if shutil.which("node") is None:
             self.skipTest("node CLI not available")
+        ver = subprocess.run(
+            ["node", "-p", "process.versions.node.split('.')[0]"],
+            capture_output=True,
+            text=True,
+        )
+        if ver.returncode == 0 and ver.stdout.strip().isdigit():
+            major = int(ver.stdout.strip())
+            if major < 14:
+                self.skipTest(
+                    f"node {major} lacks ES2020 optional chaining (?.) / nullish coalescing (??) used in dashboard.js; requires node >= 14"
+                )
         res = subprocess.run(
             ["node", "--check", str(DASHBOARD_JS)],
             capture_output=True,
