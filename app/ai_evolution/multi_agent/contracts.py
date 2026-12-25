@@ -11,7 +11,7 @@ from typing import Any
 
 _SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|bearer)(\s*[=:]\s*)([^\s\"',;}]+)"),
+    re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|bearer)(\s*[=:]\s*(?:bearer\s+)?)([^\s\"',;}]+)"),
     re.compile(r"(postgresql(?:\+psycopg)?://[^:@/\s]+:)[^@/\s]+@"),
 )
 
