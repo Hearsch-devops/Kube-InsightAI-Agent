@@ -7,6 +7,13 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.database import AuditEvent, RemediationProposal
+from app.services.remediation_lifecycle import (
+    PHASE4_ACTIONS,
+    VALID_VERIFICATION_OUTCOMES,
+    ApprovalBindingError,
+    AuditPersistenceError,
+    verify_approval_binding,
+)
 
 NAMESPACE_PATTERN = re.compile(
     r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
@@ -332,6 +339,7 @@ def record_execution_audit(
 
     db.add(
         AuditEvent(
+            cluster_id=getattr(proposal, "cluster_id", None),
             proposal_id=proposal.id,
             actor=actor,
             event_type=event_type,
@@ -339,4 +347,122 @@ def record_execution_audit(
         )
     )
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise AuditPersistenceError(
+            f"Failed to persist required audit event '{event_type}' for proposal {proposal.id}."
+        ) from exc
+
+
+def load_approved_phase4_proposal(
+    db: Session,
+    proposal_id: int,
+    confirmed: bool,
+    *,
+    expected_action: str | None = None,
+) -> RemediationProposal:
+    """Load and strictly validate a Phase 4 proposal before any execution claim.
+
+    Enforces two distinct human approvals with timestamps, mandatory target UID,
+    immutable SHA-256 parameter binding, unprotected syntax checks, and local-only
+    cluster binding.
+    """
+    if confirmed is not True:
+        raise ExecutionValidationError("Explicit execution confirmation is required.")
+
+    proposal = db.get(RemediationProposal, proposal_id)
+    if proposal is None:
+        raise ExecutionValidationError("Proposal not found.")
+
+    if proposal.status != "approved":
+        raise ExecutionValidationError("Only approved proposals can be executed.")
+
+    if proposal.action not in PHASE4_ACTIONS:
+        raise ExecutionValidationError("Unsupported Phase 4 remediation action.")
+
+    if expected_action is not None and proposal.action != expected_action:
+        raise ExecutionValidationError(
+            f"Proposal action '{proposal.action}' does not match '{expected_action}'."
+        )
+
+    first_by = (getattr(proposal, "first_approved_by", None) or "").strip()
+    second_by = (getattr(proposal, "second_approved_by", None) or "").strip()
+    if not first_by or not second_by:
+        raise ExecutionValidationError(
+            "Phase 4 actions require two distinct human approvals before execution."
+        )
+    if first_by == second_by:
+        raise ExecutionValidationError(
+            "First and second approvals must come from two distinct users."
+        )
+    if (
+        getattr(proposal, "first_approved_at", None) is None
+        or getattr(proposal, "second_approved_at", None) is None
+    ):
+        raise ExecutionValidationError(
+            "Phase 4 actions require timestamps for both approval stages."
+        )
+
+    if not (getattr(proposal, "target_uid", None) or "").strip():
+        raise ExecutionValidationError(
+            "Phase 4 actions require a mandatory target resource UID."
+        )
+
+    if (
+        not isinstance(proposal.namespace, str)
+        or not NAMESPACE_PATTERN.fullmatch(proposal.namespace)
+    ):
+        raise ExecutionValidationError("Invalid namespace stored in proposal.")
+
+    if proposal.execution_enabled is not False:
+        raise ExecutionValidationError("Proposal execution state is invalid.")
+
+    try:
+        verify_approval_binding(
+            proposal, getattr(proposal, "approval_binding_hash", None)
+        )
+    except ApprovalBindingError as exc:
+        raise ExecutionValidationError(str(exc)) from exc
+
+    validate_local_cluster_binding(db, proposal)
+    return proposal
+
+
+def record_proposal_verification_result(
+    db: Session,
+    proposal_id: int,
+    *,
+    outcome: str,
+    evidence: dict,
+) -> None:
+    """Persist structured verification evidence; never report success unless verified."""
+    if outcome not in VALID_VERIFICATION_OUTCOMES:
+        raise ExecutionValidationError(f"Invalid verification outcome: '{outcome}'.")
+
+    terminal_execution_status = "succeeded" if outcome == "verified" else "failed"
+    try:
+        result = db.execute(
+            update(RemediationProposal)
+            .where(
+                RemediationProposal.id == proposal_id,
+                RemediationProposal.execution_status == "running",
+            )
+            .values(
+                execution_status=terminal_execution_status,
+                verification_status=outcome,
+                verification_evidence=evidence,
+            )
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            raise ExecutionValidationError(
+                "Proposal is not in the running state or was already verified."
+            )
+        db.commit()
+    except ExecutionValidationError:
+        raise
+    except Exception:
+        db.rollback()
+        raise

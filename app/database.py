@@ -430,6 +430,35 @@ class RemediationProposal(Base):
     target_uid: Mapped[str | None] = mapped_column(
         String(64), nullable=True, default=None
     )
+    # Phase 4 remediation lifecycle (additive, nullable; migration 20261225_0009)
+    action_params: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, default=None
+    )
+    approval_binding_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
+    risk_level: Mapped[str | None] = mapped_column(
+        String(20), nullable=True, default=None
+    )
+    pre_state: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, default=None
+    )
+    verification_status: Mapped[str | None] = mapped_column(
+        String(30), nullable=True, default=None
+    )
+    verification_evidence: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, default=None
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
+    parent_proposal_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("remediation_proposals.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        default=None,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -445,6 +474,12 @@ class ApprovalDecision(Base):
     decided_by: Mapped[str] = mapped_column(String(255), nullable=False)
     decision: Mapped[str] = mapped_column(String(20), nullable=False)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approval_stage: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=None
+    )
+    binding_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
     decided_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

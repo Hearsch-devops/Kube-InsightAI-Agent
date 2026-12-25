@@ -29,7 +29,22 @@ from app.database import (
     utc_now,
 )
 from app.monitoring.incident_metrics import INCIDENT_AUTH_DENIALS_TOTAL
-from app.services.blast_radius import enforce_approval_ttl, enforce_deletion_rate_limit
+from app.services.blast_radius import (
+    enforce_action_rate_limit,
+    enforce_approval_ttl,
+    enforce_deletion_rate_limit,
+)
+from app.services.remediation_lifecycle import (
+    PHASE4_ACTIONS,
+    ApprovalBindingError,
+    LifecycleTransitionError,
+    build_approval_binding_payload,
+    build_rollback_proposal_spec,
+    compute_approval_binding_hash,
+    get_action_risk_level,
+    is_phase4_action,
+    verify_approval_binding,
+)
 from app.services.cluster_registry import (
     ClusterAccessDeniedError,
     ClusterNotFoundError,
@@ -69,6 +84,14 @@ class ProposalResponse(BaseModel):
     second_approved_by: str | None = None
     second_approved_at: str | None = None
     approvals_count: int = 0
+    action_params: dict | None = None
+    approval_binding_hash: str | None = None
+    risk_level: str | None = None
+    pre_state: dict | None = None
+    verification_status: str | None = None
+    verification_evidence: dict | None = None
+    expires_at: str | None = None
+    parent_proposal_id: int | None = None
     created_at: str
 
 
@@ -112,6 +135,18 @@ def proposal_response(proposal: RemediationProposal) -> dict:
         "second_approved_by": getattr(proposal, "second_approved_by", None),
         "second_approved_at": second_at.isoformat() if second_at is not None else None,
         "approvals_count": approvals_count,
+        "action_params": getattr(proposal, "action_params", None),
+        "approval_binding_hash": getattr(proposal, "approval_binding_hash", None),
+        "risk_level": getattr(proposal, "risk_level", None),
+        "pre_state": getattr(proposal, "pre_state", None),
+        "verification_status": getattr(proposal, "verification_status", None),
+        "verification_evidence": getattr(proposal, "verification_evidence", None),
+        "expires_at": (
+            proposal.expires_at.isoformat()
+            if getattr(proposal, "expires_at", None) is not None
+            else None
+        ),
+        "parent_proposal_id": getattr(proposal, "parent_proposal_id", None),
         "created_at": proposal.created_at.isoformat(),
     }
 
@@ -300,9 +335,33 @@ def decide_proposal(
 
     now = utc_now()
     admin_self_approved = False
+    phase4 = is_phase4_action(target_proposal.action)
+    approval_stage: int | None = None
+    computed_binding_hash: str | None = None
+
+    if phase4 and decision == "approve":
+        if not (getattr(target_proposal, "target_uid", None) or "").strip():
+            raise HTTPException(
+                status_code=409,
+                detail="Phase 4 actions require a mandatory target UID before approval.",
+            )
+        existing_hash = getattr(target_proposal, "approval_binding_hash", None)
+        if existing_hash:
+            try:
+                computed_binding_hash = verify_approval_binding(
+                    target_proposal, existing_hash
+                )
+            except ApprovalBindingError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        else:
+            computed_binding_hash = compute_approval_binding_hash(
+                build_approval_binding_payload(target_proposal)
+            )
+        # Enforce explicit expiry before accepting any approval stage.
+        enforce_approval_ttl(target_proposal, now=now, strict=False)
 
     if decision == "reject":
-        allowed_from = ("proposed", "awaiting_second_approval")
+        allowed_from = ("proposed", "pending_approval", "awaiting_second_approval")
         new_status = "rejected"
         event_type = "proposal_rejected"
         update_values = {
@@ -312,9 +371,24 @@ def decide_proposal(
     else:
         requester_cluster_role = _get_requester_cluster_role(db, target_proposal)
 
-        if target_proposal.status == "proposed":
-            allowed_from = ("proposed",)
-            if requester_cluster_role == "approver":
+        if target_proposal.status in ("proposed", "pending_approval"):
+            allowed_from = ("proposed", "pending_approval")
+            if phase4:
+                # Every Phase 4 action requires TWO distinct same-cluster approvals
+                # regardless of requester role (no solo admin or self-approval).
+                approval_stage = 1
+                new_status = "awaiting_second_approval"
+                event_type = "proposal_first_approved"
+                update_values = {
+                    "status": new_status,
+                    "execution_enabled": False,
+                    "first_approved_by": current_user.username,
+                    "first_approved_at": now,
+                    "approval_binding_hash": computed_binding_hash,
+                    "risk_level": getattr(target_proposal, "risk_level", None)
+                    or get_action_risk_level(target_proposal.action),
+                }
+            elif requester_cluster_role == "approver":
                 # Approver-raised requests require 2 distinct same-cluster approvals.
                 new_status = "awaiting_second_approval"
                 event_type = "proposal_first_approved"
@@ -361,6 +435,7 @@ def decide_proposal(
                     status_code=403,
                     detail="A second distinct approver or admin on this cluster is required.",
                 )
+            approval_stage = 2
             new_status = "approved"
             event_type = "proposal_approved"
             update_values = {
@@ -369,6 +444,8 @@ def decide_proposal(
                 "second_approved_by": current_user.username,
                 "second_approved_at": now,
             }
+            if phase4 and computed_binding_hash:
+                update_values["approval_binding_hash"] = computed_binding_hash
         else:
             raise HTTPException(
                 status_code=409,
@@ -413,6 +490,8 @@ def decide_proposal(
                 decided_by=current_user.username,
                 decision=decision,
                 comment=payload.comment,
+                approval_stage=approval_stage,
+                binding_hash=computed_binding_hash,
             )
         )
 
@@ -435,6 +514,10 @@ def decide_proposal(
                         or ""
                     ),
                     "deployment": proposal.deployment,
+                    "approval_stage": approval_stage,
+                    "binding_hash": computed_binding_hash,
+                    "risk_level": getattr(proposal, "risk_level", None)
+                    or get_action_risk_level(proposal.action),
                     "execution_enabled": False,
                 },
             )
@@ -752,3 +835,68 @@ def execute_proposal(
             status_code=502,
             detail="Executor returned an invalid response.",
         ) from exc
+
+
+class RollbackProposalRequest(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=2000)
+    target_revision: str | None = Field(default=None, max_length=64)
+
+
+@router.post(
+    "/proposals/{proposal_id}/rollback-proposal",
+    response_model=ProposalResponse,
+    status_code=201,
+)
+def create_rollback_proposal(
+    proposal_id: int,
+    payload: RollbackProposalRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a separate, unapproved rollback proposal linked to a Phase 4 parent."""
+    parent = db.get(RemediationProposal, proposal_id)
+    _authorize_proposal_cluster(
+        db, parent, current_user, surface="remediation_rollback_propose"
+    )
+    caller_role = get_user_cluster_role(db, current_user, parent.cluster_id)
+    if caller_role not in ("admin", "approver"):
+        INCIDENT_AUTH_DENIALS_TOTAL.labels(surface="remediation_rollback_propose").inc()
+        raise HTTPException(
+            status_code=403,
+            detail="Only approvers and admins assigned to this cluster can propose rollbacks.",
+        )
+
+    try:
+        spec = build_rollback_proposal_spec(
+            parent,
+            requested_by=current_user.username,
+            reason=payload.reason,
+            target_revision=payload.target_revision,
+        )
+    except LifecycleTransitionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    child = RemediationProposal(**spec)
+    db.add(child)
+    db.flush()
+    child.approval_binding_hash = compute_approval_binding_hash(
+        build_approval_binding_payload(child)
+    )
+    db.add(
+        AuditEvent(
+            cluster_id=child.cluster_id,
+            proposal_id=child.id,
+            actor=current_user.username,
+            event_type="rollback_proposal_created",
+            details={
+                "parent_proposal_id": parent.id,
+                "parent_action": parent.action,
+                "target_revision": (child.action_params or {}).get("target_revision"),
+                "binding_hash": child.approval_binding_hash,
+                "execution_enabled": False,
+            },
+        )
+    )
+    db.commit()
+    db.refresh(child)
+    return proposal_response(child)
