@@ -594,6 +594,7 @@ class TestFiveMandatoryCorrections(unittest.TestCase):
         allowed = {
             "list_pods", "list_events", "list_services", "list_deployments",
             "list_ingresses", "list_namespaces", "get_cluster_metrics", "get_pod_metrics",
+            "get_pod_logs",
         }
         for op in ops:
             self.assertIn(op, allowed, f"Disallowed MCP operation: {op}")
