@@ -1,4 +1,6 @@
 
+import json
+import logging
 import os
 import re
 import time
@@ -12,13 +14,22 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
 from app.llm.auth import LLMAuth
+from app.llm.resilience import (
+    classify_error_reason,
+    get_circuit_breaker,
+    is_retryable_provider_error,
+)
 from app.monitoring.llm_metrics import (
     LLM_REQUESTS,
     LLM_INPUT_TOKENS,
     LLM_OUTPUT_TOKENS,
     LLM_TOKEN_USAGE_UNAVAILABLE,
     LLM_REQUEST_DURATION,
+    LLM_FAILOVERS,
+    LLM_CIRCUIT_BREAKER_TRIPS,
 )
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -186,83 +197,296 @@ def _build_auth_headers(
     return {header_name: header_value}
 
 
-def get_chat_model() -> ChatOpenAI:
-    """Build the LangChain chat model from the active Master LLM config."""
+def _record_failover_metric(
+    kind: str,
+    from_provider: str,
+    to_provider: str,
+    reason: str,
+) -> None:
+    try:
+        LLM_FAILOVERS.labels(
+            kind=kind,
+            from_provider=from_provider,
+            to_provider=to_provider,
+            reason=reason,
+        ).inc()
+    except Exception:
+        pass
+
+
+def _record_breaker_trip_metric(kind: str, provider: str) -> None:
+    try:
+        LLM_CIRCUIT_BREAKER_TRIPS.labels(kind=kind, provider=provider).inc()
+    except Exception:
+        pass
+
+
+def _provider_label(config: dict[str, Any]) -> str:
+    provider = str(config.get("provider") or "unknown").strip().lower()
+    model = str(config.get("model") or "unknown").strip()
+    return f"{provider}:{model}"
+
+
+def _build_legacy_llmfoundry_config() -> dict[str, Any] | None:
+    token = os.getenv("LLMFOUNDRY_TOKEN")
+    project = os.getenv("PROJECT_NAME")
+    if not token or not project:
+        return None
+    return {
+        "provider": "llmfoundry",
+        "model": MODEL,
+        "api_token": f"{token}:{project}",
+        "base_url": BASE_URL,
+        "temperature": 0,
+        "auth_header": "Authorization: Bearer",
+        "_legacy": True,
+    }
+
+
+def _load_env_llm_fallbacks() -> list[dict[str, Any]]:
+    raw = (os.getenv("LLM_FALLBACK_PROVIDERS_JSON") or "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        logger.warning("Invalid LLM_FALLBACK_PROVIDERS_JSON: %s", exc)
+        return []
+    if not isinstance(parsed, list):
+        logger.warning("LLM_FALLBACK_PROVIDERS_JSON must be a JSON list.")
+        return []
+
+    out: list[dict[str, Any]] = []
+    for idx, entry in enumerate(parsed):
+        if not isinstance(entry, dict):
+            logger.warning("Skipping non-object fallback LLM entry at index %d.", idx)
+            continue
+        api_token = str(entry.get("api_token") or "").strip()
+        token_env = str(entry.get("api_token_env") or "").strip()
+        if not api_token and token_env:
+            api_token = (os.getenv(token_env) or "").strip()
+        if not api_token:
+            logger.warning("Skipping fallback LLM entry %d: missing API token.", idx)
+            continue
+        model = str(entry.get("model") or "").strip()
+        if not model:
+            logger.warning("Skipping fallback LLM entry %d: missing model.", idx)
+            continue
+        provider = str(entry.get("provider") or "custom").strip().lower()
+        base_url = str(entry.get("base_url") or "").strip() or None
+        if provider == "custom" and not base_url:
+            logger.warning("Skipping fallback LLM entry %d: custom provider requires base_url.", idx)
+            continue
+        out.append(
+            {
+                "provider": provider,
+                "model": model,
+                "api_token": api_token,
+                "base_url": base_url,
+                "temperature": float(entry.get("temperature", 0)),
+                "auth_header": str(entry.get("auth_header") or "Authorization: Bearer"),
+            }
+        )
+    return out
+
+
+def _is_same_llm_target(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return (
+        str(a.get("base_url") or "").rstrip("/").lower()
+        == str(b.get("base_url") or "").rstrip("/").lower()
+        and str(a.get("model") or "").strip()
+        == str(b.get("model") or "").strip()
+    )
+
+
+def _build_chat_model_from_config(config: dict[str, Any]) -> ChatOpenAI:
+    provider = config["provider"]
+    model = config["model"]
+    api_token = config["api_token"]
+    base_url = config.get("base_url")
+    temperature = config.get("temperature", 0)
+
+    if not api_token:
+        raise ValueError("The active Master LLM configuration has no API token.")
+
+    if provider == "custom" and not base_url:
+        raise ValueError("A base URL is required for the custom provider.")
+
+    metrics_callback = LLMMetricsCallback(model_name=model)
+
+    if config.get("_legacy"):
+        return ChatOpenAI(
+            model=model,
+            base_url=base_url,
+            api_key=api_token,
+            temperature=temperature,
+            callbacks=[metrics_callback],
+        )
+
+    auth_header = config.get("auth_header", "Authorization: Bearer")
+    auth_headers = _build_auth_headers(auth_header, api_token)
+    header_name, header_value = next(iter(auth_headers.items()))
+
+    model_kwargs: dict[str, Any] = {
+        "model": model,
+        "api_key": api_token,
+        "temperature": temperature,
+        "callbacks": [metrics_callback],
+        "http_client": _get_http_client(header_name, header_value),
+        "http_async_client": _get_http_client(header_name, header_value, asynchronous=True),
+    }
+
+    if base_url:
+        model_kwargs["base_url"] = base_url
+
+    return ChatOpenAI(**model_kwargs)
+
+
+class FailoverChatModel:
+    """Chat-model wrapper providing ordered failover and per-provider circuit breaking."""
+
+    def __init__(self, targets: list[tuple[str, Any]]):
+        if not targets:
+            raise ValueError("FailoverChatModel requires at least one target.")
+        self._targets = targets
+        primary_model = targets[0][1]
+        self.model = getattr(primary_model, "model", targets[0][0])
+        self.model_name = getattr(primary_model, "model_name", self.model)
+
+    def _candidate_indices(self) -> list[int]:
+        allowed = [
+            idx
+            for idx, (label, _model) in enumerate(self._targets)
+            if get_circuit_breaker("llm", label).allow_request()
+        ]
+        # If every circuit is open, still try all targets in order as a last resort.
+        return allowed if allowed else list(range(len(self._targets)))
+
+    def _handle_retryable_failure(
+        self,
+        idx: int,
+        label: str,
+        exc: BaseException,
+        candidates: list[int],
+        pos: int,
+    ) -> None:
+        breaker = get_circuit_breaker("llm", label)
+        if breaker.record_failure():
+            logger.warning("LLM circuit breaker opened for provider '%s'.", label)
+            _record_breaker_trip_metric("llm", label)
+        if pos + 1 < len(candidates):
+            next_label = self._targets[candidates[pos + 1]][0]
+            reason = classify_error_reason(exc)
+            logger.warning(
+                "LLM provider '%s' failed (%s); failing over to '%s'.",
+                label,
+                reason,
+                next_label,
+            )
+            _record_failover_metric("llm", label, next_label, reason)
+
+    def invoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
+        candidates = self._candidate_indices()
+        last_exc: BaseException | None = None
+        for pos, idx in enumerate(candidates):
+            label, model = self._targets[idx]
+            try:
+                result = model.invoke(input_data, config=config, **kwargs) if config is not None else model.invoke(input_data, **kwargs)
+                get_circuit_breaker("llm", label).record_success()
+                return result
+            except Exception as exc:
+                if not is_retryable_provider_error(exc):
+                    raise
+                last_exc = exc
+                self._handle_retryable_failure(idx, label, exc, candidates, pos)
+        assert last_exc is not None
+        raise last_exc
+
+    async def ainvoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
+        candidates = self._candidate_indices()
+        last_exc: BaseException | None = None
+        for pos, idx in enumerate(candidates):
+            label, model = self._targets[idx]
+            try:
+                result = await (model.ainvoke(input_data, config=config, **kwargs) if config is not None else model.ainvoke(input_data, **kwargs))
+                get_circuit_breaker("llm", label).record_success()
+                return result
+            except Exception as exc:
+                if not is_retryable_provider_error(exc):
+                    raise
+                last_exc = exc
+                self._handle_retryable_failure(idx, label, exc, candidates, pos)
+        assert last_exc is not None
+        raise last_exc
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "FailoverChatModel":
+        return FailoverChatModel(
+            [(label, model.bind_tools(tools, **kwargs)) for label, model in self._targets]
+        )
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> "FailoverChatModel":
+        return FailoverChatModel(
+            [(label, model.with_structured_output(schema, **kwargs)) for label, model in self._targets]
+        )
+
+
+def get_chat_model() -> ChatOpenAI | FailoverChatModel:
+    """Build the LangChain chat model from the active Master LLM config.
+
+    When Option A fallback providers are configured (``LLM_FALLBACK_PROVIDERS_JSON``
+    and/or legacy ``LLMFOUNDRY_TOKEN``+``PROJECT_NAME`` alongside a DB config),
+    returns a ``FailoverChatModel`` with per-provider circuit breaking for HTTP
+    429/5xx and timeout/connection errors.
+    """
 
     from app.llm.config_service import get_active_llm_config
 
     config = get_active_llm_config()
+    legacy_cfg = _build_legacy_llmfoundry_config()
 
     if config:
-        provider = config["provider"]
-        model = config["model"]
-        api_token = config["api_token"]
-        base_url = config["base_url"]
-        temperature = config["temperature"]
-
-        if not api_token:
+        primary_cfg = config
+    elif legacy_cfg:
+        primary_cfg = legacy_cfg
+    else:
+        token = os.getenv("LLMFOUNDRY_TOKEN")
+        if not token:
             raise ValueError(
-                "The active Master LLM configuration has no API token."
+                "No Master LLM configuration exists and "
+                "LLMFOUNDRY_TOKEN is not configured."
             )
-
-        if provider == "custom" and not base_url:
-            raise ValueError(
-                "A base URL is required for the custom provider."
-            )
-
-        auth_header = config.get(
-            "auth_header",
-            "Authorization: Bearer",
-        )
-
-        auth_headers = _build_auth_headers(auth_header, api_token)
-        header_name, header_value = next(iter(auth_headers.items()))
-
-        metrics_callback = LLMMetricsCallback(model_name=model)
-
-        model_kwargs = {
-            "model": model,
-            "api_key": api_token,
-            "temperature": temperature,
-            "callbacks": [metrics_callback],
-            "http_client": _get_http_client(
-                header_name,
-                header_value,
-            ),
-            "http_async_client": _get_http_client(
-                header_name,
-                header_value,
-                asynchronous=True,
-            ),
-        }
-
-        if base_url:
-            model_kwargs["base_url"] = base_url
-
-        return ChatOpenAI(**model_kwargs)
-
-    # Backward-compatible Gemini/LLMFoundry fallback.
-    token = os.getenv("LLMFOUNDRY_TOKEN")
-    project = os.getenv("PROJECT_NAME")
-
-    if not token:
-        raise ValueError(
-            "No Master LLM configuration exists and "
-            "LLMFOUNDRY_TOKEN is not configured."
-        )
-
-    if not project:
         raise ValueError("PROJECT_NAME is not configured.")
 
-    metrics_callback = LLMMetricsCallback(model_name=MODEL)
+    primary_model = _build_chat_model_from_config(primary_cfg)
 
-    return ChatOpenAI(
-        model=MODEL,
-        base_url=BASE_URL,
-        api_key=f"{token}:{project}",
-        temperature=0,
-        callbacks=[metrics_callback],
-    )
+    fallback_cfgs: list[dict[str, Any]] = []
+    for candidate in _load_env_llm_fallbacks():
+        if not _is_same_llm_target(primary_cfg, candidate) and all(
+            not _is_same_llm_target(existing, candidate) for existing in fallback_cfgs
+        ):
+            fallback_cfgs.append(candidate)
+
+    if config and legacy_cfg and not _is_same_llm_target(primary_cfg, legacy_cfg):
+        if all(not _is_same_llm_target(existing, legacy_cfg) for existing in fallback_cfgs):
+            fallback_cfgs.append(legacy_cfg)
+
+    if not fallback_cfgs:
+        return primary_model
+
+    targets: list[tuple[str, Any]] = [(_provider_label(primary_cfg), primary_model)]
+    for fb_cfg in fallback_cfgs:
+        try:
+            targets.append((_provider_label(fb_cfg), _build_chat_model_from_config(fb_cfg)))
+        except Exception as exc:
+            logger.warning(
+                "Skipping invalid fallback LLM provider '%s': %s",
+                _provider_label(fb_cfg),
+                exc,
+            )
+
+    if len(targets) == 1:
+        return primary_model
+    return FailoverChatModel(targets)
 
 
 def get_llm_response(message: str) -> str:

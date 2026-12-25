@@ -41,3 +41,15 @@ LLM_INPUT_TOKENS.labels(model=MODEL)
 LLM_OUTPUT_TOKENS.labels(model=MODEL)
 LLM_TOKEN_USAGE_UNAVAILABLE.labels(model=MODEL)
 LLM_REQUEST_DURATION.labels(model=MODEL)
+
+LLM_FAILOVERS = Counter(
+    "kube_insightai_llm_failovers_total",
+    "Total LLM or embedding provider failovers",
+    ["kind", "from_provider", "to_provider", "reason"],
+)
+
+LLM_CIRCUIT_BREAKER_TRIPS = Counter(
+    "kube_insightai_llm_circuit_breaker_trips_total",
+    "Total circuit breaker transitions to open",
+    ["kind", "provider"],
+)
