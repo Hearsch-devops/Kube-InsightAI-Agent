@@ -345,6 +345,7 @@ def test_execution_requires_confirmation(db):
 
 def test_execution_rejects_unsupported_action(db):
     proposal = add_proposal(db, "Deployment", "demo-agent")
+    proposal.action = "unsupported_legacy_action"
     proposal.status = "approved"
     db.commit()
 
