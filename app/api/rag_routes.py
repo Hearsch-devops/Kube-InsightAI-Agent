@@ -22,7 +22,8 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import inspect, select, text, update
+from sqlalchemy import inspect, or_, select, text, update
+from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db, require_roles
@@ -126,6 +127,25 @@ _EVAL_LOCK = threading.Lock()
 _LATEST_EVALUATION: dict[str, Any] | None = None
 
 
+def _is_missing_table_error(exc: BaseException) -> bool:
+    """Return True only when a DB error explicitly indicates a missing table/relation."""
+    if not isinstance(exc, (ProgrammingError, OperationalError)):
+        return False
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate == "42P01":
+        return True
+    orig_name = type(orig).__name__ if orig is not None else ""
+    if orig_name == "UndefinedTable":
+        return True
+    msg = str(orig or exc).lower()
+    return (
+        "undefined table" in msg
+        or "no such table" in msg
+        or ("relation " in msg and " does not exist" in msg)
+    )
+
+
 @router.get("/health")
 def rag_health(
     db: Session = Depends(get_db),
@@ -138,7 +158,7 @@ def rag_health(
     # 1. Inspect required RAG schema tables.
     try:
         existing_tables = set(inspect(bind).get_table_names(schema="public" if is_pg else None))
-    except Exception:
+    except SQLAlchemyError:
         existing_tables = set()
     present_tables = [t for t in _REQUIRED_RAG_TABLES if t in existing_tables]
     missing_tables = [t for t in _REQUIRED_RAG_TABLES if t not in existing_tables]
@@ -150,7 +170,10 @@ def rag_health(
         alembic_revision = db.execute(
             text("SELECT version_num FROM public.alembic_version LIMIT 1" if is_pg else "SELECT version_num FROM alembic_version LIMIT 1")
         ).scalar_one_or_none()
-    except Exception:
+    except (ProgrammingError, OperationalError) as exc:
+        if not _is_missing_table_error(exc):
+            raise
+        db.rollback()
         alembic_revision = None
 
     # 3. Check pgvector extension status (PostgreSQL only).
@@ -164,7 +187,8 @@ def rag_health(
                 "version": str(ext_version) if ext_version is not None else None,
                 "status": "available" if ext_version is not None else "missing",
             }
-        except Exception:
+        except SQLAlchemyError:
+            db.rollback()
             pgvector_extension = {"installed": False, "version": None, "status": "unavailable"}
     else:
         pgvector_extension = {"installed": False, "version": None, "status": "unavailable"}
@@ -174,7 +198,12 @@ def rag_health(
     if schema_provisioned:
         try:
             default_cfg = get_default_embedding_config_row(db).to_safe_dict()
-        except Exception:
+        except EmbeddingServiceError:
+            default_cfg = None
+        except (ProgrammingError, OperationalError) as exc:
+            if not _is_missing_table_error(exc):
+                raise
+            db.rollback()
             default_cfg = None
 
     migration_applied = schema_provisioned and bool(alembic_revision and alembic_revision >= _TARGET_MIGRATION_REVISION)
@@ -319,7 +348,7 @@ def update_embedding_config(
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
-    except Exception as exc:
+    except (EmbeddingServiceError, ValueError) as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
 
@@ -573,7 +602,7 @@ def _eval_table_exists(db: Session) -> bool:
         bind = db.get_bind()
         schema = "public" if bind.dialect.name == "postgresql" else None
         return "rag_evaluation_runs" in inspect(bind).get_table_names(schema=schema)
-    except Exception:
+    except SQLAlchemyError:
         return False
 
 
@@ -602,8 +631,10 @@ def get_latest_evaluation(
             )
             if row is not None:
                 return row.to_summary_dict()
-        except Exception:
+        except (ProgrammingError, OperationalError) as exc:
             db.rollback()
+            if not _is_missing_table_error(exc):
+                raise
     with _EVAL_LOCK:
         return _LATEST_EVALUATION or {"status": "not_run"}
 
@@ -632,8 +663,10 @@ def get_evaluation_history(
         )
         runs = [r.to_summary_dict() for r in rows]
         return {"persisted": True, "count": len(runs), "runs": runs}
-    except Exception:
+    except (ProgrammingError, OperationalError) as exc:
         db.rollback()
+        if not _is_missing_table_error(exc):
+            raise
         with _EVAL_LOCK:
             runs = [_LATEST_EVALUATION] if _LATEST_EVALUATION else []
         return {"persisted": False, "count": len(runs), "runs": runs}
@@ -656,11 +689,28 @@ def run_rag_evaluation(
 
     allowed_clusters = _get_user_allowed_clusters(db, current_user)
     allowed_set = set(allowed_clusters)
+    allowed_uuids: list[uuid.UUID] = []
+    for cid in allowed_set:
+        try:
+            allowed_uuids.append(uuid.UUID(cid))
+        except ValueError:
+            continue
+
+    scope_filter = or_(
+        RagDocument.scope != "cluster",
+        RagDocument.cluster_id.is_(None),
+        *(
+            (RagDocument.cluster_id.in_(allowed_uuids),)
+            if allowed_uuids
+            else ()
+        ),
+    )
 
     indexed_docs = (
         db.execute(
             select(RagDocument)
             .where(RagDocument.indexing_status == "indexed")
+            .where(scope_filter)
             .order_by(RagDocument.updated_at.desc())
             .limit(req.max_probes)
         )
@@ -818,8 +868,10 @@ def run_rag_evaluation(
             db.commit()
             summary["id"] = str(row.id)
             summary["persisted"] = True
-        except Exception:
+        except (ProgrammingError, OperationalError) as exc:
             db.rollback()
+            if not _is_missing_table_error(exc):
+                raise
 
     with _EVAL_LOCK:
         _LATEST_EVALUATION = summary

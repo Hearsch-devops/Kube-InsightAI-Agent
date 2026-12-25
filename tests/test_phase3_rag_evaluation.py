@@ -100,5 +100,63 @@ class TestPhase3RagEvaluation(unittest.TestCase):
             self.assertNotIn("DELETE", ln.upper())
 
 
+def _load_missing_table_helper():
+    source = RAG_ROUTES_PATH.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(RAG_ROUTES_PATH))
+    nodes = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_is_missing_table_error"
+    ]
+
+    class _FakeProgrammingError(Exception):
+        def __init__(self, msg="", orig=None):
+            super().__init__(msg)
+            self.orig = orig
+
+    class _FakeOperationalError(Exception):
+        def __init__(self, msg="", orig=None):
+            super().__init__(msg)
+            self.orig = orig
+
+    ns = {
+        "ProgrammingError": _FakeProgrammingError,
+        "OperationalError": _FakeOperationalError,
+    }
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(RAG_ROUTES_PATH), "exec"), ns)
+    return ns
+
+
+class TestRagRoutesHardening(unittest.TestCase):
+    def test_no_broad_except_exception_in_rag_routes(self):
+        src = RAG_ROUTES_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("except Exception", src)
+
+    def test_run_rag_evaluation_scopes_query_to_allowed_set(self):
+        src = RAG_ROUTES_PATH.read_text(encoding="utf-8")
+        self.assertIn("allowed_uuids", src)
+        self.assertIn("RagDocument.cluster_id.in_(allowed_uuids)", src)
+        self.assertIn(".where(scope_filter)", src)
+
+    def test_is_missing_table_error_classification(self):
+        ns = _load_missing_table_helper()
+        fn = ns["_is_missing_table_error"]
+        ProgErr = ns["ProgrammingError"]
+        OperErr = ns["OperationalError"]
+
+        class UndefinedTable(Exception):
+            sqlstate = "42P01"
+
+        class InsufficientPrivilege(Exception):
+            sqlstate = "42501"
+
+        self.assertTrue(fn(ProgErr("err", orig=UndefinedTable("relation does not exist"))))
+        self.assertTrue(fn(OperErr("no such table: rag_evaluation_runs")))
+        self.assertTrue(fn(ProgErr('relation "public.rag_evaluation_runs" does not exist')))
+        self.assertFalse(fn(ProgErr("permission denied", orig=InsufficientPrivilege("permission denied"))))
+        self.assertFalse(fn(OperErr("connection reset by peer")))
+        self.assertFalse(fn(RuntimeError("no such table: fake")))
+
+
 if __name__ == "__main__":
     unittest.main()
