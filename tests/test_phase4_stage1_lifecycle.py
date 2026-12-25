@@ -205,10 +205,10 @@ class TestPhase4Stage1SecurityContracts(unittest.TestCase):
         self.assertIn("approval_stage = 2", src)
         self.assertIn("/proposals/{proposal_id}/rollback-proposal", src)
         self.assertIn("verify_approval_binding(", src)
-        # Stage 3 enables restart_deployment & scale_deployment; rollback/patch stay disabled
+        # Stage 4 enables restart/scale/rollback; patch_deployment stays disabled
         self.assertIn('"restart_deployment",', src)
         self.assertIn('"scale_deployment",', src)
-        self.assertNotIn('"rollback_deployment",\n    ):', src)
+        self.assertIn('"rollback_deployment",', src)
         self.assertNotIn('"patch_deployment",\n    ):', src)
 
     def test_database_migration_offline_sql_and_least_privilege_grants(self):

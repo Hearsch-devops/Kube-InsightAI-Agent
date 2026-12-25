@@ -1193,3 +1193,325 @@ def execute_deployment_scale(
         "pre_state": pre_state,
         "verification": evidence_dict,
     }
+
+
+def validate_rollback_params(action_params: dict | None) -> str:
+    """Strictly validate approved rollback_deployment parameters."""
+    if not isinstance(action_params, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="rollback_deployment requires an explicit action_params object.",
+        )
+    allowed_keys = {"target_revision", "parent_proposal_id", "parent_action"}
+    extra_keys = set(action_params.keys()) - allowed_keys
+    if extra_keys:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Disallowed rollback_deployment parameter(s): {sorted(extra_keys)}.",
+        )
+    raw_rev = action_params.get("target_revision")
+    if isinstance(raw_rev, bool) or raw_rev is None:
+        raise HTTPException(
+            status_code=400,
+            detail="rollback_deployment requires an explicit positive integer 'target_revision'.",
+        )
+    rev_str = str(raw_rev).strip()
+    if not rev_str.isdigit() or int(rev_str) <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid target_revision '{rev_str}': must be a positive integer.",
+        )
+    return str(int(rev_str))
+
+
+def find_owned_replicaset_for_revision(
+    apps_v1: client.AppsV1Api,
+    *,
+    namespace: str,
+    deployment_name: str,
+    deployment_uid: str,
+    target_revision: str,
+):
+    """Locate the ReplicaSet owned by this exact Deployment UID at target_revision."""
+    rs_list = apps_v1.list_namespaced_replica_set(namespace=namespace)
+    for rs in getattr(rs_list, "items", None) or []:
+        meta = getattr(rs, "metadata", None)
+        owners = getattr(meta, "owner_references", None) or []
+        owned_by_target = any(
+            getattr(o, "kind", None) == "Deployment"
+            and getattr(o, "name", None) == deployment_name
+            and getattr(o, "uid", None) == deployment_uid
+            for o in owners
+        )
+        if not owned_by_target:
+            continue
+        annotations = dict(getattr(meta, "annotations", None) or {})
+        if str(annotations.get("deployment.kubernetes.io/revision", "")).strip() == target_revision:
+            return rs
+    return None
+
+
+def _template_spec_to_patch_dict(template) -> dict:
+    """Convert a V1PodTemplateSpec into a clean patch dict without pod-template-hash."""
+    if hasattr(template, "to_dict"):
+        raw = template.to_dict()
+    elif isinstance(template, dict):
+        raw = dict(template)
+    else:
+        raise HTTPException(
+            status_code=500,
+            detail="Target ReplicaSet pod template could not be serialized.",
+        )
+    metadata = dict(raw.get("metadata") or {})
+    labels = dict(metadata.get("labels") or {})
+    labels.pop("pod-template-hash", None)
+    metadata["labels"] = labels
+    return {"metadata": metadata, "spec": raw.get("spec") or {}}
+
+
+class DeploymentRollbackRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+
+@app.post("/execute/deployment-rollback")
+def execute_deployment_rollback(
+    request: DeploymentRollbackRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute a separately approved Deployment rollback to an explicit revision."""
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    try:
+        proposal = load_approved_phase4_proposal(
+            db=db,
+            proposal_id=request.proposal_id,
+            confirmed=request.confirmed,
+            expected_action="rollback_deployment",
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
+    target_revision = validate_rollback_params(getattr(proposal, "action_params", None))
+    enforce_approval_ttl(proposal, strict=True)
+    enforce_action_rate_limit(db, proposal)
+
+    try:
+        claim_proposal_for_execution(db=db, proposal_id=proposal.id)
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_started",
+            outcome="started",
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_kind": proposal.resource_kind,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "target_revision": target_revision,
+                "parent_proposal_id": getattr(proposal, "parent_proposal_id", None),
+                "approval_binding_hash": getattr(proposal, "approval_binding_hash", None),
+            },
+        )
+    except AuditPersistenceError as exc:
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    pre_state: dict = {}
+    previous_revision: str | None = None
+
+    try:
+        apps_v1 = load_kubernetes_apps_client()
+        live_dep = apps_v1.read_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+        )
+        verify_target_uid(proposal, live_dep.metadata.uid, required=True)
+
+        pre_snap = extract_deployment_snapshot(live_dep)
+        previous_revision = pre_snap.get("revision")
+        pre_state = build_pre_state_snapshot(
+            resource_kind="Deployment",
+            resource_name=proposal.resource_name,
+            namespace=proposal.namespace,
+            uid=str(live_dep.metadata.uid),
+            spec_summary={
+                "replicas": pre_snap.get("desired_replicas"),
+                "available_replicas": pre_snap.get("available_replicas"),
+                "ready_replicas": pre_snap.get("ready_replicas"),
+                "generation": pre_snap.get("generation"),
+            },
+            revision=previous_revision,
+        )
+        proposal.pre_state = pre_state
+        db.commit()
+
+        if previous_revision is not None and str(previous_revision).strip() == target_revision:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Deployment is already at revision '{target_revision}'.",
+            )
+
+        target_rs = find_owned_replicaset_for_revision(
+            apps_v1,
+            namespace=proposal.namespace,
+            deployment_name=proposal.resource_name,
+            deployment_uid=str(live_dep.metadata.uid),
+            target_revision=target_revision,
+        )
+        if target_rs is None or getattr(getattr(target_rs, "spec", None), "template", None) is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Revision '{target_revision}' not found for Deployment '{proposal.resource_name}'.",
+            )
+
+        template_patch = _template_spec_to_patch_dict(target_rs.spec.template)
+        patched_dep = apps_v1.patch_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+            body={"spec": {"template": template_patch}},
+        )
+        patched_gen = getattr(getattr(patched_dep, "metadata", None), "generation", None)
+        if patched_gen is None and pre_snap.get("generation") is not None:
+            patched_gen = int(pre_snap["generation"]) + 1
+
+        evidence = verify_deployment_rollout(
+            apps_v1,
+            proposal,
+            expected_uid=str(proposal.target_uid),
+            min_generation=patched_gen,
+        )
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+        logger.exception("Deployment rollback failed for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={
+                    "error": error_message,
+                    "previous_revision": previous_revision,
+                    "target_revision": target_revision,
+                    "pre_state": pre_state,
+                },
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Deployment rollback request.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Deployment rollback failure for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={
+                    "error": str(exc)[:500],
+                    "previous_revision": previous_revision,
+                    "target_revision": target_revision,
+                    "pre_state": pre_state,
+                },
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        raise HTTPException(
+            status_code=500,
+            detail="Deployment rollback execution failed.",
+        ) from exc
+
+    evidence_dict = evidence.to_dict()
+    resulting_revision = evidence_dict.get("observed_state", {}).get("revision")
+    record_proposal_verification_result(
+        db=db,
+        proposal_id=proposal.id,
+        outcome=evidence.outcome,
+        evidence=evidence_dict,
+    )
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type=(
+                "verification_succeeded"
+                if evidence.outcome == "verified"
+                else "verification_failed"
+            ),
+            outcome=evidence.outcome,
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "previous_revision": previous_revision,
+                "target_revision": target_revision,
+                "resulting_revision": resulting_revision,
+                "parent_proposal_id": getattr(proposal, "parent_proposal_id", None),
+                "pre_state": pre_state,
+                "verification": evidence_dict,
+            },
+        )
+    except AuditPersistenceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if evidence.outcome != "verified":
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "status": evidence.outcome,
+                "proposal_id": proposal.id,
+                "action": proposal.action,
+                "previous_revision": previous_revision,
+                "target_revision": target_revision,
+                "resulting_revision": resulting_revision,
+                "message": evidence.reason,
+                "verification": evidence_dict,
+            },
+        )
+
+    return {
+        "status": "succeeded",
+        "verification_status": evidence.outcome,
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "previous_revision": previous_revision,
+        "target_revision": target_revision,
+        "resulting_revision": resulting_revision,
+        "pre_state": pre_state,
+        "verification": evidence_dict,
+    }
