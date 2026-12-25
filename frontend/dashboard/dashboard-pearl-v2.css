@@ -8975,3 +8975,90 @@ textarea {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+
+/* Phase 4 Remediation Lifecycle — Pearl White / Light Spatial Liquid Glass */
+.rem-card-v2 .rem-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.rem-pill-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rem-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #334155;
+    backdrop-filter: blur(8px);
+}
+
+.rem-pill--medium { background: rgba(254, 243, 199, 0.85); color: #92400e; border-color: rgba(245, 158, 11, 0.35); }
+.rem-pill--high { background: rgba(255, 237, 213, 0.9); color: #9a3412; border-color: rgba(249, 115, 22, 0.35); }
+.rem-pill--critical,
+.rem-pill--verification_failed,
+.rem-pill--rejected,
+.rem-pill--failed { background: rgba(254, 226, 226, 0.9); color: #991b1b; border-color: rgba(239, 68, 68, 0.32); }
+.rem-pill--approved,
+.rem-pill--verified { background: rgba(220, 252, 231, 0.88); color: #166534; border-color: rgba(34, 197, 94, 0.32); }
+.rem-pill--awaiting_second_approval,
+.rem-pill--pending_approval { background: rgba(224, 242, 254, 0.88); color: #075985; border-color: rgba(14, 165, 233, 0.32); }
+
+.rem-meta-line {
+    font-size: 0.82rem;
+    color: #475569;
+}
+
+.rem-hash {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.76rem;
+}
+
+.rem-code-box {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(248, 250, 252, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    font-size: 0.78rem;
+    overflow-x: auto;
+    color: #0f172a;
+}
+
+.rem-evidence-box,
+.rem-history-slot {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    backdrop-filter: blur(10px);
+}
+
+.rem-evidence-title {
+    font-weight: 600;
+    font-size: 0.82rem;
+    margin-bottom: 4px;
+    color: #0f172a;
+}
+
+.rem-audit-row {
+    font-size: 0.76rem;
+    color: #334155;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin: 2px 0;
+}

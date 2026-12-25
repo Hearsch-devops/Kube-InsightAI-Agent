@@ -3896,63 +3896,141 @@ async function loadRemediations() {
     }
 }
 
+    const PHASE4_REMEDIATION_ACTIONS = new Set([
+        "restart_deployment",
+        "scale_deployment",
+        "rollback_deployment",
+        "patch_deployment"
+    ]);
+
+    function makeRemediationPill(label, variant) {
+        const pill = document.createElement("span");
+        pill.className = `rem-pill rem-pill--${variant}`;
+        pill.textContent = label;
+        return pill;
+    }
+
     function createRemediationCard(proposal) {
         const card = document.createElement("div");
-        card.className = "panel remediation-card";
+        card.className = "panel remediation-card rem-card-v2";
+
+        const headerRow = document.createElement("div");
+        headerRow.className = "rem-card-header";
 
         const heading = document.createElement("h3");
-        heading.textContent = `Proposal #${proposal.id}`;
+        heading.textContent = proposal.parent_proposal_id
+            ? `Proposal #${proposal.id} (Rollback for #${proposal.parent_proposal_id})`
+            : `Proposal #${proposal.id}`;
+
+        const pills = document.createElement("div");
+        pills.className = "rem-pill-group";
+        const riskLevel = String(proposal.risk_level || (PHASE4_REMEDIATION_ACTIONS.has(proposal.action) ? "medium" : "critical")).toLowerCase();
+        pills.appendChild(makeRemediationPill(`Risk: ${riskLevel}`, riskLevel));
+        const proposalStatus = String(proposal.status || "").toLowerCase();
+        pills.appendChild(makeRemediationPill(proposalStatus || "unknown", proposalStatus.replace(/[^a-z0-9_]/g, "-")));
+        if (proposal.verification_status) {
+            const vStatus = String(proposal.verification_status).toLowerCase();
+            pills.appendChild(makeRemediationPill(`Verify: ${vStatus}`, vStatus.replace(/[^a-z0-9_]/g, "-")));
+        }
+        headerRow.append(heading, pills);
 
         const details = document.createElement("p");
         details.textContent =
-            `Action: ${proposal.action} | Namespace: ${proposal.namespace || "N/A"}`;
+            `Action: ${proposal.action} | Cluster: ${proposal.cluster_id || "local"} | Namespace: ${proposal.namespace || "N/A"}`;
 
         const resource = document.createElement("p");
         resource.textContent =
-            `Resource: ${proposal.resource_name || proposal.deployment || "N/A"}`;
+            `Resource: ${proposal.resource_kind || "Deployment"} / ${proposal.resource_name || proposal.deployment || "N/A"}`;
 
         const reason = document.createElement("p");
         reason.textContent = `Reason: ${proposal.reason || "Not provided"}`;
 
         const requester = document.createElement("p");
         requester.textContent =
-            `Requested by: ${proposal.requested_by || "Unknown"}`;
+            `Requested by: ${proposal.requested_by || "Unknown"} | Execution: ${proposal.execution_status || "not_started"}`;
 
-        const status = document.createElement("p");
-        status.textContent =
-            `Approval status: ${proposal.status} | Execution status: ${
-                proposal.execution_status || "Not reported"
-            }`;
+        const approvals = document.createElement("p");
+        approvals.className = "rem-meta-line";
+        const stageParts = [];
+        stageParts.push(`Approvals: ${proposal.approvals_count || 0}`);
+        if (proposal.first_approved_by) stageParts.push(`1st: ${proposal.first_approved_by}`);
+        if (proposal.second_approved_by) stageParts.push(`2nd: ${proposal.second_approved_by}`);
+        if (proposal.expires_at) stageParts.push(`Expires: ${proposal.expires_at}`);
+        approvals.textContent = stageParts.join(" | ");
+
+        card.append(headerRow, details, resource, reason, requester, approvals);
+
+        if (proposal.action_params && Object.keys(proposal.action_params).length > 0) {
+            const paramsBox = document.createElement("pre");
+            paramsBox.className = "rem-code-box";
+            paramsBox.textContent = JSON.stringify(proposal.action_params, null, 2);
+            card.appendChild(paramsBox);
+        }
+
+        if (proposal.approval_binding_hash) {
+            const hashLine = document.createElement("p");
+            hashLine.className = "rem-meta-line rem-hash";
+            hashLine.textContent = `Approval binding SHA-256: ${String(proposal.approval_binding_hash).slice(0, 16)}…`;
+            card.appendChild(hashLine);
+        }
+
+        if (proposal.verification_evidence) {
+            const evBox = document.createElement("div");
+            evBox.className = "rem-evidence-box";
+            const ev = proposal.verification_evidence;
+            const evTitle = document.createElement("p");
+            evTitle.className = "rem-evidence-title";
+            evTitle.textContent = `Post-Action Verification (${ev.outcome || proposal.verification_status || "unknown"}) — ${ev.attempts || 0} attempt(s), ${ev.elapsed_seconds || 0}s`;
+            const evReason = document.createElement("p");
+            evReason.textContent = ev.reason || "No verification summary recorded.";
+            evBox.append(evTitle, evReason);
+            card.appendChild(evBox);
+        }
 
         const actions = document.createElement("div");
         actions.className = "remediation-actions";
+        const execStatus = String(proposal.execution_status || "").toLowerCase();
 
-        const proposalStatus = String(proposal.status || "").toLowerCase();
-
-        if (proposalStatus === "proposed") {
+        if (proposalStatus === "proposed" || proposalStatus === "pending_approval") {
             actions.append(
-                createRemediationButton("Approve", "approve", proposal.id),
+                createRemediationButton("Approve (Stage 1)", "approve", proposal.id),
                 createRemediationButton("Reject", "reject", proposal.id)
             );
-        } else if (
-            proposalStatus === "approved" &&
-            String(proposal.execution_status || "").toLowerCase() === "not_started"
-        ) {
+        } else if (proposalStatus === "awaiting_second_approval") {
             actions.append(
-                createRemediationButton("Execute", "execute", proposal.id)
+                createRemediationButton("Approve (Stage 2)", "approve", proposal.id),
+                createRemediationButton("Reject", "reject", proposal.id)
+            );
+        } else if (proposalStatus === "approved" && execStatus === "not_started") {
+            actions.append(
+                createRemediationButton("Execute", "execute", proposal.id, proposal.action)
             );
         }
 
-        card.append(heading, details, resource, reason, requester, status);
-
-        if (actions.childElementCount > 0) {
-            card.appendChild(actions);
+        if (
+            PHASE4_REMEDIATION_ACTIONS.has(proposal.action) &&
+            (execStatus === "succeeded" || execStatus === "failed" || proposal.verification_status === "verification_failed")
+        ) {
+            actions.append(
+                createRemediationButton("Propose Rollback", "propose-rollback", proposal.id, proposal.action)
+            );
         }
+
+        actions.append(
+            createRemediationButton("Audit History", "history", proposal.id, proposal.action)
+        );
+
+        card.appendChild(actions);
+
+        const historySlot = document.createElement("div");
+        historySlot.className = "rem-history-slot hidden";
+        historySlot.id = `rem-history-${proposal.id}`;
+        card.appendChild(historySlot);
 
         return card;
     }
 
-    function createRemediationButton(label, action, proposalId) {
+    function createRemediationButton(label, action, proposalId, proposalActionName = "") {
         const button = document.createElement("button");
 
         button.type = "button";
@@ -3960,13 +4038,52 @@ async function loadRemediations() {
         button.textContent = label;
         button.dataset.remediationAction = action;
         button.dataset.proposalId = proposalId;
+        button.dataset.proposalActionName = proposalActionName;
 
         return button;
     }
 
-    async function handleRemediationAction(action, proposalId) {
+    async function loadRemediationAuditHistory(proposalId) {
+        const slot = document.getElementById(`rem-history-${proposalId}`);
+        if (!slot) return;
+        if (!slot.classList.contains("hidden")) {
+            slot.classList.add("hidden");
+            return;
+        }
+        slot.classList.remove("hidden");
+        slot.textContent = "Loading audit history…";
+        try {
+            const response = await window.KubeAuth.apiFetch(
+                `/api/remediation/proposals/${proposalId}/history`
+            );
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.detail || `HTTP ${response.status}`);
+            }
+            slot.textContent = "";
+            const title = document.createElement("p");
+            title.className = "rem-evidence-title";
+            title.textContent = `Audit Trail (${(data.decisions || []).length} decisions, ${(data.audit_events || []).length} events)`;
+            slot.appendChild(title);
+            (data.audit_events || []).slice(0, 12).forEach((ev) => {
+                const row = document.createElement("p");
+                row.className = "rem-audit-row";
+                row.textContent = `${ev.created_at} — ${ev.event_type} by ${ev.actor || "system"}`;
+                slot.appendChild(row);
+            });
+        } catch (err) {
+            slot.textContent = `Unable to load audit history: ${err.message}`;
+        }
+    }
+
+    async function handleRemediationAction(action, proposalId, proposalActionName = "") {
         if (!canManageRemediations()) {
             configureRemediationAccess();
+            return;
+        }
+
+        if (action === "history") {
+            await loadRemediationAuditHistory(proposalId);
             return;
         }
 
@@ -3977,7 +4094,7 @@ async function loadRemediations() {
             endpoint = `/api/remediation/proposals/${proposalId}/approve`;
 
             if (!window.confirm(
-                `Approve remediation proposal #${proposalId}?`
+                `Approve remediation proposal #${proposalId}?\n\nAll Phase 4 actions require two distinct same-cluster approvals before execution.`
             )) {
                 return;
             }
@@ -3993,15 +4110,34 @@ async function loadRemediations() {
 
         } else if (action === "execute") {
             endpoint = `/api/remediation/proposals/${proposalId}/execute`;
+            const isPhase4 = PHASE4_REMEDIATION_ACTIONS.has(proposalActionName);
+            const warn = isPhase4
+                ? "This executes a human-approved Deployment change and runs bounded post-action verification. Automatic rollback is disabled."
+                : "This action can delete Kubernetes resources and cannot be undone.";
 
             if (!window.confirm(
-                `Execute remediation proposal #${proposalId}?\n\n` +
-                "This action can delete Kubernetes resources and cannot be undone."
+                `Execute remediation proposal #${proposalId}?\n\n${warn}`
             )) {
                 return;
             }
 
             body = { confirmed: true };
+
+        } else if (action === "propose-rollback") {
+            const reason = window.prompt(
+                `Enter reason for proposing a separate human-approved rollback for proposal #${proposalId}:`
+            );
+            if (!reason || reason.trim().length < 5) {
+                return;
+            }
+            const targetRevision = window.prompt(
+                "Optional target revision number (leave blank to use recorded pre-state revision):"
+            );
+            endpoint = `/api/remediation/proposals/${proposalId}/rollback-proposal`;
+            body = { reason: reason.trim() };
+            if (targetRevision && targetRevision.trim()) {
+                body.target_revision = targetRevision.trim();
+            }
 
         } else {
             return;
@@ -4019,9 +4155,10 @@ async function loadRemediations() {
             const result = await response.json().catch(() => ({}));
 
             if (!response.ok) {
-                throw new Error(
-                    result.detail || `Request failed: HTTP ${response.status}`
-                );
+                const detail = typeof result.detail === "object"
+                    ? (result.detail.message || JSON.stringify(result.detail))
+                    : (result.detail || `Request failed: HTTP ${response.status}`);
+                throw new Error(detail);
             }
 
             const status = document.getElementById("remediationStatus");
@@ -4052,10 +4189,15 @@ async function loadRemediations() {
 
             const action = button.dataset.remediationAction;
             const proposalId = button.dataset.proposalId;
+            const proposalActionName = button.dataset.proposalActionName || "";
 
-            button.disabled = true;
+            button.disabled = action !== "history";
 
-            await handleRemediationAction(action, proposalId);
+            try {
+                await handleRemediationAction(action, proposalId, proposalActionName);
+            } finally {
+                if (action === "history") button.disabled = false;
+            }
         }
     );
 
