@@ -209,7 +209,7 @@ class TestPhase4Stage1SecurityContracts(unittest.TestCase):
         self.assertIn('"restart_deployment",', src)
         self.assertIn('"scale_deployment",', src)
         self.assertIn('"rollback_deployment",', src)
-        self.assertNotIn('"patch_deployment",\n    ):', src)
+        self.assertIn('"patch_deployment",', src)
 
     def test_database_migration_offline_sql_and_least_privilege_grants(self):
         mig = MIGRATION_PATH.read_text(encoding="utf-8")

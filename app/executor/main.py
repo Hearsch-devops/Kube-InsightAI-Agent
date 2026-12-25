@@ -1515,3 +1515,419 @@ def execute_deployment_rollback(
         "pre_state": pre_state,
         "verification": evidence_dict,
     }
+
+
+import re as _re
+
+_K8S_CONTAINER_NAME_RE = _re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
+_K8S_QUANTITY_RE = _re.compile(r"^\d+(?:\.\d+)?(?:m|Ki|Mi|Gi|Ti|K|M|G|T)?$")
+_ENV_KEY_RE = _re.compile(r"^[A-Z_][A-Z0-9_]*$")
+_FORBIDDEN_ENV_SUBSTRINGS = (
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PRIVATE_KEY",
+    "API_KEY",
+    "CREDENTIAL",
+    "AWS_ACCESS",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "PYTHONPATH",
+)
+
+
+def validate_controlled_patch_params(action_params: dict | None) -> dict:
+    """Strictly validate allowlisted patch_deployment fields and reject arbitrary patches."""
+    if not isinstance(action_params, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="patch_deployment requires an explicit action_params object.",
+        )
+
+    allowed_top = {"container_name", "resources", "env"}
+    extra_top = set(action_params.keys()) - allowed_top
+    if extra_top:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Disallowed patch_deployment field(s): {sorted(extra_top)}.",
+        )
+
+    container_name = action_params.get("container_name")
+    if (
+        not isinstance(container_name, str)
+        or not container_name.strip()
+        or len(container_name) > 63
+        or not _K8S_CONTAINER_NAME_RE.fullmatch(container_name.strip())
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="patch_deployment requires a valid 'container_name'.",
+        )
+    container_name = container_name.strip()
+
+    has_resources = "resources" in action_params and action_params["resources"] is not None
+    has_env = "env" in action_params and action_params["env"] is not None
+    if not has_resources and not has_env:
+        raise HTTPException(
+            status_code=400,
+            detail="patch_deployment must specify 'resources' and/or 'env'.",
+        )
+
+    cleaned_resources: dict[str, dict[str, str]] = {}
+    if has_resources:
+        res_obj = action_params["resources"]
+        if not isinstance(res_obj, dict):
+            raise HTTPException(status_code=400, detail="'resources' must be an object.")
+        extra_res = set(res_obj.keys()) - {"requests", "limits"}
+        if extra_res:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Disallowed resources field(s): {sorted(extra_res)}.",
+            )
+        for section in ("requests", "limits"):
+            if section not in res_obj or res_obj[section] is None:
+                continue
+            sec_obj = res_obj[section]
+            if not isinstance(sec_obj, dict):
+                raise HTTPException(status_code=400, detail=f"'resources.{section}' must be an object.")
+            extra_q = set(sec_obj.keys()) - {"cpu", "memory"}
+            if extra_q:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Disallowed resources.{section} key(s): {sorted(extra_q)}.",
+                )
+            sec_clean: dict[str, str] = {}
+            for qk, qv in sec_obj.items():
+                if not isinstance(qv, str) or not _K8S_QUANTITY_RE.fullmatch(qv.strip()):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid Kubernetes quantity for resources.{section}.{qk}: '{qv}'.",
+                    )
+                sec_clean[qk] = qv.strip()
+            if sec_clean:
+                cleaned_resources[section] = sec_clean
+
+    cleaned_env: dict[str, str] = {}
+    if has_env:
+        env_obj = action_params["env"]
+        if not isinstance(env_obj, dict):
+            raise HTTPException(status_code=400, detail="'env' must be a flat string-to-string object.")
+        for ek, ev in env_obj.items():
+            if not isinstance(ek, str) or not _ENV_KEY_RE.fullmatch(ek):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid environment variable name: '{ek}'.",
+                )
+            if any(tok in ek.upper() for tok in _FORBIDDEN_ENV_SUBSTRINGS):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Environment variable '{ek}' is security-sensitive and blocked.",
+                )
+            if not isinstance(ev, str) or len(ev) > 256:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Environment variable '{ek}' value must be a string <= 256 chars.",
+                )
+            cleaned_env[ek] = ev
+
+    if not cleaned_resources and not cleaned_env:
+        raise HTTPException(
+            status_code=400,
+            detail="patch_deployment produced an empty patch.",
+        )
+
+    return {
+        "container_name": container_name,
+        "resources": cleaned_resources,
+        "env": cleaned_env,
+    }
+
+
+def _build_container_patch_body(validated: dict) -> dict:
+    """Build a minimal strategic-merge patch targeting a single allowlisted container."""
+    container_entry: dict = {"name": validated["container_name"]}
+    if validated["resources"]:
+        container_entry["resources"] = validated["resources"]
+    if validated["env"]:
+        container_entry["env"] = [
+            {"name": k, "value": v} for k, v in sorted(validated["env"].items())
+        ]
+    return {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [container_entry],
+                }
+            }
+        }
+    }
+
+
+def _verify_container_spec_applied(dep, validated: dict) -> tuple[bool, list[str]]:
+    """Verify the live Deployment container spec reflects the approved patch fields."""
+    mismatches: list[str] = []
+    containers = getattr(
+        getattr(getattr(getattr(dep, "spec", None), "template", None), "spec", None),
+        "containers",
+        None,
+    ) or []
+    target = next(
+        (c for c in containers if getattr(c, "name", None) == validated["container_name"]),
+        None,
+    )
+    if target is None:
+        return False, [f"Container '{validated['container_name']}' not found in live Deployment."]
+
+    live_res = getattr(target, "resources", None)
+    for section, expected_map in (validated.get("resources") or {}).items():
+        actual_map = dict(getattr(live_res, section, None) or {})
+        for qk, qv in expected_map.items():
+            if str(actual_map.get(qk, "")) != qv:
+                mismatches.append(f"resources.{section}.{qk} expected '{qv}' got '{actual_map.get(qk)}'")
+
+    live_env = {
+        getattr(e, "name", ""): getattr(e, "value", None)
+        for e in (getattr(target, "env", None) or [])
+    }
+    for ek, ev in (validated.get("env") or {}).items():
+        if live_env.get(ek) != ev:
+            mismatches.append(f"env.{ek} expected '{ev}' got '{live_env.get(ek)}'")
+
+    return len(mismatches) == 0, mismatches
+
+
+class DeploymentPatchRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+
+@app.post("/execute/deployment-patch")
+def execute_deployment_patch(
+    request: DeploymentPatchRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute a two-stage approved, allowlisted Deployment patch with verification."""
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    try:
+        proposal = load_approved_phase4_proposal(
+            db=db,
+            proposal_id=request.proposal_id,
+            confirmed=request.confirmed,
+            expected_action="patch_deployment",
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
+    validated_patch = validate_controlled_patch_params(getattr(proposal, "action_params", None))
+    enforce_approval_ttl(proposal, strict=True)
+    enforce_action_rate_limit(db, proposal)
+
+    try:
+        claim_proposal_for_execution(db=db, proposal_id=proposal.id)
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_started",
+            outcome="started",
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_kind": proposal.resource_kind,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "patch_summary": validated_patch,
+                "approval_binding_hash": getattr(proposal, "approval_binding_hash", None),
+            },
+        )
+    except AuditPersistenceError as exc:
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    pre_state: dict = {}
+
+    try:
+        apps_v1 = load_kubernetes_apps_client()
+        live_dep = apps_v1.read_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+        )
+        verify_target_uid(proposal, live_dep.metadata.uid, required=True)
+
+        containers = getattr(
+            getattr(getattr(getattr(live_dep, "spec", None), "template", None), "spec", None),
+            "containers",
+            None,
+        ) or []
+        if not any(getattr(c, "name", None) == validated_patch["container_name"] for c in containers):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Container '{validated_patch['container_name']}' not found in Deployment '{proposal.resource_name}'.",
+            )
+
+        pre_snap = extract_deployment_snapshot(live_dep)
+        pre_state = build_pre_state_snapshot(
+            resource_kind="Deployment",
+            resource_name=proposal.resource_name,
+            namespace=proposal.namespace,
+            uid=str(live_dep.metadata.uid),
+            spec_summary={
+                "container_name": validated_patch["container_name"],
+                "replicas": pre_snap.get("desired_replicas"),
+                "generation": pre_snap.get("generation"),
+            },
+            revision=pre_snap.get("revision"),
+        )
+        proposal.pre_state = pre_state
+        db.commit()
+
+        patch_body = _build_container_patch_body(validated_patch)
+        patched_dep = apps_v1.patch_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+            body=patch_body,
+        )
+        patched_gen = getattr(getattr(patched_dep, "metadata", None), "generation", None)
+        if patched_gen is None and pre_snap.get("generation") is not None:
+            patched_gen = int(pre_snap["generation"]) + 1
+
+        evidence = verify_deployment_rollout(
+            apps_v1,
+            proposal,
+            expected_uid=str(proposal.target_uid),
+            min_generation=patched_gen,
+        )
+
+        # Verify approved spec fields are present on the live Deployment.
+        post_dep = apps_v1.read_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+        )
+        spec_ok, spec_mismatches = _verify_container_spec_applied(post_dep, validated_patch)
+        evidence_dict = evidence.to_dict()
+        evidence_dict["checks"].append(
+            {
+                "check": "approved_patch_spec_present",
+                "passed": spec_ok,
+                "mismatches": spec_mismatches,
+            }
+        )
+        if evidence.outcome == "verified" and not spec_ok:
+            final_outcome = "verification_failed"
+            evidence_dict["outcome"] = "verification_failed"
+            evidence_dict["reason"] = "Rollout converged but approved patch spec did not match: " + "; ".join(spec_mismatches)
+        else:
+            final_outcome = evidence.outcome
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+        logger.exception("Deployment patch failed for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={"error": error_message, "patch_summary": validated_patch, "pre_state": pre_state},
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Deployment patch request.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Deployment patch failure for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={"error": str(exc)[:500], "patch_summary": validated_patch, "pre_state": pre_state},
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        raise HTTPException(
+            status_code=500,
+            detail="Deployment patch execution failed.",
+        ) from exc
+
+    record_proposal_verification_result(
+        db=db,
+        proposal_id=proposal.id,
+        outcome=final_outcome,
+        evidence=evidence_dict,
+    )
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type=(
+                "verification_succeeded"
+                if final_outcome == "verified"
+                else "verification_failed"
+            ),
+            outcome=final_outcome,
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "patch_summary": validated_patch,
+                "pre_state": pre_state,
+                "verification": evidence_dict,
+            },
+        )
+    except AuditPersistenceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if final_outcome != "verified":
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "status": final_outcome,
+                "proposal_id": proposal.id,
+                "action": proposal.action,
+                "message": evidence_dict.get("reason", ""),
+                "verification": evidence_dict,
+            },
+        )
+
+    return {
+        "status": "succeeded",
+        "verification_status": final_outcome,
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "patch_summary": validated_patch,
+        "pre_state": pre_state,
+        "verification": evidence_dict,
+    }

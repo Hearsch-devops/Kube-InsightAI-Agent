@@ -657,6 +657,7 @@ def execute_proposal(
         "restart_deployment",
         "scale_deployment",
         "rollback_deployment",
+        "patch_deployment",
     ):
         raise HTTPException(
             status_code=400,
@@ -714,6 +715,8 @@ def execute_proposal(
         executor_endpoint = "/execute/deployment-scale"
     elif proposal.action == "rollback_deployment":
         executor_endpoint = "/execute/deployment-rollback"
+    elif proposal.action == "patch_deployment":
+        executor_endpoint = "/execute/deployment-patch"
     else:
         executor_endpoint = "/execute/pod-deletion"
 
