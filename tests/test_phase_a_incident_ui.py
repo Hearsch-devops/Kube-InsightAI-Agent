@@ -66,11 +66,9 @@ class TestPhaseAIncidentUI(unittest.TestCase):
         self.assertIn("/api/incidents?", self.panel_js)
         self.assertIn('apiFetch("/api/incidents", {', self.panel_js)
         self.assertIn("/verify`", self.panel_js)
-        # Phase B/C endpoints must NOT be called yet
-        self.assertNotIn("/confirm", self.panel_js)
-        self.assertNotIn("/retract", self.panel_js)
-        self.assertNotIn("/lifecycle", self.panel_js)
-        self.assertNotIn("/knowledge/promote", self.panel_js)
+        # Phase C endpoints remain unimplemented
+        self.assertNotIn("/summary", self.panel_js)
+        self.assertNotIn("/related", self.panel_js)
 
     def test_dashboard_js_wiring(self) -> None:
         self.assertIn('page === "incidents"', self.dashboard_js)

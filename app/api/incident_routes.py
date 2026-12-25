@@ -62,6 +62,7 @@ from app.services.incident_service import (
     get_authorized_incident,
     list_incidents,
     retract_incident,
+    update_incident_lifecycle,
 )
 from app.services.resolution_verification import run_resolution_verification
 
@@ -89,6 +90,12 @@ class ConfirmIncidentRequest(BaseModel):
 class RetractIncidentRequest(BaseModel):
     cluster_id: str = Field(..., min_length=1)
     reason: str = Field(..., min_length=1, max_length=500)
+
+
+class LifecycleTransitionRequest(BaseModel):
+    cluster_id: str = Field(..., min_length=1)
+    lifecycle_status: str = Field(..., min_length=1, max_length=32)
+    reason: str | None = Field(default=None, max_length=300)
 
 
 class VerifyIncidentRequest(BaseModel):
@@ -436,6 +443,39 @@ async def api_retract_incident(
                 db,
                 current_user,
                 incident_id=incident_id,
+                reason=payload.reason,
+            )
+        except IncidentAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (IncidentNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="Incident not found.") from exc
+        except IncidentConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"incident": _serialize_incident(incident)}
+
+
+@router.post("/incidents/{incident_id}/lifecycle")
+async def api_update_incident_lifecycle(
+    incident_id: str,
+    payload: LifecycleTransitionRequest,
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as db:
+        _require_schema(db)
+        cluster = _require_cluster(db, payload.cluster_id, current_user)
+        try:
+            get_authorized_incident(
+                db,
+                incident_id=incident_id,
+                cluster_id=cluster.id,
+                current_user=current_user,
+                surface="incident_lifecycle",
+            )
+            incident = update_incident_lifecycle(
+                db,
+                current_user,
+                incident_id=incident_id,
+                new_status=payload.lifecycle_status.strip().lower(),
                 reason=payload.reason,
             )
         except IncidentAuthorizationError as exc:

@@ -1,18 +1,22 @@
-/* Kube-InsightAI V2.0 — Phase A Incident Intelligence UI (Read-Only MVP + Create + Read-Only Verify)
+/* Kube-InsightAI V2.0 — Phase B Incident Intelligence UI
  *
- * Uses existing Phase A endpoints only:
+ * Phase A + Phase B endpoints:
  *   - GET  /api/incidents?cluster_id=...&namespace=...&lifecycle_status=...&limit=25&offset=0
  *   - POST /api/incidents
  *   - GET  /api/incidents/{incident_id}?cluster_id=...
  *   - POST /api/incidents/{incident_id}/verify
+ *   - POST /api/incidents/{incident_id}/lifecycle
+ *   - POST /api/incidents/{incident_id}/confirm
+ *   - POST /api/incidents/{incident_id}/retract
+ *   - GET  /api/incidents/{incident_id}/knowledge/eligibility?cluster_id=...
+ *   - POST /api/incidents/{incident_id}/knowledge/promote
+ *   - POST /api/incident-knowledge/{record_id}/stale
+ *   - POST /api/incident-knowledge/{record_id}/supersede
+ *   - POST /api/incident-knowledge/{record_id}/retract
  *
  * Lifecycle states: all six DB states (open, investigating, mitigating, resolved, closed, reopened).
+ * Transition to 'resolved' is routed exclusively through /confirm (requires approver/admin + 2 clean runs).
  * Severity: intentionally deferred (no severity column, filter, or badge).
- *
- * Integrates with:
- *   - window.KubeAuth.apiFetch
- *   - window.KubeMultiCluster.getActiveClusterId & "kube:cluster-changed" event
- *   - window.KubeInvestigationView.renderInvestigationExperience (optional enhancement)
  */
 
 (function (global) {
@@ -26,6 +30,17 @@
     "closed",
     "reopened",
   ];
+
+  // Mirrors app/services/incident_service.py ALLOWED_LIFECYCLE_TRANSITIONS.
+  // Direct transition to 'resolved' is excluded and routed via Confirm Resolution.
+  const ALLOWED_LIFECYCLE_TRANSITIONS = {
+    open: ["investigating", "mitigating", "closed"],
+    investigating: ["mitigating", "open", "closed"],
+    mitigating: ["investigating", "open", "closed"],
+    resolved: ["closed", "reopened"],
+    closed: ["reopened"],
+    reopened: ["investigating", "mitigating", "closed"],
+  };
 
   const PROVENANCE_LABELS = {
     llm_classified: "AI Classified",
@@ -47,10 +62,12 @@
     selectedId: null,
     detail: null,
     activeDetailTab: "overview",
-    notice: null, // { level: "info"|"warn"|"error", text: string }
+    notice: null,
     loadingList: false,
     loadingDetail: false,
     verifying: false,
+    mutating: false,
+    eligibility: null,
     modalOpen: false,
     modalError: "",
     submittingCreate: false,
@@ -136,7 +153,6 @@
     }
 
     state.loadingList = true;
-    setNotice(null, "");
     render();
 
     const params = new URLSearchParams({
@@ -177,6 +193,7 @@
         ) {
           state.selectedId = null;
           state.detail = null;
+          state.eligibility = null;
         }
       }
     } catch (err) {
@@ -188,12 +205,15 @@
     }
   }
 
-  async function fetchIncidentDetail(incidentId) {
+  async function fetchIncidentDetail(incidentId, preserveTab) {
     if (!incidentId || !state.clusterId) return;
     state.selectedId = incidentId;
     state.loadingDetail = true;
-    state.detail = null;
-    state.activeDetailTab = "overview";
+    state.eligibility = null;
+    if (!preserveTab) {
+      state.detail = null;
+      state.activeDetailTab = "overview";
+    }
     render();
 
     const params = new URLSearchParams({ cluster_id: state.clusterId });
@@ -202,10 +222,7 @@
         `/api/incidents/${encodeURIComponent(incidentId)}?${params.toString()}`
       );
       if (resp.status === 503) {
-        setNotice(
-          "warn",
-          "Incident memory schema is not migrated yet (HTTP 503)."
-        );
+        setNotice("warn", "Incident memory schema is not migrated yet (HTTP 503).");
       } else if (!resp.ok) {
         setNotice("error", `Failed to load incident detail (HTTP ${resp.status}).`);
       } else {
@@ -215,6 +232,35 @@
       setNotice("error", `Network error while loading detail: ${err?.message || err}`);
     } finally {
       state.loadingDetail = false;
+      render();
+    }
+  }
+
+  async function postIncidentAction(url, body, successMsg, preserveTab) {
+    if (state.mutating) return;
+    state.mutating = true;
+    render();
+
+    try {
+      const resp = await apiFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.json().catch(() => ({}));
+        setNotice("error", errBody?.detail || `Action failed (HTTP ${resp.status}).`);
+      } else {
+        setNotice("info", successMsg);
+        if (state.selectedId) {
+          await fetchIncidentDetail(state.selectedId, preserveTab);
+        }
+        await fetchIncidents();
+      }
+    } catch (err) {
+      setNotice("error", `Network error: ${err?.message || err}`);
+    } finally {
+      state.mutating = false;
       render();
     }
   }
@@ -236,13 +282,10 @@
       );
       if (!resp.ok) {
         const errBody = await resp.json().catch(() => ({}));
-        setNotice(
-          "error",
-          errBody?.detail || `Verification failed (HTTP ${resp.status}).`
-        );
+        setNotice("error", errBody?.detail || `Verification failed (HTTP ${resp.status}).`);
       } else {
         setNotice("info", "Read-only resolution verification completed.");
-        await fetchIncidentDetail(state.selectedId);
+        await fetchIncidentDetail(state.selectedId, true);
         await fetchIncidents();
       }
     } catch (err) {
@@ -251,6 +294,26 @@
       state.verifying = false;
       render();
     }
+  }
+
+  async function checkKnowledgeEligibility() {
+    if (!state.selectedId || !state.clusterId) return;
+    try {
+      const params = new URLSearchParams({ cluster_id: state.clusterId });
+      const resp = await apiFetch(
+        `/api/incidents/${encodeURIComponent(state.selectedId)}/knowledge/eligibility?${params.toString()}`
+      );
+      if (!resp.ok) {
+        const errBody = await resp.json().catch(() => ({}));
+        setNotice("error", errBody?.detail || `Eligibility check failed (HTTP ${resp.status}).`);
+      } else {
+        state.eligibility = await resp.json();
+        state.activeDetailTab = "knowledge";
+      }
+    } catch (err) {
+      setNotice("error", `Network error: ${err?.message || err}`);
+    }
+    render();
   }
 
   async function submitCreateIncident(formData) {
@@ -329,6 +392,39 @@
     `;
   }
 
+  function renderLifecycleControls(inc) {
+    const nextStates = ALLOWED_LIFECYCLE_TRANSITIONS[inc.lifecycle_status] || [];
+    const canConfirm =
+      inc.verification_status === "recovered" && Number(inc.clean_run_streak || 0) >= 2;
+    return `
+      <div class="kvi-inc-section-item">
+        <strong>Lifecycle &amp; Governance</strong>
+        <div class="kvi-inc-badges" style="margin-top:8px; align-items:center;">
+          ${nextStates.length
+            ? `
+            <select id="kviIncNextStatus" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(15,23,42,0.14);">
+              ${nextStates.map((st) => `<option value="${esc(st)}">${esc(st)}</option>`).join("")}
+            </select>
+            <input id="kviIncLifecycleReason" type="text" placeholder="Optional reason" maxlength="300" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(15,23,42,0.14);min-width:160px;" />
+            <button type="button" class="kvi-inc-btn" data-inc-action="lifecycle" ${state.mutating ? "disabled" : ""}>Transition</button>
+          `
+            : `<span class="kvi-inc-muted">No direct transitions available.</span>`}
+        </div>
+        <div class="kvi-inc-badges" style="margin-top:8px;">
+          <button type="button" class="kvi-inc-btn primary" data-inc-action="confirm" ${state.mutating || !canConfirm ? "disabled" : ""}>
+            Confirm Resolution
+          </button>
+          <button type="button" class="kvi-inc-btn" data-inc-action="retract" ${state.mutating ? "disabled" : ""}>
+            Retract Incident
+          </button>
+        </div>
+        <p class="kvi-inc-muted" style="margin:6px 0 0 0;">
+          Confirm Resolution requires role <strong>approver</strong> or <strong>admin</strong>, <code>verification_status=recovered</code>, and <code>clean_run_streak &gt;= 2</code>.
+        </p>
+      </div>
+    `;
+  }
+
   function renderDetailBody() {
     if (state.loadingDetail) {
       return `<p class="kvi-inc-muted">Loading incident detail...</p>`;
@@ -360,6 +456,7 @@
           <strong>Summary (redacted)</strong>
           <p>${esc(inc.summary_redacted || "No summary recorded.")}</p>
         </div>
+        ${renderLifecycleControls(inc)}
         <div class="kvi-inc-section-item">
           <strong>Target &amp; Symptoms</strong>
           <div class="kvi-inc-row-meta">
@@ -380,7 +477,7 @@
             Verification status: <strong>${esc(inc.verification_status)}</strong> · Clean run streak: <strong>${esc(inc.clean_run_streak)}</strong>.
             ${inc.operator_confirmed_at
               ? " Confirmed workload recovery; does not prove RCA causality."
-              : " Resolution confirmation requires governance approval in Phase B."}
+              : " Confirmed recovery requires governance approval."}
           </p>
         </div>
       `;
@@ -425,20 +522,44 @@
             .join("")
         : `<p class="kvi-inc-muted">No verification runs recorded yet.</p>`;
     } else if (state.activeDetailTab === "knowledge") {
-      tabHtml = knowledgeHistory.length
-        ? knowledgeHistory
-            .map(
-              (k) => `
-              <div class="kvi-inc-section-item">
-                <div class="kvi-inc-badges">
-                  <span class="kvi-inc-badge">${esc(k.status || "record")}</span>
-                  <span class="kvi-inc-muted">${esc(formatDate(k.created_at))}</span>
-                </div>
-                <p>${esc(k.summary_redacted || k.reason || JSON.stringify(k))}</p>
-              </div>`
-            )
-            .join("")
-        : `<p class="kvi-inc-muted">No incident knowledge promotions recorded.</p>`;
+      const eligHtml = state.eligibility
+        ? `<div class="kvi-inc-section-item">
+            <strong>Eligibility Check</strong>
+            <div class="kvi-inc-badges" style="margin-top:4px;">
+              <span class="kvi-inc-badge">${state.eligibility.eligible ? "Eligible" : "Not Eligible"}</span>
+            </div>
+            <p class="kvi-inc-muted">${esc((state.eligibility.reasons || []).join("; ") || state.eligibility.reason || "Evaluated against active policy.")}</p>
+          </div>`
+        : "";
+
+      tabHtml = `
+        <div class="kvi-inc-badges" style="margin-bottom:10px;">
+          <button type="button" class="kvi-inc-btn" data-inc-action="check-eligibility" ${state.mutating ? "disabled" : ""}>Check Eligibility</button>
+          <button type="button" class="kvi-inc-btn primary" data-inc-action="promote-knowledge" ${state.mutating ? "disabled" : ""}>Promote to Knowledge</button>
+        </div>
+        ${eligHtml}
+        ${knowledgeHistory.length
+          ? knowledgeHistory
+              .map(
+                (k) => `
+                <div class="kvi-inc-section-item">
+                  <div class="kvi-inc-badges">
+                    <span class="kvi-inc-badge">${esc(k.status || "record")}</span>
+                    <span class="kvi-inc-muted">${esc(formatDate(k.created_at))}</span>
+                  </div>
+                  <p>${esc(k.summary_redacted || k.reason || JSON.stringify(k))}</p>
+                  ${k.id
+                    ? `<div class="kvi-inc-badges" style="margin-top:6px;">
+                        <button type="button" class="kvi-inc-btn" data-inc-knowledge="stale" data-record-id="${esc(k.id)}" ${state.mutating ? "disabled" : ""}>Mark Stale</button>
+                        <button type="button" class="kvi-inc-btn" data-inc-knowledge="supersede" data-record-id="${esc(k.id)}" ${state.mutating ? "disabled" : ""}>Supersede</button>
+                        <button type="button" class="kvi-inc-btn" data-inc-knowledge="retract" data-record-id="${esc(k.id)}" ${state.mutating ? "disabled" : ""}>Retract</button>
+                      </div>`
+                    : ""}
+                </div>`
+              )
+              .join("")
+          : `<p class="kvi-inc-muted">No incident knowledge promotions recorded.</p>`}
+      `;
     }
 
     return `
@@ -635,6 +756,7 @@
       state.offset = 0;
       state.selectedId = null;
       state.detail = null;
+      state.eligibility = null;
       fetchIncidents();
     });
 
@@ -644,15 +766,14 @@
       fetchIncidents();
     });
 
-    const nsInput = state.container.querySelector("#kviIncNamespace");
-    nsInput?.addEventListener("change", (e) => {
+    state.container.querySelector("#kviIncNamespace")?.addEventListener("change", (e) => {
       state.namespaceFilter = e.target.value;
       state.offset = 0;
       fetchIncidents();
     });
 
     state.container.querySelectorAll("[data-inc-id]").forEach((btn) => {
-      btn.addEventListener("click", () => fetchIncidentDetail(btn.dataset.incId));
+      btn.addEventListener("click", () => fetchIncidentDetail(btn.dataset.incId, false));
     });
 
     state.container.querySelectorAll("[data-inc-subtab]").forEach((btn) => {
@@ -672,8 +793,49 @@
         } else if (action === "next") {
           state.offset += PAGE_LIMIT;
           fetchIncidents();
-        } else if (action === "verify") runVerify();
-        else if (action === "open-modal") {
+        } else if (action === "verify") {
+          runVerify();
+        } else if (action === "lifecycle" && state.selectedId) {
+          const nextStatus = state.container.querySelector("#kviIncNextStatus")?.value;
+          const reason = state.container.querySelector("#kviIncLifecycleReason")?.value || null;
+          if (!nextStatus) return;
+          postIncidentAction(
+            `/api/incidents/${encodeURIComponent(state.selectedId)}/lifecycle`,
+            { cluster_id: state.clusterId, lifecycle_status: nextStatus, reason },
+            `Transitioned incident to '${nextStatus}'.`,
+            true
+          );
+        } else if (action === "confirm" && state.selectedId) {
+          const note = global.prompt("Optional confirmation note:") ?? "";
+          postIncidentAction(
+            `/api/incidents/${encodeURIComponent(state.selectedId)}/confirm`,
+            { cluster_id: state.clusterId, note },
+            "Resolution confirmed.",
+            true
+          );
+        } else if (action === "retract" && state.selectedId) {
+          const reason = global.prompt("Required retraction reason:");
+          if (!reason || !reason.trim()) return;
+          postIncidentAction(
+            `/api/incidents/${encodeURIComponent(state.selectedId)}/retract`,
+            { cluster_id: state.clusterId, reason: reason.trim() },
+            "Incident retracted.",
+            true
+          );
+        } else if (action === "check-eligibility") {
+          checkKnowledgeEligibility();
+        } else if (action === "promote-knowledge" && state.selectedId) {
+          const override = global.prompt("Optional summary override (leave blank for default):");
+          postIncidentAction(
+            `/api/incidents/${encodeURIComponent(state.selectedId)}/knowledge/promote`,
+            {
+              cluster_id: state.clusterId,
+              summary_override: override && override.trim() ? override.trim() : null,
+            },
+            "Incident promoted to knowledge memory.",
+            true
+          );
+        } else if (action === "open-modal") {
           state.modalOpen = true;
           state.modalError = "";
           render();
@@ -681,6 +843,42 @@
           state.modalOpen = false;
           state.modalError = "";
           render();
+        }
+      });
+    });
+
+    state.container.querySelectorAll("[data-inc-knowledge]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const op = btn.dataset.incKnowledge;
+        const recordId = btn.dataset.recordId;
+        if (!recordId) return;
+        if (op === "stale") {
+          const reason = global.prompt("Reason for marking stale:", "Marked stale due to cluster drift.");
+          if (reason === null) return;
+          postIncidentAction(
+            `/api/incident-knowledge/${encodeURIComponent(recordId)}/stale`,
+            { cluster_id: state.clusterId, reason: reason.trim() || "Marked stale due to cluster drift." },
+            "Knowledge record marked stale.",
+            true
+          );
+        } else if (op === "supersede") {
+          const override = global.prompt("Optional replacement summary override:");
+          if (override === null) return;
+          postIncidentAction(
+            `/api/incident-knowledge/${encodeURIComponent(recordId)}/supersede`,
+            { cluster_id: state.clusterId, summary_override: override.trim() || null },
+            "Knowledge record superseded.",
+            true
+          );
+        } else if (op === "retract") {
+          const reason = global.prompt("Required retraction reason:");
+          if (!reason || !reason.trim()) return;
+          postIncidentAction(
+            `/api/incident-knowledge/${encodeURIComponent(recordId)}/retract`,
+            { cluster_id: state.clusterId, reason: reason.trim() },
+            "Knowledge record retracted.",
+            true
+          );
         }
       });
     });
@@ -703,6 +901,7 @@
   function clearState() {
     state.selectedId = null;
     state.detail = null;
+    state.eligibility = null;
     state.incidents = [];
     state.notice = null;
   }
@@ -714,12 +913,14 @@
       state.offset = 0;
       state.selectedId = null;
       state.detail = null;
+      state.eligibility = null;
       if (state.container) fetchIncidents();
     }
   });
 
   global.KubeIncidentsPanel = {
     LIFECYCLE_STATES,
+    ALLOWED_LIFECYCLE_TRANSITIONS,
     loadIncidentsPage,
     clearState,
   };
