@@ -151,13 +151,56 @@ def test_decision_records_audit_without_execution(
     proposal = add_proposal(db, kind, name)
     user = _make_bound_approver(db)
 
-    response = decide_proposal(
-        proposal.id,
-        decision,
-        DecisionRequest(comment="API behavior test"),
-        db,
-        user,
-    )
+    if kind == "Deployment" and decision == "approve":
+        # Phase 4 requires mandatory target_uid and two distinct same-cluster approvals.
+        proposal.target_uid = "uid-demo-agent-1"
+        db.commit()
+
+        stage1 = decide_proposal(
+            proposal.id,
+            decision,
+            DecisionRequest(comment="API behavior test"),
+            db,
+            user,
+        )
+        assert stage1["status"] == "awaiting_second_approval"
+        assert stage1["execution_enabled"] is False
+
+        second_user = User(
+            username="test-approver-2",
+            role="approver",
+            is_active=True,
+            password_hash="not-used-in-this-test",
+        )
+        db.add(second_user)
+        db.flush()
+        db.add(
+            UserClusterBinding(
+                user_id=second_user.id,
+                cluster_id=_local_cluster_id(db),
+                role="approver",
+            )
+        )
+        db.commit()
+        db.refresh(second_user)
+
+        response = decide_proposal(
+            proposal.id,
+            decision,
+            DecisionRequest(comment="Second approval"),
+            db,
+            second_user,
+        )
+        expected_decisions = 2
+    else:
+        response = decide_proposal(
+            proposal.id,
+            decision,
+            DecisionRequest(comment="API behavior test"),
+            db,
+            user,
+        )
+        expected_decisions = 1
 
     assert response["status"] == expected_status
     assert response["resource_kind"] == kind
@@ -173,7 +216,7 @@ def test_decision_records_audit_without_execution(
             ApprovalDecision.proposal_id == proposal.id
         )
     ).all()
-    assert len(decisions) == 1
+    assert len(decisions) == expected_decisions
     assert decisions[0].decision == decision
     assert decisions[0].comment == "API behavior test"
 

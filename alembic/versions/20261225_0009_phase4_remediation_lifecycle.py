@@ -59,14 +59,14 @@ def upgrade() -> None:
         "remediation_proposals",
         ["parent_proposal_id"],
     )
-    op.create_foreign_key(
-        "fk_remediation_proposals_parent_proposal_id",
-        "remediation_proposals",
-        "remediation_proposals",
-        ["parent_proposal_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
+    with op.batch_alter_table("remediation_proposals") as batch_op:
+        batch_op.create_foreign_key(
+            "fk_remediation_proposals_parent_proposal_id",
+            "remediation_proposals",
+            ["parent_proposal_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
     op.add_column(
         "approval_decisions",
@@ -82,11 +82,11 @@ def downgrade() -> None:
     op.drop_column("approval_decisions", "binding_hash")
     op.drop_column("approval_decisions", "approval_stage")
 
-    op.drop_constraint(
-        "fk_remediation_proposals_parent_proposal_id",
-        "remediation_proposals",
-        type_="foreignkey",
-    )
+    with op.batch_alter_table("remediation_proposals") as batch_op:
+        batch_op.drop_constraint(
+            "fk_remediation_proposals_parent_proposal_id",
+            type_="foreignkey",
+        )
     op.drop_index(
         "ix_remediation_proposals_parent_proposal_id",
         table_name="remediation_proposals",
