@@ -79,6 +79,7 @@ def _evaluate_rollout_state(
     expected_uid: str,
     min_generation: int | None,
     expected_restarted_at: str | None,
+    expected_replicas: int | None = None,
 ) -> tuple[str | None, list[dict[str, Any]], str]:
     """Return (terminal_outcome_or_None, checks, reason)."""
     checks: list[dict[str, Any]] = []
@@ -160,6 +161,25 @@ def _evaluate_rollout_state(
         return None, checks, "Missing desired replica count in live Deployment."
 
     desired_i = int(desired)
+    if expected_replicas is not None and desired_i != int(expected_replicas):
+        checks.append(
+            {
+                "check": "desired_replicas_match",
+                "passed": False,
+                "expected": int(expected_replicas),
+                "actual": desired_i,
+            }
+        )
+        return None, checks, f"Waiting for spec.replicas to match approved target ({expected_replicas})."
+    if expected_replicas is not None:
+        checks.append(
+            {
+                "check": "desired_replicas_match",
+                "passed": True,
+                "expected": int(expected_replicas),
+                "actual": desired_i,
+            }
+        )
     updated_i = int(snapshot.get("updated_replicas") or 0)
     available_i = int(snapshot.get("available_replicas") or 0)
     ready_i = int(snapshot.get("ready_replicas") or 0)
@@ -195,6 +215,7 @@ def verify_deployment_rollout(
     expected_uid: str,
     min_generation: int | None = None,
     expected_restarted_at: str | None = None,
+    expected_replicas: int | None = None,
     policy: VerificationPolicy | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     monotonic_fn: Callable[[], float] = time.monotonic,
@@ -220,6 +241,7 @@ def verify_deployment_rollout(
             expected_uid=expected_uid,
             min_generation=min_generation,
             expected_restarted_at=expected_restarted_at,
+            expected_replicas=expected_replicas,
         )
         if outcome is not None:
             return build_verification_evidence(

@@ -237,7 +237,7 @@ class TestPhase4Stage2SecurityAndRBAC(unittest.TestCase):
         ast.parse(src, filename=str(REMEDIATION_ROUTES_PATH))
         self.assertIn('"/execute/deployment-restart"', src)
         self.assertIn("EXECUTOR_PHASE4_TIMEOUT_SECONDS", src)
-        self.assertIn("enforce_approval_ttl(proposal, strict=is_restart)", src)
+        self.assertIn("enforce_approval_ttl(proposal, strict=is_phase4_exec)", src)
 
     def test_rbac_adds_only_patch_on_deployments(self):
         rbac = RBAC_PATH.read_text(encoding="utf-8")

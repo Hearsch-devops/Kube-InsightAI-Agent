@@ -205,9 +205,9 @@ class TestPhase4Stage1SecurityContracts(unittest.TestCase):
         self.assertIn("approval_stage = 2", src)
         self.assertIn("/proposals/{proposal_id}/rollback-proposal", src)
         self.assertIn("verify_approval_binding(", src)
-        # Stage 2 enables restart_deployment only; scale/rollback/patch stay disabled
+        # Stage 3 enables restart_deployment & scale_deployment; rollback/patch stay disabled
         self.assertIn('"restart_deployment",', src)
-        self.assertNotIn('"scale_deployment",\n    ):', src)
+        self.assertIn('"scale_deployment",', src)
         self.assertNotIn('"rollback_deployment",\n    ):', src)
         self.assertNotIn('"patch_deployment",\n    ):', src)
 

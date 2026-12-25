@@ -930,3 +930,266 @@ def execute_deployment_restart(
         "pre_state": pre_state,
         "verification": evidence_dict,
     }
+
+
+def get_scale_replica_bounds() -> tuple[int, int]:
+    """Return configurable (min_replicas, max_replicas) bounds for scale_deployment."""
+    try:
+        min_r = int(os.getenv("EXECUTOR_SCALE_MIN_REPLICAS", "1").strip() or "1")
+    except ValueError:
+        min_r = 1
+    try:
+        max_r = int(os.getenv("EXECUTOR_SCALE_MAX_REPLICAS", "20").strip() or "20")
+    except ValueError:
+        max_r = 20
+    if min_r < 0:
+        min_r = 0
+    if max_r < min_r:
+        max_r = min_r
+    return min_r, max_r
+
+
+def validate_scale_replicas(action_params: dict | None) -> int:
+    """Strictly validate approved scale_deployment parameters and bounds."""
+    if not isinstance(action_params, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="scale_deployment requires an explicit action_params object.",
+        )
+    allowed_keys = {"replicas"}
+    extra_keys = set(action_params.keys()) - allowed_keys
+    if extra_keys:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Disallowed scale_deployment parameter(s): {sorted(extra_keys)}.",
+        )
+    raw = action_params.get("replicas")
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise HTTPException(
+            status_code=400,
+            detail="scale_deployment 'replicas' must be an integer.",
+        )
+    min_r, max_r = get_scale_replica_bounds()
+    if raw < min_r or raw > max_r:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Requested replicas ({raw}) is outside allowed bounds [{min_r}, {max_r}].",
+        )
+    return raw
+
+
+class DeploymentScaleRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+
+@app.post("/execute/deployment-scale")
+def execute_deployment_scale(
+    request: DeploymentScaleRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute a two-stage approved Deployment scale with replica verification."""
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    try:
+        proposal = load_approved_phase4_proposal(
+            db=db,
+            proposal_id=request.proposal_id,
+            confirmed=request.confirmed,
+            expected_action="scale_deployment",
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
+    target_replicas = validate_scale_replicas(getattr(proposal, "action_params", None))
+    enforce_approval_ttl(proposal, strict=True)
+    enforce_action_rate_limit(db, proposal)
+
+    try:
+        claim_proposal_for_execution(db=db, proposal_id=proposal.id)
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_started",
+            outcome="started",
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_kind": proposal.resource_kind,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "target_replicas": target_replicas,
+                "approval_binding_hash": getattr(proposal, "approval_binding_hash", None),
+            },
+        )
+    except AuditPersistenceError as exc:
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    pre_state: dict = {}
+
+    try:
+        apps_v1 = load_kubernetes_apps_client()
+        live_dep = apps_v1.read_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+        )
+        verify_target_uid(proposal, live_dep.metadata.uid, required=True)
+
+        pre_snap = extract_deployment_snapshot(live_dep)
+        pre_state = build_pre_state_snapshot(
+            resource_kind="Deployment",
+            resource_name=proposal.resource_name,
+            namespace=proposal.namespace,
+            uid=str(live_dep.metadata.uid),
+            spec_summary={
+                "replicas": pre_snap.get("desired_replicas"),
+                "available_replicas": pre_snap.get("available_replicas"),
+                "ready_replicas": pre_snap.get("ready_replicas"),
+                "generation": pre_snap.get("generation"),
+            },
+            revision=pre_snap.get("revision"),
+        )
+        proposal.pre_state = pre_state
+        db.commit()
+
+        patched_dep = apps_v1.patch_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+            body={"spec": {"replicas": target_replicas}},
+        )
+        patched_gen = getattr(getattr(patched_dep, "metadata", None), "generation", None)
+        if patched_gen is None and pre_snap.get("generation") is not None:
+            patched_gen = int(pre_snap["generation"]) + 1
+
+        evidence = verify_deployment_rollout(
+            apps_v1,
+            proposal,
+            expected_uid=str(proposal.target_uid),
+            min_generation=patched_gen,
+            expected_replicas=target_replicas,
+        )
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+        logger.exception("Deployment scale failed for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={
+                    "error": error_message,
+                    "target_replicas": target_replicas,
+                    "pre_state": pre_state,
+                },
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Deployment scale request.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Deployment scale failure for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={
+                    "error": str(exc)[:500],
+                    "target_replicas": target_replicas,
+                    "pre_state": pre_state,
+                },
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        raise HTTPException(
+            status_code=500,
+            detail="Deployment scale execution failed.",
+        ) from exc
+
+    evidence_dict = evidence.to_dict()
+    record_proposal_verification_result(
+        db=db,
+        proposal_id=proposal.id,
+        outcome=evidence.outcome,
+        evidence=evidence_dict,
+    )
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type=(
+                "verification_succeeded"
+                if evidence.outcome == "verified"
+                else "verification_failed"
+            ),
+            outcome=evidence.outcome,
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "previous_replicas": pre_state.get("spec_summary", {}).get("replicas"),
+                "target_replicas": target_replicas,
+                "pre_state": pre_state,
+                "verification": evidence_dict,
+            },
+        )
+    except AuditPersistenceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if evidence.outcome != "verified":
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "status": evidence.outcome,
+                "proposal_id": proposal.id,
+                "action": proposal.action,
+                "message": evidence.reason,
+                "verification": evidence_dict,
+            },
+        )
+
+    return {
+        "status": "succeeded",
+        "verification_status": evidence.outcome,
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "previous_replicas": pre_state.get("spec_summary", {}).get("replicas"),
+        "target_replicas": target_replicas,
+        "pre_state": pre_state,
+        "verification": evidence_dict,
+    }

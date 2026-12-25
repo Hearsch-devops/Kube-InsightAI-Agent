@@ -655,15 +655,16 @@ def execute_proposal(
         "delete_pod",
         "delete_deployment",
         "restart_deployment",
+        "scale_deployment",
     ):
         raise HTTPException(
             status_code=400,
             detail="This action is not supported by the Executor.",
         )
 
-    is_restart = proposal.action == "restart_deployment"
-    enforce_approval_ttl(proposal, strict=is_restart)
-    if is_restart:
+    is_phase4_exec = is_phase4_action(proposal.action)
+    enforce_approval_ttl(proposal, strict=is_phase4_exec)
+    if is_phase4_exec:
         enforce_action_rate_limit(db, proposal)
     else:
         enforce_deletion_rate_limit(db, proposal)
@@ -708,11 +709,13 @@ def execute_proposal(
         executor_endpoint = "/execute/deployment-deletion"
     elif proposal.action == "restart_deployment":
         executor_endpoint = "/execute/deployment-restart"
+    elif proposal.action == "scale_deployment":
+        executor_endpoint = "/execute/deployment-scale"
     else:
         executor_endpoint = "/execute/pod-deletion"
 
     request_timeout = 30.0
-    if proposal.action == "restart_deployment":
+    if is_phase4_exec:
         try:
             request_timeout = max(
                 30.0, float(os.getenv("EXECUTOR_PHASE4_TIMEOUT_SECONDS", "150"))
