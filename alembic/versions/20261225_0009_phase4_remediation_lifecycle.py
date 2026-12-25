@@ -68,19 +68,26 @@ def upgrade() -> None:
             ondelete="SET NULL",
         )
 
-    op.add_column(
-        "approval_decisions",
-        sa.Column("approval_stage", sa.Integer(), nullable=True),
-    )
-    op.add_column(
-        "approval_decisions",
-        sa.Column("binding_hash", sa.String(length=64), nullable=True),
-    )
+    if "approval_decisions" in set(sa.inspect(op.get_bind()).get_table_names()):
+        op.add_column(
+            "approval_decisions",
+            sa.Column("approval_stage", sa.Integer(), nullable=True),
+        )
+        op.add_column(
+            "approval_decisions",
+            sa.Column("binding_hash", sa.String(length=64), nullable=True),
+        )
 
 
 def downgrade() -> None:
-    op.drop_column("approval_decisions", "binding_hash")
-    op.drop_column("approval_decisions", "approval_stage")
+    if "approval_decisions" in set(sa.inspect(op.get_bind()).get_table_names()):
+        ad_cols = {
+            c["name"] for c in sa.inspect(op.get_bind()).get_columns("approval_decisions")
+        }
+        if "binding_hash" in ad_cols:
+            op.drop_column("approval_decisions", "binding_hash")
+        if "approval_stage" in ad_cols:
+            op.drop_column("approval_decisions", "approval_stage")
 
     with op.batch_alter_table("remediation_proposals") as batch_op:
         batch_op.drop_constraint(
