@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
 from app.auth import get_current_user
 from app.database import (
@@ -53,6 +54,7 @@ from app.services.incident_knowledge import (
     retract_knowledge,
     supersede_knowledge,
 )
+from app.services.incident_retrieval import retrieve_related_incidents
 from app.services.incident_service import (
     IncidentAuthorizationError,
     IncidentConflictError,
@@ -235,6 +237,40 @@ async def api_list_incidents(
             "limit": limit,
             "offset": offset,
             "cluster_id": str(cluster.id),
+        }
+
+
+@router.get("/incidents/summary")
+async def api_incident_summary(
+    cluster_id: str = Query(..., min_length=1),
+    current_user: User = Depends(get_current_user),
+):
+    counts = {
+        "open": 0,
+        "investigating": 0,
+        "mitigating": 0,
+        "resolved": 0,
+        "closed": 0,
+        "reopened": 0,
+    }
+    with SessionLocal() as db:
+        _require_schema(db)
+        cluster = _require_cluster(db, cluster_id, current_user)
+        rows = db.execute(
+            select(Incident.lifecycle_status, func.count(Incident.id))
+            .where(
+                Incident.cluster_id == cluster.id,
+                Incident.is_active.is_(True),
+            )
+            .group_by(Incident.lifecycle_status)
+        ).all()
+        for status, cnt in rows:
+            if status in counts:
+                counts[status] = int(cnt)
+        return {
+            "cluster_id": str(cluster.id),
+            "total": sum(counts.values()),
+            "by_lifecycle_status": counts,
         }
 
 
@@ -485,6 +521,48 @@ async def api_update_incident_lifecycle(
         except IncidentConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"incident": _serialize_incident(incident)}
+
+
+@router.get("/incidents/{incident_id}/related")
+async def api_related_incidents(
+    incident_id: str,
+    cluster_id: str = Query(..., min_length=1),
+    limit: int = Query(default=5, ge=1, le=20),
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as db:
+        _require_schema(db)
+        cluster = _require_cluster(db, cluster_id, current_user)
+        try:
+            inc = get_authorized_incident(
+                db,
+                incident_id=incident_id,
+                cluster_id=cluster.id,
+                current_user=current_user,
+                surface="incident_related",
+            )
+        except (IncidentAuthorizationError, IncidentNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="Incident not found.") from exc
+        items, retrieval_status = retrieve_related_incidents(
+            db,
+            cluster_id=cluster.id,
+            namespace=inc.namespace,
+            resource_kind=inc.resource_kind,
+            workload_name=inc.workload_name,
+            symptom_codes=list(inc.symptom_codes or []),
+            current_kubernetes_version=inc.kubernetes_version,
+            limit=limit + 1,
+        )
+        filtered = [
+            item for item in items
+            if str(item.get("incident_id") or item.get("id") or "") != str(inc.id)
+        ][:limit]
+        return {
+            "incident_id": str(inc.id),
+            "cluster_id": str(cluster.id),
+            "retrieval_status": retrieval_status,
+            "related": filtered,
+        }
 
 
 @router.get("/incidents/{incident_id}/knowledge/eligibility")

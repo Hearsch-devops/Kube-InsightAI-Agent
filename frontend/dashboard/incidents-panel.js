@@ -68,6 +68,9 @@
     verifying: false,
     mutating: false,
     eligibility: null,
+    summaryCounts: null,
+    relatedItems: null,
+    loadingRelated: false,
     modalOpen: false,
     modalError: "",
     submittingCreate: false,
@@ -144,6 +147,50 @@
     }
   }
 
+  async function fetchSummary() {
+    if (!state.clusterId) {
+      state.summaryCounts = null;
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ cluster_id: state.clusterId });
+      const resp = await apiFetch(`/api/incidents/summary?${params.toString()}`);
+      if (!resp.ok) {
+        state.summaryCounts = null;
+        return;
+      }
+      const data = await resp.json();
+      state.summaryCounts = data && data.by_lifecycle_status ? data : null;
+    } catch (_) {
+      state.summaryCounts = null;
+    }
+    render();
+  }
+
+  async function fetchRelated(incidentId) {
+    if (!incidentId || !state.clusterId) return;
+    state.loadingRelated = true;
+    state.relatedItems = null;
+    render();
+    try {
+      const params = new URLSearchParams({ cluster_id: state.clusterId, limit: "5" });
+      const resp = await apiFetch(
+        `/api/incidents/${encodeURIComponent(incidentId)}/related?${params.toString()}`
+      );
+      if (!resp.ok) {
+        state.relatedItems = [];
+      } else {
+        const data = await resp.json();
+        state.relatedItems = Array.isArray(data?.related) ? data.related : [];
+      }
+    } catch (_) {
+      state.relatedItems = [];
+    } finally {
+      state.loadingRelated = false;
+      render();
+    }
+  }
+
   async function fetchIncidents() {
     if (!state.clusterId) {
       state.incidents = [];
@@ -194,6 +241,7 @@
           state.selectedId = null;
           state.detail = null;
           state.eligibility = null;
+    state.relatedItems = null;
         }
       }
     } catch (err) {
@@ -255,7 +303,7 @@
         if (state.selectedId) {
           await fetchIncidentDetail(state.selectedId, preserveTab);
         }
-        await fetchIncidents();
+        await Promise.all([fetchSummary(), fetchIncidents()]);
       }
     } catch (err) {
       setNotice("error", `Network error: ${err?.message || err}`);
@@ -374,12 +422,22 @@
   function renderKpis() {
     const counts = {};
     for (const s of LIFECYCLE_STATES) counts[s] = 0;
-    for (const inc of state.incidents) {
-      const st = inc.lifecycle_status;
-      if (st in counts) counts[st] += 1;
+    const usingSummary = Boolean(state.summaryCounts && state.summaryCounts.by_lifecycle_status);
+    if (usingSummary) {
+      for (const s of LIFECYCLE_STATES) {
+        counts[s] = Number(state.summaryCounts.by_lifecycle_status[s] || 0);
+      }
+    } else {
+      for (const inc of state.incidents) {
+        const st = inc.lifecycle_status;
+        if (st in counts) counts[st] += 1;
+      }
     }
+    const labelNote = usingSummary
+      ? `Cluster-wide active totals (${Number(state.summaryCounts.total || 0)} total).`
+      : `Counts reflect the currently loaded page (${state.incidents.length} items).`;
     return `
-      <div class="kvi-inc-kpis" aria-label="Lifecycle status counts for current page">
+      <div class="kvi-inc-kpis" aria-label="Lifecycle status counts">
         ${LIFECYCLE_STATES.map(
           (st) => `
           <div class="kvi-inc-kpi">
@@ -388,7 +446,7 @@
           </div>`
         ).join("")}
       </div>
-      <div class="kvi-inc-muted">Counts reflect the currently loaded page (${state.incidents.length} items). Cluster-wide totals arrive in Phase C.</div>
+      <div class="kvi-inc-muted">${esc(labelNote)}</div>
     `;
   }
 
@@ -560,6 +618,28 @@
               .join("")
           : `<p class="kvi-inc-muted">No incident knowledge promotions recorded.</p>`}
       `;
+    } else if (state.activeDetailTab === "related") {
+      if (state.loadingRelated) {
+        tabHtml = `<p class="kvi-inc-muted">Loading related incidents...</p>`;
+      } else {
+        const items = Array.isArray(state.relatedItems) ? state.relatedItems : [];
+        tabHtml = items.length
+          ? items
+              .map((r) => {
+                const rid = r.incident_id || r.id || "";
+                return `
+                <div class="kvi-inc-section-item">
+                  <div class="kvi-inc-badges">
+                    <strong>${esc(r.title || rid)}</strong>
+                    ${r.match_classification ? `<span class="kvi-inc-badge">${esc(r.match_classification)}</span>` : ""}
+                  </div>
+                  <p class="kvi-inc-muted">${esc(r.summary_redacted || r.namespace || "")}</p>
+                  ${rid ? `<button type="button" class="kvi-inc-btn" data-inc-id="${esc(rid)}">Open Incident</button>` : ""}
+                </div>`;
+              })
+              .join("")
+          : `<p class="kvi-inc-muted">No related same-cluster incidents found.</p>`;
+      }
     }
 
     return `
@@ -589,6 +669,7 @@
           ["remediations", `Remediations (${remediations.length})`],
           ["verifications", `Verifications (${verifications.length})`],
           ["knowledge", `Knowledge (${knowledgeHistory.length})`],
+          ["related", `Related${Array.isArray(state.relatedItems) ? ` (${state.relatedItems.length})` : ""}`],
         ]
           .map(
             ([id, label]) => `
@@ -779,6 +860,10 @@
     state.container.querySelectorAll("[data-inc-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.activeDetailTab = btn.dataset.incSubtab;
+        if (state.activeDetailTab === "related" && state.selectedId && state.relatedItems === null && !state.loadingRelated) {
+          fetchRelated(state.selectedId);
+          return;
+        }
         render();
       });
     });
