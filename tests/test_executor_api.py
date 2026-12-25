@@ -60,6 +60,15 @@ class FakeDB:
     def add(self, item):
         self.added.append(item)
 
+    def scalar(self, _stmt):
+        if self.user and self.cluster and self.user.role in ("admin", "approver"):
+            return SimpleNamespace(
+                user_id=self.user.id,
+                cluster_id=self.cluster.id,
+                role=self.user.role,
+            )
+        return None
+
     def scalars(self, _stmt):
         return SimpleNamespace(all=lambda: [])
 
