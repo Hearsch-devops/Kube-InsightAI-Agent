@@ -56,7 +56,7 @@ from app.rag.security import (
     authorize_cluster_access,
     sanitize_error_message,
 )
-from app.rag_models import LLMProviderConfig, RagDocument
+from app.rag_models import LLMProviderConfig, RagDocument, RagEvaluationRun
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 
@@ -527,6 +527,56 @@ def retrieve_knowledge(
         raise HTTPException(status_code=400, detail=sanitize_error_message(exc)) from None
 
 
+_GENERIC_DOC_TITLES = frozenset(
+    {
+        "readme",
+        "index",
+        "overview",
+        "guide",
+        "runbook",
+        "troubleshooting",
+        "documentation",
+        "docs",
+        "document",
+        "untitled",
+        "notes",
+        "summary",
+        "manual",
+    }
+)
+
+
+def _humanize_source_stem(source_identifier: str | None) -> str:
+    raw = (source_identifier or "").strip().replace("\\", "/")
+    basename = raw.rsplit("/", 1)[-1]
+    stem = basename.rsplit(".", 1)[0] if "." in basename else basename
+    humanized = stem.replace("-", " ").replace("_", " ").strip()
+    return " ".join(humanized.split()) or raw
+
+
+def _build_eval_probe_query(doc: Any, title_counts: dict[str, int]) -> str:
+    """Use doc.title when descriptive and unique; otherwise fall back to filename stem."""
+    raw_title = " ".join((getattr(doc, "title", None) or "").strip().split())
+    norm_title = raw_title.lower().rstrip(":.-")
+    source_id = getattr(doc, "source_identifier", None) or ""
+    stem = _humanize_source_stem(source_id)
+
+    if not raw_title or norm_title in _GENERIC_DOC_TITLES:
+        return stem
+    if title_counts.get(norm_title, 0) > 1 and stem and stem.lower() != norm_title:
+        return f"{raw_title} {stem}"
+    return raw_title
+
+
+def _eval_table_exists(db: Session) -> bool:
+    try:
+        bind = db.get_bind()
+        schema = "public" if bind.dialect.name == "postgresql" else None
+        return "rag_evaluation_runs" in inspect(bind).get_table_names(schema=schema)
+    except Exception:
+        return False
+
+
 class EvaluationRunRequest(BaseModel):
     top_k: int = Field(default=3, ge=1, le=10)
     min_similarity: float = Field(default=DEFAULT_MIN_SIMILARITY, ge=0.0, le=1.0)
@@ -535,11 +585,58 @@ class EvaluationRunRequest(BaseModel):
 
 @router.get("/evaluation/latest")
 def get_latest_evaluation(
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin")),
 ):
     del current_user
+    if _eval_table_exists(db):
+        try:
+            row = (
+                db.execute(
+                    select(RagEvaluationRun)
+                    .order_by(RagEvaluationRun.ran_at.desc())
+                    .limit(1)
+                )
+                .scalars()
+                .first()
+            )
+            if row is not None:
+                return row.to_summary_dict()
+        except Exception:
+            db.rollback()
     with _EVAL_LOCK:
         return _LATEST_EVALUATION or {"status": "not_run"}
+
+
+@router.get("/evaluation/history")
+def get_evaluation_history(
+    limit: int = Query(default=10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Return recent persisted RAG evaluation runs ordered newest first."""
+    del current_user
+    if not _eval_table_exists(db):
+        with _EVAL_LOCK:
+            runs = [_LATEST_EVALUATION] if _LATEST_EVALUATION else []
+        return {"persisted": False, "count": len(runs), "runs": runs}
+    try:
+        rows = (
+            db.execute(
+                select(RagEvaluationRun)
+                .order_by(RagEvaluationRun.ran_at.desc())
+                .limit(limit)
+            )
+            .scalars()
+            .all()
+        )
+        runs = [r.to_summary_dict() for r in rows]
+        return {"persisted": True, "count": len(runs), "runs": runs}
+    except Exception:
+        db.rollback()
+        with _EVAL_LOCK:
+            runs = [_LATEST_EVALUATION] if _LATEST_EVALUATION else []
+        return {"persisted": False, "count": len(runs), "runs": runs}
 
 
 @router.post("/evaluation/run")
@@ -576,6 +673,12 @@ def run_rag_evaluation(
             detail="No indexed documents found. Index at least one Markdown document before running evaluation.",
         )
 
+    title_counts: dict[str, int] = {}
+    for doc in indexed_docs:
+        norm = " ".join((getattr(doc, "title", None) or "").strip().split()).lower().rstrip(":.-")
+        if norm:
+            title_counts[norm] = title_counts.get(norm, 0) + 1
+
     recall_scores: list[float] = []
     rr_scores: list[float] = []
     leaks = 0
@@ -583,7 +686,7 @@ def run_rag_evaluation(
 
     try:
         for doc in indexed_docs:
-            probe_query = (doc.title or doc.source_identifier).strip()
+            probe_query = _build_eval_probe_query(doc, title_counts)
             req_cluster_id = str(doc.cluster_id) if doc.cluster_id else None
             if doc.scope == "cluster" and req_cluster_id and req_cluster_id not in allowed_set:
                 continue
@@ -605,10 +708,12 @@ def run_rag_evaluation(
             )
 
             returned_sources = [h.source_identifier for h in hits]
+            query_leaks = 0
             for h in hits:
                 h_cluster = getattr(h, "cluster_id", None)
                 if getattr(h, "scope", None) == "cluster" and h_cluster and str(h_cluster) not in allowed_set:
-                    leaks += 1
+                    query_leaks += 1
+            leaks += query_leaks
 
             hit_rank: int | None = None
             hit_score: float | None = None
@@ -630,7 +735,7 @@ def run_rag_evaluation(
                     "top_match": f"#{hit_rank} ({hit_score})" if hit_rank is not None else (returned_sources[0] if returned_sources else "None"),
                     "recall_at_k": recall,
                     "reciprocal_rank": round(rr, 4),
-                    "isolation": "Pass" if leaks == 0 else "Leak detected",
+                    "isolation": "Pass" if query_leaks == 0 else "Leak detected",
                 }
             )
 
@@ -668,12 +773,14 @@ def run_rag_evaluation(
     avg_recall = round(sum(recall_scores) / len(recall_scores), 4) if recall_scores else 0.0
     avg_mrr = round(sum(rr_scores) / len(rr_scores), 4) if rr_scores else 0.0
     eval_status = "passed" if (leaks == 0 and avg_recall >= 0.5 and empty_ok) else "warning"
+    ran_at_dt = datetime.now(timezone.utc)
 
     summary: dict[str, Any] = {
         "status": eval_status,
-        "ran_at": datetime.now(timezone.utc).isoformat(),
+        "ran_at": ran_at_dt.isoformat(),
         "total_queries": len(per_query),
         "top_k": req.top_k,
+        "min_similarity": req.min_similarity,
         "recall_at_k": avg_recall,
         "mrr": avg_mrr,
         "cross_cluster_leaks": leaks,
@@ -683,7 +790,37 @@ def run_rag_evaluation(
         "active_dimensions": embedder.dimensions,
         "indexed_documents_count": len(indexed_docs),
         "per_query": per_query,
+        "persisted": False,
     }
+
+    if _eval_table_exists(db):
+        try:
+            row = RagEvaluationRun(
+                id=uuid.uuid4(),
+                status=eval_status,
+                ran_at=ran_at_dt,
+                ran_by_user_id=getattr(current_user, "id", None),
+                top_k=req.top_k,
+                min_similarity=req.min_similarity,
+                total_queries=len(per_query),
+                recall_at_k=avg_recall,
+                mrr=avg_mrr,
+                cross_cluster_leaks=leaks,
+                missing_knowledge_passed=1 if empty_ok else 0,
+                missing_knowledge_total=1,
+                active_model_id=embedder.model_id,
+                active_dimensions=embedder.dimensions,
+                indexed_documents_count=len(indexed_docs),
+                per_query_json=per_query,
+                created_at=ran_at_dt,
+            )
+            db.add(row)
+            db.commit()
+            summary["id"] = str(row.id)
+            summary["persisted"] = True
+        except Exception:
+            db.rollback()
+
     with _EVAL_LOCK:
         _LATEST_EVALUATION = summary
     return summary

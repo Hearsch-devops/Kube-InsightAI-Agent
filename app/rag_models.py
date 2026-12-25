@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -254,3 +255,68 @@ class RagChunk(Base):
         Index("ix_rag_chunks_embedding_model", "embedding_model_id"),
         Index("ix_rag_chunks_metadata_gin", "chunk_metadata", postgresql_using="gin"),
     )
+
+
+class RagEvaluationRun(Base):
+    """Persisted snapshot of an admin-triggered RAG retrieval & isolation evaluation run."""
+
+    __tablename__ = "rag_evaluation_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    ran_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    ran_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    top_k: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_similarity: Mapped[float] = mapped_column(Float, nullable=False)
+    total_queries: Mapped[int] = mapped_column(Integer, nullable=False)
+    recall_at_k: Mapped[float] = mapped_column(Float, nullable=False)
+    mrr: Mapped[float] = mapped_column(Float, nullable=False)
+    cross_cluster_leaks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missing_knowledge_passed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missing_knowledge_total: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    active_model_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    active_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    indexed_documents_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    per_query_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONType, nullable=False, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('passed', 'warning', 'failed')", name="ck_rag_eval_runs_status"),
+        CheckConstraint("top_k >= 1 AND top_k <= 10", name="ck_rag_eval_runs_top_k"),
+        CheckConstraint(
+            "min_similarity >= 0.0 AND min_similarity <= 1.0",
+            name="ck_rag_eval_runs_min_sim",
+        ),
+        CheckConstraint("active_dimensions > 0", name="ck_rag_eval_runs_active_dims"),
+        Index("ix_rag_evaluation_runs_ran_at", "ran_at"),
+    )
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        return {
+            "id": str(self.id),
+            "status": self.status,
+            "ran_at": self.ran_at.isoformat() if self.ran_at else None,
+            "total_queries": self.total_queries,
+            "top_k": self.top_k,
+            "min_similarity": self.min_similarity,
+            "recall_at_k": self.recall_at_k,
+            "mrr": self.mrr,
+            "cross_cluster_leaks": self.cross_cluster_leaks,
+            "missing_knowledge_passed": self.missing_knowledge_passed,
+            "missing_knowledge_total": self.missing_knowledge_total,
+            "active_model_id": self.active_model_id,
+            "active_dimensions": self.active_dimensions,
+            "indexed_documents_count": self.indexed_documents_count,
+            "per_query": self.per_query_json if isinstance(self.per_query_json, list) else [],
+            "persisted": True,
+        }
