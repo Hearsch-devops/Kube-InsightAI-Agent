@@ -100,6 +100,8 @@ def _load_chat_route_harness():
             history_records.append(obj)
         def commit(self):
             events.append(("history_commit", None))
+        def scalars(self, stmt):
+            return types.SimpleNamespace(all=lambda: [])
 
     def fake_build_timeline(state, **kwargs):
         events.append(("build_timeline", state.get("cluster_id")))
@@ -221,7 +223,7 @@ class TestCanonicalClusterIdentity(unittest.TestCase):
 
 class TestChatRouteIdentityOrdering(unittest.TestCase):
     def _make_user(self):
-        return types.SimpleNamespace(id=1, username="admin", role="admin")
+        return types.SimpleNamespace(id=1, username="admin", role="admin", is_active=True)
 
     def _make_cluster(self, cluster_id="cluster-a", connection_method="local"):
         return types.SimpleNamespace(id=cluster_id, connection_method=connection_method)
