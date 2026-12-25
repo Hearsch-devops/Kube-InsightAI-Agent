@@ -2260,8 +2260,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (ragAdminContainer) {
             ragAdminContainer.hidden = false;
             if (window.KubeRAGPanel && typeof window.KubeRAGPanel.renderAdminRagPage === "function") {
-                Promise.resolve(window.KubeRAGPanel.loadRagHealth?.())
-                    .finally(() => window.KubeRAGPanel.renderAdminRagPage(ragAdminContainer));
+                window.KubeRAGPanel.renderAdminRagPage(ragAdminContainer);
             }
         }
     }
@@ -2271,6 +2270,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             showOverview();
             return;
         }
+
+        // Cancel pending RAG requests when switching to LLM Configuration.
+        window.KubeRAGPanel?.cancelAdminRagRender?.();
 
         dashboardView.classList.add("hidden");
         secondaryView.classList.remove("hidden");
@@ -2283,6 +2285,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         queryPage.classList.add("hidden");
         settingsPage.classList.add("hidden");
         remediationPage.classList.add("hidden");
+        incidentsPage?.classList.add("hidden");
+        ragConfigPage?.classList.add("hidden");
 
         llmConfigPage.classList.remove("hidden");
         secondaryTitle.textContent = "LLM Configuration";

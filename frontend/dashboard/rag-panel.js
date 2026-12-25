@@ -1008,95 +1008,166 @@
     }
   }
 
-  async function renderAdminRagPage(containerEl) {
-    if (!containerEl) return;
-    containerEl.hidden = false;
 
-    if (!isAdminUser()) {
-      containerEl.innerHTML = renderAccessDeniedHtml();
-      return;
-    }
+  async function renderAdminRagPage(containerEl) {
+      const isRagPageActive = () => {
+        const pageEl = document.getElementById("ragConfigPage");
+        return Boolean(pageEl && !pageEl.classList.contains("hidden"));
+      };
+
+      if (!containerEl || !isRagPageActive()) return;
+      containerEl.hidden = false;
+
+      if (!isAdminUser()) {
+        containerEl.innerHTML = renderAccessDeniedHtml();
+        return;
+      }
+
+      if (state.adminAbortController) {
+        state.adminAbortController.abort();
+      }
+
+      const controller = new AbortController();
+      state.adminAbortController = controller;
+      const reqSeq = ++state.adminRequestSeq;
+      const requestedClusterId = getActiveClusterId();
+
+      // STEP 1 & 2: Render complete 6-section static layout + known baseline synchronously.
+      // Never wait for or blank on API calls.
+      const baselineProv = buildProvisioningDisplay(KNOWN_BASELINE_HEALTH);
+      containerEl.innerHTML = buildStaticAdminShellHtml(
+        baselineProv,
+        requestedClusterId
+      );
+      bindAdminHandlers(containerEl, requestedClusterId);
+
+      // STEP 3: Fetch authenticated /api/rag/health asynchronously and update in place.
+      try {
+        const health = await apiFetchJson("/api/rag/health", {
+          method: "GET",
+          signal: controller.signal,
+        });
+
+        if (
+          reqSeq !== state.adminRequestSeq ||
+          getActiveClusterId() !== requestedClusterId ||
+          !isRagPageActive()
+        ) {
+          return;
+        }
+
+        applyHealthState(health);
+        const prov = buildProvisioningDisplay(health);
+        applyProvisioningToDom(containerEl, health, prov);
+
+        let configs = [];
+        let docs = [];
+
+        if (prov.schemaProvisioned) {
+          try {
+            const docUrl = `/api/rag/documents${
+              requestedClusterId
+                ? `?cluster_id=${encodeURIComponent(requestedClusterId)}`
+                : ""
+            }`;
+
+            const [cfgRes, docRes] = await Promise.all([
+              apiFetchJson("/api/rag/embedding-configs", {
+                method: "GET",
+                signal: controller.signal,
+              }),
+              apiFetchJson(docUrl, {
+                method: "GET",
+                signal: controller.signal,
+              }),
+            ]);
+
+            if (
+              reqSeq !== state.adminRequestSeq ||
+              getActiveClusterId() !== requestedClusterId ||
+              !isRagPageActive()
+            ) {
+              return;
+            }
+
+            configs = Array.isArray(cfgRes) ? cfgRes : [];
+            docs = Array.isArray(docRes) ? docRes : [];
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+
+            if (
+              reqSeq !== state.adminRequestSeq ||
+              !isRagPageActive()
+            ) {
+              return;
+            }
+
+            const notice = containerEl.querySelector("#ragStatusNotice");
+            if (notice) {
+              notice.className = "kvi-rag-state kvi-rag-state--error";
+              notice.textContent = sanitizeClientError(
+                err,
+                "Unable to load RAG data."
+              );
+            }
+          }
+        }
+
+        if (
+          reqSeq !== state.adminRequestSeq ||
+          getActiveClusterId() !== requestedClusterId ||
+          !isRagPageActive()
+        ) {
+          return;
+        }
+
+        state.cachedConfigs = configs;
+        state.cachedDocuments = docs;
+
+        renderTablesInPlace(
+          containerEl,
+          configs,
+          docs,
+          prov.schemaProvisioned
+        );
+        bindAdminHandlers(containerEl, requestedClusterId);
+
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+
+        if (
+          reqSeq !== state.adminRequestSeq ||
+          !isRagPageActive()
+        ) {
+          return;
+        }
+
+        // STEP 5: Preserve ALL 6 sections — update ONLY the status notice banner.
+        const notice = containerEl.querySelector("#ragStatusNotice");
+
+        if (notice) {
+          notice.className = "kvi-rag-state kvi-rag-state--error";
+          notice.textContent = sanitizeClientError(
+            err,
+            "Live RAG status check failed. Displaying baseline provisioning status."
+          );
+        }
+
+        setControlsDisabled(containerEl, true);
+
+      } finally {
+        if (state.adminAbortController === controller) {
+          state.adminAbortController = null;
+        }
+      }
+  }
+
+  function cancelAdminRagRender() {
+    state.adminRequestSeq++;
 
     if (state.adminAbortController) {
       state.adminAbortController.abort();
-    }
-    const controller = new AbortController();
-    state.adminAbortController = controller;
-    const reqSeq = ++state.adminRequestSeq;
-    const requestedClusterId = getActiveClusterId();
-
-    // STEP 1 & 2: Render complete 6-section static layout + known baseline synchronously.
-    // Never wait for or blank on API calls.
-    const baselineProv = buildProvisioningDisplay(KNOWN_BASELINE_HEALTH);
-    containerEl.innerHTML = buildStaticAdminShellHtml(baselineProv, requestedClusterId);
-    bindAdminHandlers(containerEl, requestedClusterId);
-
-    // STEP 3: Fetch authenticated /api/rag/health asynchronously and update in place.
-    try {
-      const health = await apiFetchJson("/api/rag/health", {
-        method: "GET",
-        signal: controller.signal,
-      });
-      if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
-        return;
-      }
-      applyHealthState(health);
-      const prov = buildProvisioningDisplay(health);
-      applyProvisioningToDom(containerEl, health, prov);
-
-      let configs = [];
-      let docs = [];
-      if (prov.schemaProvisioned) {
-        try {
-          const docUrl = `/api/rag/documents${
-            requestedClusterId ? `?cluster_id=${encodeURIComponent(requestedClusterId)}` : ""
-          }`;
-          const [cfgRes, docRes] = await Promise.all([
-            apiFetchJson("/api/rag/embedding-configs", {
-              method: "GET",
-              signal: controller.signal,
-            }),
-            apiFetchJson(docUrl, {
-              method: "GET",
-              signal: controller.signal,
-            }),
-          ]);
-          if (reqSeq !== state.adminRequestSeq || getActiveClusterId() !== requestedClusterId) {
-            return;
-          }
-          configs = Array.isArray(cfgRes) ? cfgRes : [];
-          docs = Array.isArray(docRes) ? docRes : [];
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-          const notice = containerEl.querySelector("#ragStatusNotice");
-          if (notice) {
-            notice.className = "kvi-rag-state kvi-rag-state--error";
-            notice.textContent = sanitizeClientError(err, "Unable to load RAG data.");
-          }
-        }
-      }
-
-      state.cachedConfigs = configs;
-      state.cachedDocuments = docs;
-      renderTablesInPlace(containerEl, configs, docs, prov.schemaProvisioned);
-      bindAdminHandlers(containerEl, requestedClusterId);
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (reqSeq !== state.adminRequestSeq) return;
-      // STEP 5: Preserve ALL 6 sections — update ONLY the status notice banner.
-      const notice = containerEl.querySelector("#ragStatusNotice");
-      if (notice) {
-        notice.className = "kvi-rag-state kvi-rag-state--error";
-        notice.textContent = sanitizeClientError(
-          err,
-          "Live RAG status check failed. Displaying baseline provisioning status."
-        );
-      }
-      setControlsDisabled(containerEl, true);
-    } finally {
-      if (state.adminAbortController === controller) {
-        state.adminAbortController = null;
-      }
+      state.adminAbortController = null;
     }
   }
 
@@ -1142,6 +1213,7 @@
     renderAssistantCitations,
     renderInvestigationSection,
     renderAdminRagPage,
+    cancelAdminRagRender,
     buildProvisioningDisplay,
     buildStaticAdminShellHtml,
   };
