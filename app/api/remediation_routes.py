@@ -654,14 +654,19 @@ def execute_proposal(
         "delete_all_pods",
         "delete_pod",
         "delete_deployment",
+        "restart_deployment",
     ):
         raise HTTPException(
             status_code=400,
             detail="This action is not supported by the Executor.",
         )
 
-    enforce_approval_ttl(proposal)
-    enforce_deletion_rate_limit(db, proposal)
+    is_restart = proposal.action == "restart_deployment"
+    enforce_approval_ttl(proposal, strict=is_restart)
+    if is_restart:
+        enforce_action_rate_limit(db, proposal)
+    else:
+        enforce_deletion_rate_limit(db, proposal)
 
     def notify_requester(
         event_type: str,
@@ -699,11 +704,21 @@ def execute_proposal(
             detail="Executor configuration is unavailable.",
         )
 
-    executor_endpoint = (
-        "/execute/deployment-deletion"
-        if proposal.action == "delete_deployment"
-        else "/execute/pod-deletion"
-    )
+    if proposal.action == "delete_deployment":
+        executor_endpoint = "/execute/deployment-deletion"
+    elif proposal.action == "restart_deployment":
+        executor_endpoint = "/execute/deployment-restart"
+    else:
+        executor_endpoint = "/execute/pod-deletion"
+
+    request_timeout = 30.0
+    if proposal.action == "restart_deployment":
+        try:
+            request_timeout = max(
+                30.0, float(os.getenv("EXECUTOR_PHASE4_TIMEOUT_SECONDS", "150"))
+            )
+        except ValueError:
+            request_timeout = 150.0
 
     try:
         response = httpx.post(
@@ -716,7 +731,7 @@ def execute_proposal(
                 "proposal_id": proposal_id,
                 "confirmed": True,
             },
-            timeout=30.0,
+            timeout=request_timeout,
         )
 
         if response.is_error:

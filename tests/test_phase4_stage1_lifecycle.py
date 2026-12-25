@@ -205,8 +205,11 @@ class TestPhase4Stage1SecurityContracts(unittest.TestCase):
         self.assertIn("approval_stage = 2", src)
         self.assertIn("/proposals/{proposal_id}/rollback-proposal", src)
         self.assertIn("verify_approval_binding(", src)
-        # Stage 1 must NOT enable Phase 4 execution yet
-        self.assertIn('"delete_all_pods",\n        "delete_pod",\n        "delete_deployment",', src)
+        # Stage 2 enables restart_deployment only; scale/rollback/patch stay disabled
+        self.assertIn('"restart_deployment",', src)
+        self.assertNotIn('"scale_deployment",\n    ):', src)
+        self.assertNotIn('"rollback_deployment",\n    ):', src)
+        self.assertNotIn('"patch_deployment",\n    ):', src)
 
     def test_database_migration_offline_sql_and_least_privilege_grants(self):
         mig = MIGRATION_PATH.read_text(encoding="utf-8")

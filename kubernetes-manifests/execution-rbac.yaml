@@ -24,6 +24,7 @@ rules:
       - deployments
     verbs:
       - get
+      - patch
       - delete
 
 ---

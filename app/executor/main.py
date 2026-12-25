@@ -26,19 +26,32 @@ from app.database import (
     UserClusterBinding,
 )
 
+from datetime import datetime, timezone
+
 from app.services.blast_radius import (
+    enforce_action_rate_limit,
     enforce_approval_ttl,
     enforce_deletion_rate_limit,
     verify_target_uid,
+)
+from app.services.remediation_lifecycle import (
+    AuditPersistenceError,
+    build_pre_state_snapshot,
+)
+from app.executor.verification import (
+    extract_deployment_snapshot,
+    verify_deployment_rollout,
 )
 from app.executor.service import (
     ExecutionValidationError,
     claim_proposal_for_execution,
     complete_proposal_execution,
     load_approved_deployment_deletion_proposal,
+    load_approved_phase4_proposal,
     load_approved_pod_deletion_proposal,
     load_approved_single_pod_deletion_proposal,
     record_execution_audit,
+    record_proposal_verification_result,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -137,6 +150,11 @@ class PodDeletionRequest(BaseModel):
     confirmed: bool
 
 class DeploymentDeletionRequest(BaseModel):
+    proposal_id: int = Field(gt=0)
+    confirmed: bool
+
+
+class DeploymentRestartRequest(BaseModel):
     proposal_id: int = Field(gt=0)
     confirmed: bool
 
@@ -698,4 +716,217 @@ def execute_deployment_deletion(
         "namespace": proposal.namespace,
         "resource_name": proposal.resource_name,
         "deleted_deployment": proposal.resource_name,
+    }
+
+
+@app.post("/execute/deployment-restart")
+def execute_deployment_restart(
+    request: DeploymentRestartRequest,
+    _: None = Depends(verify_executor_token),
+    authenticated_user_token: str | None = Header(
+        default=None,
+        alias="X-Authenticated-User-Token",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Execute a two-stage approved Deployment rollout restart with verification."""
+    user = verify_authenticated_user(
+        user_token=authenticated_user_token,
+        db=db,
+    )
+
+    try:
+        proposal = load_approved_phase4_proposal(
+            db=db,
+            proposal_id=request.proposal_id,
+            confirmed=request.confirmed,
+            expected_action="restart_deployment",
+        )
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    enforce_unprotected_namespace(getattr(proposal, "namespace", None))
+    enforce_executor_cluster_binding(db, user, proposal)
+    enforce_approval_ttl(proposal, strict=True)
+    enforce_action_rate_limit(db, proposal)
+
+    try:
+        claim_proposal_for_execution(db=db, proposal_id=proposal.id)
+    except ExecutionValidationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type="execution_started",
+            outcome="started",
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_kind": proposal.resource_kind,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "approval_binding_hash": getattr(proposal, "approval_binding_hash", None),
+            },
+        )
+    except AuditPersistenceError as exc:
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    restarted_at = datetime.now(timezone.utc).isoformat()
+    pre_state: dict = {}
+
+    try:
+        apps_v1 = load_kubernetes_apps_client()
+        live_dep = apps_v1.read_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+        )
+        verify_target_uid(proposal, live_dep.metadata.uid, required=True)
+
+        pre_snap = extract_deployment_snapshot(live_dep)
+        pre_state = build_pre_state_snapshot(
+            resource_kind="Deployment",
+            resource_name=proposal.resource_name,
+            namespace=proposal.namespace,
+            uid=str(live_dep.metadata.uid),
+            spec_summary={
+                "desired_replicas": pre_snap.get("desired_replicas"),
+                "available_replicas": pre_snap.get("available_replicas"),
+                "ready_replicas": pre_snap.get("ready_replicas"),
+                "generation": pre_snap.get("generation"),
+                "restarted_at": pre_snap.get("restarted_at"),
+            },
+            revision=pre_snap.get("revision"),
+        )
+        proposal.pre_state = pre_state
+        db.commit()
+
+        patch_body = {
+            "spec": {
+                "template": {
+                    "metadata": {
+                        "annotations": {
+                            "kubectl.kubernetes.io/restartedAt": restarted_at,
+                        }
+                    }
+                }
+            }
+        }
+        patched_dep = apps_v1.patch_namespaced_deployment(
+            name=proposal.resource_name,
+            namespace=proposal.namespace,
+            body=patch_body,
+        )
+        patched_gen = getattr(getattr(patched_dep, "metadata", None), "generation", None)
+        if patched_gen is None and pre_snap.get("generation") is not None:
+            patched_gen = int(pre_snap["generation"]) + 1
+
+        evidence = verify_deployment_rollout(
+            apps_v1,
+            proposal,
+            expected_uid=str(proposal.target_uid),
+            min_generation=patched_gen,
+            expected_restarted_at=restarted_at,
+        )
+    except (ApiException, HTTPException) as exc:
+        error_message = (
+            f"Kubernetes API error: {exc.reason}"
+            if isinstance(exc, ApiException)
+            else str(exc.detail)
+        )
+        logger.exception("Deployment restart failed for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={"error": error_message, "pre_state": pre_state},
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(
+            status_code=502,
+            detail="Kubernetes rejected the Deployment restart request.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Deployment restart failure for proposal %s", proposal.id)
+        complete_proposal_execution(db=db, proposal_id=proposal.id, execution_status="failed")
+        try:
+            record_execution_audit(
+                db=db,
+                proposal=proposal,
+                actor=user.username,
+                event_type="execution_failed",
+                outcome="failed",
+                details={"error": str(exc)[:500], "pre_state": pre_state},
+            )
+        except AuditPersistenceError as audit_exc:
+            raise HTTPException(status_code=500, detail=str(audit_exc)) from audit_exc
+        raise HTTPException(
+            status_code=500,
+            detail="Deployment restart execution failed.",
+        ) from exc
+
+    evidence_dict = evidence.to_dict()
+    record_proposal_verification_result(
+        db=db,
+        proposal_id=proposal.id,
+        outcome=evidence.outcome,
+        evidence=evidence_dict,
+    )
+
+    try:
+        record_execution_audit(
+            db=db,
+            proposal=proposal,
+            actor=user.username,
+            event_type=(
+                "verification_succeeded"
+                if evidence.outcome == "verified"
+                else "verification_failed"
+            ),
+            outcome=evidence.outcome,
+            details={
+                "action": proposal.action,
+                "namespace": proposal.namespace,
+                "resource_name": proposal.resource_name,
+                "target_uid": proposal.target_uid,
+                "restarted_at": restarted_at,
+                "pre_state": pre_state,
+                "verification": evidence_dict,
+            },
+        )
+    except AuditPersistenceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if evidence.outcome != "verified":
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "status": evidence.outcome,
+                "proposal_id": proposal.id,
+                "action": proposal.action,
+                "message": evidence.reason,
+                "verification": evidence_dict,
+            },
+        )
+
+    return {
+        "status": "succeeded",
+        "verification_status": evidence.outcome,
+        "proposal_id": proposal.id,
+        "action": proposal.action,
+        "namespace": proposal.namespace,
+        "resource_name": proposal.resource_name,
+        "restarted_at": restarted_at,
+        "pre_state": pre_state,
+        "verification": evidence_dict,
     }
