@@ -71,6 +71,11 @@
     summaryCounts: null,
     relatedItems: null,
     loadingRelated: false,
+    specialistFlagChecked: false,
+    multiAgentEnabled: false,
+    runningSpecialists: false,
+    specialistResult: null,
+    specialistError: "",
     modalOpen: false,
     modalError: "",
     submittingCreate: false,
@@ -191,6 +196,143 @@
     }
   }
 
+  async function checkMultiAgentStatus() {
+    if (state.specialistFlagChecked) return;
+    state.specialistFlagChecked = true;
+    try {
+      const resp = await apiFetch("/api/v1/ai-evolution/status");
+      if (!resp.ok) {
+        state.multiAgentEnabled = false;
+      } else {
+        const data = await resp.json();
+        state.multiAgentEnabled = Boolean(data?.feature_flags?.multi_agent_enabled);
+      }
+    } catch (_) {
+      state.multiAgentEnabled = false;
+    }
+    render();
+  }
+
+  async function runSpecialistDiagnosis() {
+    if (!state.multiAgentEnabled || !state.detail?.incident || state.runningSpecialists) return;
+    const inc = state.detail.incident;
+    state.runningSpecialists = true;
+    state.specialistError = "";
+    render();
+
+    const payload = {
+      cluster_id: state.clusterId,
+      namespace: inc.namespace || "default",
+      workload: inc.workload_name || inc.resource_name || inc.title || "unknown",
+      incident_type: "general",
+      symptom_codes: Array.isArray(inc.symptom_codes) ? inc.symptom_codes : [],
+      incident_id: inc.id,
+    };
+
+    try {
+      const resp = await apiFetch("/api/v1/ai-evolution/investigations/multi-agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.json().catch(() => ({}));
+        state.specialistError = errBody?.detail || `Specialist run failed (HTTP ${resp.status}).`;
+      } else {
+        state.specialistResult = await resp.json();
+        if (state.specialistResult?.persisted_investigation_id) {
+          await fetchIncidentDetail(inc.id, true);
+        }
+      }
+    } catch (err) {
+      state.specialistError = `Network error: ${err?.message || err}`;
+    } finally {
+      state.runningSpecialists = false;
+      render();
+    }
+  }
+
+  function renderSpecialistPanel() {
+    const flagBadge = state.multiAgentEnabled
+      ? `<span class="kvi-inc-badge status-resolved">Enabled</span>`
+      : `<span class="kvi-inc-badge">Disabled (AI_EVOLUTION_MULTI_AGENT_ENABLED=false)</span>`;
+
+    const res = state.specialistResult;
+    let bodyHtml = "";
+    if (state.specialistError) {
+      bodyHtml += `<div class="kvi-inc-banner error" style="margin-bottom:8px;">${esc(state.specialistError)}</div>`;
+    }
+    if (res) {
+      const execs = Array.isArray(res.specialist_executions) ? res.specialist_executions : [];
+      const conflicts = Array.isArray(res.conflicts) ? res.conflicts : [];
+      const findings = Array.isArray(res.findings) ? res.findings : [];
+      const confPct = Math.round(Number(res.confidence || 0) * 100);
+
+      bodyHtml += `
+        <div class="kvi-spec-strip" aria-label="Specialist execution statuses">
+          ${execs
+            .map(
+              (e) =>
+                `<span class="kvi-spec-pill st-${esc(e.status)}">${esc(e.specialist_id)}: ${esc(e.status)} (${esc(e.duration_ms)}ms, ${esc(e.evidence_items_collected)})</span>`
+            )
+            .join("")}
+        </div>
+        <div class="kvi-spec-diagnosis">
+          <div class="kvi-inc-badges" style="margin-bottom:6px;">
+            <span class="kvi-inc-badge">${esc(res.probable_root_cause_kind || "hypothesis")}</span>
+            <span class="kvi-inc-badge">Confidence: ${confPct}%</span>
+            <span class="kvi-inc-badge status-mitigating">Human verification required</span>
+            ${res.incomplete_evidence ? `<span class="kvi-inc-badge status-reopened">Incomplete evidence</span>` : ""}
+          </div>
+          <p style="margin:4px 0;"><strong>Unified Diagnosis:</strong> ${esc(res.probable_root_cause || "Insufficient evidence.")}</p>
+          <p class="kvi-inc-muted" style="margin:0;">${esc(res.confidence_justification || "")}</p>
+        </div>
+        ${conflicts.length
+          ? `<div style="margin-bottom:8px;"><strong>Disagreements (${conflicts.length})</strong>
+              ${conflicts
+                .map(
+                  (c) =>
+                    `<div class="kvi-spec-conflict"><strong>${esc(c.claim_key)}</strong> on ${esc(c.resource_identity)} — ${esc((c.specialists || []).join(", "))} (penalty: -${esc(c.confidence_penalty)})</div>`
+                )
+                .join("")}
+            </div>`
+          : ""}
+        ${findings.length
+          ? `<div><strong>Evidence Findings (${findings.length})</strong>
+              ${findings
+                .map(
+                  (f) => `
+                  <details class="kvi-spec-finding">
+                    <summary>${esc(f.specialist_id)} · ${esc(f.resource_kind || "Resource")} ${esc(f.resource_name || "")} · ${esc(f.severity || "info")} (${esc(f.evidence_freshness || "")})</summary>
+                    <div class="kvi-inc-muted" style="margin-top:4px;">
+                      UID: ${esc(f.resource_uid || "—")} · Op: ${esc(f.mcp_operation || "—")} · Observed: ${esc(formatDate(f.observation_timestamp))}
+                    </div>
+                    <p style="margin:4px 0;">${esc(f.description || "")}</p>
+                    <div class="kvi-inc-muted">Refs: ${esc((f.supporting_evidence_refs || []).join(", ") || "none")}</div>
+                  </details>`
+                )
+                .join("")}
+            </div>`
+          : ""}
+      `;
+    }
+
+    return `
+      <div class="kvi-spec-panel">
+        <div class="kvi-spec-header">
+          <div class="kvi-inc-badges">
+            <strong>Specialist Intelligence</strong>
+            ${flagBadge}
+          </div>
+          <button type="button" class="kvi-inc-btn primary" data-inc-action="run-specialists" ${!state.multiAgentEnabled || state.runningSpecialists ? "disabled" : ""}>
+            ${state.runningSpecialists ? "Running..." : "Run Specialist Diagnosis"}
+          </button>
+        </div>
+        ${bodyHtml || `<p class="kvi-inc-muted" style="margin:0;">Read-only five-specialist diagnosis (Workload, Logs/Events, Metrics, Network, Config). Runs only when enabled by feature flag.</p>`}
+      </div>
+    `;
+  }
+
   async function fetchIncidents() {
     if (!state.clusterId) {
       state.incidents = [];
@@ -259,6 +401,8 @@
     state.loadingDetail = true;
     state.eligibility = null;
     if (!preserveTab) {
+      state.specialistResult = null;
+      state.specialistError = "";
       state.detail = null;
       state.activeDetailTab = "overview";
     }
@@ -540,7 +684,7 @@
         </div>
       `;
     } else if (state.activeDetailTab === "investigations") {
-      tabHtml = investigations.length
+      tabHtml = renderSpecialistPanel() + (investigations.length
         ? investigations
             .map(
               (inv, idx) => `
@@ -551,7 +695,7 @@
               </div>`
             )
             .join("")
-        : `<p class="kvi-inc-muted">No investigations recorded for this incident.</p>`;
+        : `<p class="kvi-inc-muted">No investigations recorded for this incident.</p>`);
     } else if (state.activeDetailTab === "remediations") {
       tabHtml = remediations.length
         ? remediations
@@ -860,6 +1004,9 @@
     state.container.querySelectorAll("[data-inc-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.activeDetailTab = btn.dataset.incSubtab;
+        if (state.activeDetailTab === "investigations") {
+          checkMultiAgentStatus();
+        }
         if (state.activeDetailTab === "related" && state.selectedId && state.relatedItems === null && !state.loadingRelated) {
           fetchRelated(state.selectedId);
           return;
@@ -907,6 +1054,8 @@
             "Incident retracted.",
             true
           );
+        } else if (action === "run-specialists") {
+          runSpecialistDiagnosis();
         } else if (action === "check-eligibility") {
           checkKnowledgeEligibility();
         } else if (action === "promote-knowledge" && state.selectedId) {
