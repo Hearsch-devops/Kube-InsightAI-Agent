@@ -59,6 +59,10 @@ spec:
                 secretKeyRef:
                   name: kube-insightai-central-agent-db
                   key: CENTRAL_AGENT_DATABASE_URL
+            - name: RAG_BACKEND
+              value: "pgvector"
+            - name: RAG_PGVECTOR_ENABLED
+              value: "true"
             - name: EXECUTOR_URL
               value: "http://kube-insightaiv2-executor:8001"
             - name: EXECUTOR_TOKEN

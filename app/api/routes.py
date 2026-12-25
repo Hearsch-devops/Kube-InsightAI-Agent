@@ -405,6 +405,9 @@ async def chat(
             )
             target_cluster_id = str(target_cluster.id)
             target_connection_method = target_cluster.connection_method
+            caller_role = str(getattr(current_user, "role", "viewer") or "viewer")
+            from app.services.cluster_registry import get_user_cluster_ids
+            allowed_cluster_ids = [str(cid) for cid in get_user_cluster_ids(db, current_user)]
 
     except ClusterNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -432,6 +435,8 @@ async def chat(
                         "question": request.message,
                         "cluster_id": target_cluster_id,
                         "user_id": current_user.id,
+                        "user_role": caller_role,
+                        "allowed_cluster_ids": allowed_cluster_ids,
                     }
                 )
 
