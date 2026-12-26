@@ -477,9 +477,12 @@ class EmbeddingProviderClient:
             else f"{self.api_endpoint}/embeddings"
         )
         headers = _build_auth_headers(self._api_token, self.auth_header)
+        from app.security.egress_policy import sanitize_texts_for_egress
+
+        sanitized_texts, _ = sanitize_texts_for_egress(texts, provider=self.provider_type)
         body: dict[str, Any] = {
             "model": self.model_id,
-            "input": texts,
+            "input": sanitized_texts,
             "dimensions": self.dimensions,
         }
 

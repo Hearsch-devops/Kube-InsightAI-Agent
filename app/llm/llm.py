@@ -22,6 +22,7 @@ from app.llm.resilience import (
     get_circuit_breaker,
     is_retryable_provider_error,
 )
+from app.security.egress_policy import apply_egress_policy
 from app.monitoring.llm_metrics import (
     LLM_REQUESTS,
     LLM_INPUT_TOKENS,
@@ -591,10 +592,11 @@ class FailoverChatModel:
             for pos, (orig_idx, label, model, breaker, lease) in enumerate(candidates):
                 selected_pos = pos
                 try:
+                    sanitized_input, _ = apply_egress_policy(input_data, kind="llm", provider=label)
                     result = (
-                        model.invoke(input_data, config=config, **kwargs)
+                        model.invoke(sanitized_input, config=config, **kwargs)
                         if config is not None
-                        else model.invoke(input_data, **kwargs)
+                        else model.invoke(sanitized_input, **kwargs)
                     )
                 except Exception as exc:
                     if not is_retryable_provider_error(exc):
@@ -640,10 +642,11 @@ class FailoverChatModel:
             for pos, (orig_idx, label, model, breaker, lease) in enumerate(candidates):
                 selected_pos = pos
                 try:
+                    sanitized_input, _ = apply_egress_policy(input_data, kind="llm", provider=label)
                     result = await (
-                        model.ainvoke(input_data, config=config, **kwargs)
+                        model.ainvoke(sanitized_input, config=config, **kwargs)
                         if config is not None
-                        else model.ainvoke(input_data, **kwargs)
+                        else model.ainvoke(sanitized_input, **kwargs)
                     )
                 except Exception as exc:
                     if not is_retryable_provider_error(exc):
@@ -688,6 +691,43 @@ class FailoverChatModel:
         return FailoverChatModel(
             [(label, model.with_structured_output(schema, **kwargs)) for label, model in self._targets]
         )
+
+
+class _EgressGuardedChatModel:
+    """Thin proxy enforcing outbound egress policy on primary-only chat models."""
+
+    def __init__(self, model: Any, provider_label: str) -> None:
+        self._model = model
+        self._provider_label = provider_label
+
+    def invoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
+        sanitized_input, _ = apply_egress_policy(
+            input_data, kind="llm", provider=self._provider_label
+        )
+        if config is not None:
+            return self._model.invoke(sanitized_input, config=config, **kwargs)
+        return self._model.invoke(sanitized_input, **kwargs)
+
+    async def ainvoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
+        sanitized_input, _ = apply_egress_policy(
+            input_data, kind="llm", provider=self._provider_label
+        )
+        if config is not None:
+            return await self._model.ainvoke(sanitized_input, config=config, **kwargs)
+        return await self._model.ainvoke(sanitized_input, **kwargs)
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "_EgressGuardedChatModel":
+        return _EgressGuardedChatModel(
+            self._model.bind_tools(tools, **kwargs), self._provider_label
+        )
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> "_EgressGuardedChatModel":
+        return _EgressGuardedChatModel(
+            self._model.with_structured_output(schema, **kwargs), self._provider_label
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._model, name)
 
 
 def get_chat_model() -> ChatOpenAI | FailoverChatModel:
@@ -738,7 +778,7 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
     )
 
     if not fallback_cfgs:
-        return primary_model
+        return _EgressGuardedChatModel(primary_model, _provider_label(primary_cfg))
 
     targets: list[tuple[str, Any]] = [(_provider_label(primary_cfg), primary_model)]
     for fb_cfg in fallback_cfgs:
@@ -762,7 +802,7 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
             )
 
     if len(targets) == 1:
-        return primary_model
+        return _EgressGuardedChatModel(primary_model, _provider_label(primary_cfg))
     return FailoverChatModel(targets)
 
 
