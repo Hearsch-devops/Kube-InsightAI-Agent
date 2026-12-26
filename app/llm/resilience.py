@@ -137,6 +137,68 @@ class ProbeLease:
     token: int | None = None
 
 
+@dataclass(frozen=True)
+class BreakerTransitionEvent:
+    """Immutable ordered state-transition event emitted OUTSIDE breaker locks."""
+
+    kind: str
+    provider: str
+    state: str
+    generation: int
+    seq: int
+    is_trip_to_open: bool = False
+
+
+@dataclass(frozen=True)
+class BreakerProbeEvent:
+    """Immutable half-open probe lifecycle event emitted OUTSIDE breaker locks."""
+
+    kind: str
+    provider: str
+    event: str  # "admitted" | "denied" | "recovered" | "reopened" | "released"
+
+
+_observer_lock = Lock()
+_breaker_observer: Callable[[BreakerTransitionEvent], None] | None = None
+_probe_observer: Callable[[BreakerProbeEvent], None] | None = None
+
+
+def set_breaker_observer(callback: Callable[[BreakerTransitionEvent], None] | None) -> None:
+    """Register or clear the process-local state-transition observer."""
+    global _breaker_observer
+    with _observer_lock:
+        _breaker_observer = callback
+
+
+def set_probe_observer(callback: Callable[[BreakerProbeEvent], None] | None) -> None:
+    """Register or clear the process-local half-open probe observer."""
+    global _probe_observer
+    with _observer_lock:
+        _probe_observer = callback
+
+
+def _emit_transition(event: BreakerTransitionEvent) -> None:
+    with _observer_lock:
+        cb = _breaker_observer
+    if cb is None:
+        return
+    try:
+        cb(event)
+    except Exception:
+        pass
+
+
+def _emit_probe(event: BreakerProbeEvent) -> None:
+    with _observer_lock:
+        cb = _probe_observer
+    if cb is None:
+        return
+    try:
+        cb(event)
+    except Exception:
+        pass
+
+
 class AllProvidersOpenError(RuntimeError):
     """Raised when every configured provider is unavailable (OPEN or actively probing)."""
 
@@ -207,44 +269,89 @@ class ProviderCircuitBreaker:
     failure_threshold: int = field(default_factory=default_failure_threshold)
     reset_seconds: float = field(default_factory=default_reset_seconds)
     clock: Callable[[], float] = time.monotonic
+    kind: str = "llm"
+    provider_key: str = ""
+    generation: int = 0
 
     def __post_init__(self) -> None:
         self.failure_threshold = max(1, int(self.failure_threshold))
         self.reset_seconds = max(0.0, float(self.reset_seconds))
+        if not self.provider_key:
+            if ":" in self.name:
+                parsed_kind, parsed_provider = self.name.split(":", 1)
+                self.kind = parsed_kind or self.kind
+                self.provider_key = parsed_provider
+            else:
+                self.provider_key = self.name
         self._lock = Lock()
         self._state: str = "closed"
         self._consecutive_failures: int = 0
         self._opened_at: float | None = None
         self._half_open_probe_token: int | None = None
         self._probe_seq: int = 0
+        self._transition_seq: int = 0
+
+    def _make_transition_event_locked(self, *, is_trip_to_open: bool = False) -> BreakerTransitionEvent:
+        self._transition_seq += 1
+        return BreakerTransitionEvent(
+            kind=self.kind,
+            provider=self.provider_key,
+            state=self._state,
+            generation=self.generation,
+            seq=self._transition_seq,
+            is_trip_to_open=is_trip_to_open,
+        )
+
+    def _initial_event(self) -> BreakerTransitionEvent:
+        with self._lock:
+            return BreakerTransitionEvent(
+                kind=self.kind,
+                provider=self.provider_key,
+                state=self._state,
+                generation=self.generation,
+                seq=self._transition_seq,
+                is_trip_to_open=False,
+            )
 
     @property
     def state(self) -> str:
+        transition: BreakerTransitionEvent | None = None
         with self._lock:
-            self._maybe_transition_to_half_open_locked()
-            return self._state
+            transition = self._maybe_transition_to_half_open_locked()
+            current = self._state
+        if transition is not None:
+            _emit_transition(transition)
+        return current
 
-    def _maybe_transition_to_half_open_locked(self) -> None:
+    def _maybe_transition_to_half_open_locked(self) -> BreakerTransitionEvent | None:
         if self._state == "open" and self._opened_at is not None:
             if self.clock() - self._opened_at >= self.reset_seconds:
                 self._state = "half_open"
                 self._half_open_probe_token = None
+                return self._make_transition_event_locked(is_trip_to_open=False)
+        return None
 
     def snapshot(self) -> dict[str, Any]:
         """Return a consistent locked snapshot of current breaker state."""
+        transition: BreakerTransitionEvent | None = None
         with self._lock:
-            self._maybe_transition_to_half_open_locked()
+            transition = self._maybe_transition_to_half_open_locked()
             retry_after: float | None = None
             if self._state == "open" and self._opened_at is not None:
                 elapsed = self.clock() - self._opened_at
                 retry_after = max(0.0, self.reset_seconds - elapsed)
-            return {
+            snap = {
                 "state": self._state,
                 "opened_at": self._opened_at,
                 "reset_seconds": self.reset_seconds,
                 "probe_in_flight": self._half_open_probe_token is not None,
                 "retry_after_seconds": retry_after,
+                "generation": self.generation,
+                "transition_seq": self._transition_seq,
             }
+        if transition is not None:
+            _emit_transition(transition)
+        return snap
 
     def acquire_request(self) -> ProbeLease:
         """Attempt to acquire admission.
@@ -254,18 +361,29 @@ class ProviderCircuitBreaker:
         monotonic ``token``; concurrent callers receive ``allowed=False``.
         In ``open`` state, denies admission.
         """
+        transition: BreakerTransitionEvent | None = None
+        probe_event: str | None = None
         with self._lock:
-            self._maybe_transition_to_half_open_locked()
+            transition = self._maybe_transition_to_half_open_locked()
             if self._state == "closed":
-                return ProbeLease(allowed=True, is_half_open_probe=False, token=None)
-            if self._state == "half_open":
+                lease = ProbeLease(allowed=True, is_half_open_probe=False, token=None)
+            elif self._state == "half_open":
                 if self._half_open_probe_token is None:
                     self._probe_seq += 1
                     token = self._probe_seq
                     self._half_open_probe_token = token
-                    return ProbeLease(allowed=True, is_half_open_probe=True, token=token)
-                return ProbeLease(allowed=False, is_half_open_probe=False, token=None)
-            return ProbeLease(allowed=False, is_half_open_probe=False, token=None)
+                    probe_event = "admitted"
+                    lease = ProbeLease(allowed=True, is_half_open_probe=True, token=token)
+                else:
+                    probe_event = "denied"
+                    lease = ProbeLease(allowed=False, is_half_open_probe=False, token=None)
+            else:
+                lease = ProbeLease(allowed=False, is_half_open_probe=False, token=None)
+        if transition is not None:
+            _emit_transition(transition)
+        if probe_event is not None:
+            _emit_probe(BreakerProbeEvent(kind=self.kind, provider=self.provider_key, event=probe_event))
+        return lease
 
     def allow_request(self) -> bool:
         """Backwards-compatible boolean admission helper."""
@@ -277,21 +395,34 @@ class ProviderCircuitBreaker:
         In ``half_open`` state, only the caller holding the active probe
         ``token`` may transition the breaker back to ``closed``.
         """
+        transitions: list[BreakerTransitionEvent] = []
+        probe_event: str | None = None
         with self._lock:
-            self._maybe_transition_to_half_open_locked()
+            maybe = self._maybe_transition_to_half_open_locked()
+            if maybe is not None:
+                transitions.append(maybe)
             if self._state == "half_open":
                 if token is None or token != self._half_open_probe_token:
-                    return False
-                self._half_open_probe_token = None
+                    result = False
+                else:
+                    self._half_open_probe_token = None
+                    self._consecutive_failures = 0
+                    self._opened_at = None
+                    self._state = "closed"
+                    transitions.append(self._make_transition_event_locked(is_trip_to_open=False))
+                    probe_event = "recovered"
+                    result = True
+            elif self._state == "closed":
                 self._consecutive_failures = 0
-                self._opened_at = None
-                self._state = "closed"
-                return True
-            if self._state == "closed":
-                self._consecutive_failures = 0
-                return True
-            # Already OPEN: stale success must not silently reset an OPEN circuit.
-            return False
+                result = True
+            else:
+                # Already OPEN: stale success must not silently reset an OPEN circuit.
+                result = False
+        for ev in transitions:
+            _emit_transition(ev)
+        if probe_event is not None:
+            _emit_probe(BreakerProbeEvent(kind=self.kind, provider=self.provider_key, event=probe_event))
+        return result
 
     def record_failure(self, token: int | None = None) -> bool:
         """Record a retryable upstream failure.
@@ -300,25 +431,40 @@ class ProviderCircuitBreaker:
         In ``half_open`` state, only the active probe ``token`` may re-open it.
         In ``open`` state, does not increment ``_consecutive_failures``.
         """
+        transitions: list[BreakerTransitionEvent] = []
+        probe_event: str | None = None
         with self._lock:
-            self._maybe_transition_to_half_open_locked()
+            maybe = self._maybe_transition_to_half_open_locked()
+            if maybe is not None:
+                transitions.append(maybe)
             if self._state == "half_open":
                 if token is None or token != self._half_open_probe_token:
-                    return False
-                self._half_open_probe_token = None
-                self._state = "open"
-                self._opened_at = self.clock()
-                self._consecutive_failures = self.failure_threshold
-                return True
-            if self._state == "open":
-                return False
-            self._consecutive_failures += 1
-            if self._consecutive_failures >= self.failure_threshold:
-                self._state = "open"
-                self._opened_at = self.clock()
-                self._half_open_probe_token = None
-                return True
-            return False
+                    result = False
+                else:
+                    self._half_open_probe_token = None
+                    self._state = "open"
+                    self._opened_at = self.clock()
+                    self._consecutive_failures = self.failure_threshold
+                    transitions.append(self._make_transition_event_locked(is_trip_to_open=True))
+                    probe_event = "reopened"
+                    result = True
+            elif self._state == "open":
+                result = False
+            else:
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= self.failure_threshold:
+                    self._state = "open"
+                    self._opened_at = self.clock()
+                    self._half_open_probe_token = None
+                    transitions.append(self._make_transition_event_locked(is_trip_to_open=True))
+                    result = True
+                else:
+                    result = False
+        for ev in transitions:
+            _emit_transition(ev)
+        if probe_event is not None:
+            _emit_probe(BreakerProbeEvent(kind=self.kind, provider=self.provider_key, event=probe_event))
+        return result
 
     def release_probe(self, token: int | None) -> bool:
         """Release an active HALF_OPEN probe lease owned by ``token``.
@@ -329,11 +475,14 @@ class ProviderCircuitBreaker:
         """
         if token is None:
             return False
+        released = False
         with self._lock:
             if self._state == "half_open" and self._half_open_probe_token == token:
                 self._half_open_probe_token = None
-                return True
-            return False
+                released = True
+        if released:
+            _emit_probe(BreakerProbeEvent(kind=self.kind, provider=self.provider_key, event="released"))
+        return released
 
 
 class CircuitBreakerRegistry:
@@ -342,6 +491,7 @@ class CircuitBreakerRegistry:
     def __init__(self) -> None:
         self._lock = Lock()
         self._breakers: dict[tuple[str, str], ProviderCircuitBreaker] = {}
+        self._next_generation: int = 0
 
     def get(
         self,
@@ -352,11 +502,17 @@ class CircuitBreakerRegistry:
         reset_seconds: float | None = None,
     ) -> ProviderCircuitBreaker:
         key = (kind, provider_key)
+        created_event: BreakerTransitionEvent | None = None
         with self._lock:
             breaker = self._breakers.get(key)
             if breaker is None:
+                self._next_generation += 1
+                gen = self._next_generation
                 breaker = ProviderCircuitBreaker(
                     name=f"{kind}:{provider_key}",
+                    kind=kind,
+                    provider_key=provider_key,
+                    generation=gen,
                     failure_threshold=(
                         default_failure_threshold()
                         if failure_threshold is None
@@ -369,7 +525,10 @@ class CircuitBreakerRegistry:
                     ),
                 )
                 self._breakers[key] = breaker
-            return breaker
+                created_event = breaker._initial_event()
+        if created_event is not None:
+            _emit_transition(created_event)
+        return breaker
 
     def reset_all(self) -> None:
         with self._lock:

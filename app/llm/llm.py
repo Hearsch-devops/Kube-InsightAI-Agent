@@ -1,4 +1,5 @@
 
+import asyncio
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ from langchain_core.outputs import LLMResult
 
 from app.llm.auth import LLMAuth
 from app.llm.resilience import (
+    AllProvidersOpenError,
     build_all_providers_open_error,
     classify_error_reason,
     get_circuit_breaker,
@@ -28,7 +30,14 @@ from app.monitoring.llm_metrics import (
     LLM_REQUEST_DURATION,
     LLM_FAILOVERS,
     LLM_CIRCUIT_BREAKER_TRIPS,
+    classify_http_status_outcome,
+    install_resilience_observers,
+    record_failover_hop,
+    record_logical_outcome,
+    record_provider_request,
 )
+
+install_resilience_observers()
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +50,79 @@ MODEL = "models/gemini-2.5-flash"
 #MODEL_NAME = "models/gemini-embedding-001"
 
 
-_http_clients: dict[tuple[str, str, str, float], httpx.Client | httpx.AsyncClient] = {}
+_http_clients: dict[tuple[str, str, str, float, str, str], httpx.Client | httpx.AsyncClient] = {}
+
+
+def _classify_transport_exception(exc: BaseException) -> str:
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+        return "timeout"
+    if isinstance(exc, (httpx.ConnectError, httpx.RemoteProtocolError, ConnectionError)):
+        return "connection_error"
+    return "transport_error"
+
+
+class _ObservedHTTPTransport(httpx.BaseTransport):
+    """Sync HTTPX transport wrapper recording exact upstream HTTP attempts and latency."""
+
+    def __init__(self, inner: httpx.BaseTransport, *, kind: str, provider: str, role: str) -> None:
+        self._inner = inner
+        self._kind = kind
+        self._provider = provider
+        self._role = role
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        start = time.monotonic()
+        outcome = "transport_error"
+        try:
+            response = self._inner.handle_request(request)
+            outcome = classify_http_status_outcome(response.status_code)
+            return response
+        except Exception as exc:
+            outcome = _classify_transport_exception(exc)
+            raise
+        finally:
+            record_provider_request(
+                kind=self._kind,
+                provider=self._provider,
+                role=self._role,
+                outcome=outcome,
+                duration_seconds=time.monotonic() - start,
+            )
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+class _ObservedAsyncHTTPTransport(httpx.AsyncBaseTransport):
+    """Async HTTPX transport wrapper recording exact upstream HTTP attempts and latency."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport, *, kind: str, provider: str, role: str) -> None:
+        self._inner = inner
+        self._kind = kind
+        self._provider = provider
+        self._role = role
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        start = time.monotonic()
+        outcome = "transport_error"
+        try:
+            response = await self._inner.handle_async_request(request)
+            outcome = classify_http_status_outcome(response.status_code)
+            return response
+        except Exception as exc:
+            outcome = _classify_transport_exception(exc)
+            raise
+        finally:
+            record_provider_request(
+                kind=self._kind,
+                provider=self._provider,
+                role=self._role,
+                outcome=outcome,
+                duration_seconds=time.monotonic() - start,
+            )
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
 _http_clients_lock = Lock()
 
 
@@ -160,15 +241,24 @@ def _get_http_client(
     header_value: str,
     asynchronous: bool = False,
     timeout_seconds: float | None = None,
+    provider_label: str = "unknown",
+    role: str = "primary",
 ) -> httpx.Client | httpx.AsyncClient:
-    """Return a reusable HTTPX client with explicit timeout and zero transport retries."""
+    """Return a reusable HTTPX client with explicit timeout, retries=0, and wire-level metrics."""
 
     effective_timeout = (
         default_llm_timeout_seconds()
         if timeout_seconds is None
         else max(1.0, float(timeout_seconds))
     )
-    key = (header_name, header_value, "async" if asynchronous else "sync", effective_timeout)
+    key = (
+        header_name,
+        header_value,
+        "async" if asynchronous else "sync",
+        effective_timeout,
+        provider_label,
+        role,
+    )
 
     with _http_clients_lock:
         client = _http_clients.get(key)
@@ -178,18 +268,30 @@ def _get_http_client(
             timeout = _build_httpx_timeout(effective_timeout)
 
             if asynchronous:
+                transport = _ObservedAsyncHTTPTransport(
+                    httpx.AsyncHTTPTransport(retries=0),
+                    kind="llm",
+                    provider=provider_label,
+                    role=role,
+                )
                 client = httpx.AsyncClient(
                     auth=auth,
                     trust_env=True,
                     timeout=timeout,
-                    transport=httpx.AsyncHTTPTransport(retries=0),
+                    transport=transport,
                 )
             else:
+                transport = _ObservedHTTPTransport(
+                    httpx.HTTPTransport(retries=0),
+                    kind="llm",
+                    provider=provider_label,
+                    role=role,
+                )
                 client = httpx.Client(
                     auth=auth,
                     trust_env=True,
                     timeout=timeout,
-                    transport=httpx.HTTPTransport(retries=0),
+                    transport=transport,
                 )
 
             _http_clients[key] = client
@@ -247,22 +349,18 @@ def _record_failover_metric(
     to_provider: str,
     reason: str,
 ) -> None:
-    try:
-        LLM_FAILOVERS.labels(
-            kind=kind,
-            from_provider=from_provider,
-            to_provider=to_provider,
-            reason=reason,
-        ).inc()
-    except Exception:
-        pass
+    record_failover_hop(
+        kind=kind,
+        from_provider=from_provider,
+        to_provider=to_provider,
+        reason=reason,
+    )
 
 
 def _record_breaker_trip_metric(kind: str, provider: str) -> None:
-    try:
-        LLM_CIRCUIT_BREAKER_TRIPS.labels(kind=kind, provider=provider).inc()
-    except Exception:
-        pass
+    # Trip increments are emitted by the ordered resilience observer callback
+    # on authoritative transitions into OPEN (no duplicate increments here).
+    return None
 
 
 def _provider_label(config: dict[str, Any]) -> str:
@@ -348,6 +446,7 @@ def _build_chat_model_from_config(
     *,
     timeout: float | None = None,
     max_retries: int | None = None,
+    role: str = "primary",
 ) -> ChatOpenAI:
     provider = config["provider"]
     model = config["model"]
@@ -374,6 +473,11 @@ def _build_chat_model_from_config(
         else max(0, int(max_retries))
     )
 
+    obs_provider = "legacy_llmfoundry" if config.get("_legacy") else str(config.get("provider") or "unknown")
+    auth_header = config.get("auth_header", "Authorization: Bearer")
+    auth_headers = _build_auth_headers(auth_header, api_token)
+    header_name, header_value = next(iter(auth_headers.items()))
+
     if config.get("_legacy"):
         return ChatOpenAI(
             model=model,
@@ -383,11 +487,22 @@ def _build_chat_model_from_config(
             timeout=effective_timeout,
             max_retries=effective_max_retries,
             callbacks=[metrics_callback],
+            http_client=_get_http_client(
+                header_name,
+                header_value,
+                timeout_seconds=effective_timeout,
+                provider_label=obs_provider,
+                role=role,
+            ),
+            http_async_client=_get_http_client(
+                header_name,
+                header_value,
+                asynchronous=True,
+                timeout_seconds=effective_timeout,
+                provider_label=obs_provider,
+                role=role,
+            ),
         )
-
-    auth_header = config.get("auth_header", "Authorization: Bearer")
-    auth_headers = _build_auth_headers(auth_header, api_token)
-    header_name, header_value = next(iter(auth_headers.items()))
 
     model_kwargs: dict[str, Any] = {
         "model": model,
@@ -396,12 +511,20 @@ def _build_chat_model_from_config(
         "timeout": effective_timeout,
         "max_retries": effective_max_retries,
         "callbacks": [metrics_callback],
-        "http_client": _get_http_client(header_name, header_value, timeout_seconds=effective_timeout),
+        "http_client": _get_http_client(
+            header_name,
+            header_value,
+            timeout_seconds=effective_timeout,
+            provider_label=obs_provider,
+            role=role,
+        ),
         "http_async_client": _get_http_client(
             header_name,
             header_value,
             asynchronous=True,
             timeout_seconds=effective_timeout,
+            provider_label=obs_provider,
+            role=role,
         ),
     }
 
@@ -459,11 +582,13 @@ class FailoverChatModel:
             _record_failover_metric("llm", label, next_label, reason)
 
     def invoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
-        candidates = self._acquire_candidates()
+        logical_outcome: str | None = None
+        candidates: list[tuple[int, str, Any, Any, Any]] = []
         last_exc: BaseException | None = None
         selected_pos: int | None = None
         try:
-            for pos, (_idx, label, model, breaker, lease) in enumerate(candidates):
+            candidates = self._acquire_candidates()
+            for pos, (orig_idx, label, model, breaker, lease) in enumerate(candidates):
                 selected_pos = pos
                 try:
                     result = (
@@ -474,27 +599,45 @@ class FailoverChatModel:
                 except Exception as exc:
                     if not is_retryable_provider_error(exc):
                         breaker.release_probe(lease.token)
+                        logical_outcome = "non_retryable_failure"
                         raise
                     last_exc = exc
                     self._handle_retryable_failure(label, exc, breaker, lease, candidates, pos)
                 else:
                     breaker.record_success(token=lease.token)
+                    logical_outcome = "primary_success" if orig_idx == 0 else "fallback_success"
                     return result
                 finally:
                     breaker.release_probe(lease.token)
+            logical_outcome = "all_failed"
+            assert last_exc is not None
+            raise last_exc
+        except AllProvidersOpenError:
+            logical_outcome = "all_providers_open"
+            raise
+        except asyncio.CancelledError:
+            logical_outcome = "cancelled"
+            raise
+        except Exception:
+            if logical_outcome is None:
+                logical_outcome = "internal_error"
+            raise
         finally:
             start_release = 0 if selected_pos is None else selected_pos + 1
             for _idx, _label, _model, breaker, lease in candidates[start_release:]:
                 breaker.release_probe(lease.token)
-        assert last_exc is not None
-        raise last_exc
+            if logical_outcome is None:
+                logical_outcome = "internal_error"
+            record_logical_outcome(kind="llm", outcome=logical_outcome)
 
     async def ainvoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
-        candidates = self._acquire_candidates()
+        logical_outcome: str | None = None
+        candidates: list[tuple[int, str, Any, Any, Any]] = []
         last_exc: BaseException | None = None
         selected_pos: int | None = None
         try:
-            for pos, (_idx, label, model, breaker, lease) in enumerate(candidates):
+            candidates = self._acquire_candidates()
+            for pos, (orig_idx, label, model, breaker, lease) in enumerate(candidates):
                 selected_pos = pos
                 try:
                     result = await (
@@ -505,20 +648,36 @@ class FailoverChatModel:
                 except Exception as exc:
                     if not is_retryable_provider_error(exc):
                         breaker.release_probe(lease.token)
+                        logical_outcome = "non_retryable_failure"
                         raise
                     last_exc = exc
                     self._handle_retryable_failure(label, exc, breaker, lease, candidates, pos)
                 else:
                     breaker.record_success(token=lease.token)
+                    logical_outcome = "primary_success" if orig_idx == 0 else "fallback_success"
                     return result
                 finally:
                     breaker.release_probe(lease.token)
+            logical_outcome = "all_failed"
+            assert last_exc is not None
+            raise last_exc
+        except AllProvidersOpenError:
+            logical_outcome = "all_providers_open"
+            raise
+        except asyncio.CancelledError:
+            logical_outcome = "cancelled"
+            raise
+        except Exception:
+            if logical_outcome is None:
+                logical_outcome = "internal_error"
+            raise
         finally:
             start_release = 0 if selected_pos is None else selected_pos + 1
             for _idx, _label, _model, breaker, lease in candidates[start_release:]:
                 breaker.release_probe(lease.token)
-        assert last_exc is not None
-        raise last_exc
+            if logical_outcome is None:
+                logical_outcome = "internal_error"
+            record_logical_outcome(kind="llm", outcome=logical_outcome)
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "FailoverChatModel":
         return FailoverChatModel(
@@ -575,6 +734,7 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
         primary_cfg,
         timeout=timeout_seconds,
         max_retries=max_retries,
+        role="primary",
     )
 
     if not fallback_cfgs:
@@ -590,6 +750,7 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
                         fb_cfg,
                         timeout=timeout_seconds,
                         max_retries=max_retries,
+                        role="fallback",
                     ),
                 )
             )
