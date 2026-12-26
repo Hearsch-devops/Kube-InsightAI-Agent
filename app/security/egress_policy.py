@@ -24,18 +24,17 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-try:
-    from app.rag.security import redact_sensitive_text
-except ModuleNotFoundError:
-    import importlib.util as _ilu
-    from pathlib import Path as _Path
+# Load app/rag/security.py directly without executing app/rag/__init__.py,
+# which eagerly imports embeddings and app/database.py (requiring DATABASE_URL).
+import importlib.util as _ilu
+from pathlib import Path as _Path
 
-    _sec_path = _Path(__file__).resolve().parent.parent / "rag" / "security.py"
-    _spec = _ilu.spec_from_file_location("_kube_insightai_rag_security", _sec_path)
-    assert _spec is not None and _spec.loader is not None
-    _mod = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(_mod)
-    redact_sensitive_text = _mod.redact_sensitive_text
+_sec_path = _Path(__file__).resolve().parent.parent / "rag" / "security.py"
+_spec = _ilu.spec_from_file_location("_kube_insightai_rag_security", _sec_path)
+assert _spec is not None and _spec.loader is not None
+_mod = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+redact_sensitive_text = _mod.redact_sensitive_text
 
 logger = logging.getLogger(__name__)
 
