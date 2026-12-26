@@ -26,6 +26,8 @@ from app.llm.resilience import (
     get_circuit_breaker,
     is_retryable_provider_error,
     reset_circuit_breakers,
+    set_breaker_observer,
+    set_probe_observer,
 )
 try:
     from app.rag.pg_embedding_service import (
@@ -109,6 +111,9 @@ def _load_real_llm_failover_symbols():
     tree = ast.parse(source, filename=str(LLM_PY_PATH))
 
     wanted_defs = {
+        "_classify_transport_exception",
+        "_ObservedHTTPTransport",
+        "_ObservedAsyncHTTPTransport",
         "_record_failover_metric",
         "_record_breaker_trip_metric",
         "default_llm_timeout_seconds",
@@ -123,26 +128,50 @@ def _load_real_llm_failover_symbols():
         if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in wanted_defs
     ]
 
-    try:
-        from app.monitoring.llm_metrics import LLM_CIRCUIT_BREAKER_TRIPS, LLM_FAILOVERS
+    import time as _time
 
+    try:
+        from app.monitoring.llm_metrics import (
+            LLM_CIRCUIT_BREAKER_TRIPS,
+            LLM_FAILOVERS,
+            classify_http_status_outcome,
+            install_resilience_observers,
+            record_failover_hop,
+            record_logical_outcome,
+            record_provider_request,
+        )
+
+        install_resilience_observers()
         real_metrics = True
     except ModuleNotFoundError:
         LLM_FAILOVERS = _FakeCounter()
         LLM_CIRCUIT_BREAKER_TRIPS = _FakeCounter()
+        classify_http_status_outcome = lambda code: "http_2xx" if 200 <= code <= 299 else ("http_429" if code == 429 else ("http_5xx" if 500 <= code <= 599 else "http_4xx_other"))
+        record_provider_request = lambda **kw: None
+        record_logical_outcome = lambda **kw: None
+        record_failover_hop = lambda kind, from_provider, to_provider, reason, **kw: LLM_FAILOVERS.labels(
+            kind=kind, from_provider=from_provider, to_provider=to_provider, reason=reason
+        ).inc()
         real_metrics = False
 
     ns = {
         "os": os,
+        "asyncio": asyncio,
+        "time": _time,
         "httpx": httpx,
         "Lock": threading.Lock,
         "LLMAuth": lambda name, val: httpx.BasicAuth("u", "p"),
         "_http_clients": {},
         "_http_clients_lock": threading.Lock(),
+        "AllProvidersOpenError": AllProvidersOpenError,
         "get_circuit_breaker": get_circuit_breaker,
         "build_all_providers_open_error": build_all_providers_open_error,
         "is_retryable_provider_error": is_retryable_provider_error,
         "classify_error_reason": classify_error_reason,
+        "classify_http_status_outcome": classify_http_status_outcome,
+        "record_provider_request": record_provider_request,
+        "record_failover_hop": record_failover_hop,
+        "record_logical_outcome": record_logical_outcome,
         "LLM_FAILOVERS": LLM_FAILOVERS,
         "LLM_CIRCUIT_BREAKER_TRIPS": LLM_CIRCUIT_BREAKER_TRIPS,
         "logger": types.SimpleNamespace(warning=lambda *a, **kw: None, debug=lambda *a, **kw: None),
@@ -155,6 +184,8 @@ def _load_real_llm_failover_symbols():
 def _counter_val(counter, **labels) -> float:
     if isinstance(counter, _FakeCounter):
         return counter.value(**labels)
+    if hasattr(counter, "get_value"):
+        return float(counter.get_value(**labels))
     return float(counter.labels(**labels)._value.get())
 
 
@@ -370,23 +401,23 @@ class TestFailoverChatModelStageA(unittest.TestCase):
 
         primary = _FakeChatModel("m1", fail_429)
         fallback = _FakeChatModel("m2", lambda p: types.SimpleNamespace(content=f"fb:{p}"))
-        wrapper = self.FailoverChatModel([("p1:m1", primary), ("p2:m2", fallback)])
+        wrapper = self.FailoverChatModel([("primary", primary), ("fallback-1", fallback)])
 
         before_fo = _counter_val(
-            self.failovers, kind="llm", from_provider="p1:m1", to_provider="p2:m2", reason="http_429"
+            self.failovers, kind="llm", from_provider="primary", to_provider="fallback-1", reason="http_429"
         )
-        before_trip = _counter_val(self.trips, kind="llm", provider="p1:m1")
+        before_trip = _counter_val(self.trips, kind="llm", provider="primary")
 
         with patch.dict(os.environ, {"AI_CB_FAILURE_THRESHOLD": "1", "AI_CB_RESET_SECONDS": "60"}):
             out1 = wrapper.invoke("hello")
             self.assertEqual(out1.content, "fb:hello")
             self.assertEqual(
                 _counter_val(
-                    self.failovers, kind="llm", from_provider="p1:m1", to_provider="p2:m2", reason="http_429"
+                    self.failovers, kind="llm", from_provider="primary", to_provider="fallback-1", reason="http_429"
                 ),
                 before_fo + 1.0,
             )
-            self.assertEqual(_counter_val(self.trips, kind="llm", provider="p1:m1"), before_trip + 1.0)
+            self.assertEqual(_counter_val(self.trips, kind="llm", provider="primary"), before_trip + 1.0)
 
             # Second call skips primary (OPEN).
             out2 = asyncio.run(wrapper.ainvoke("world"))
@@ -395,14 +426,14 @@ class TestFailoverChatModelStageA(unittest.TestCase):
             self.assertEqual(fallback.calls, 2)
 
             # Trip fallback breaker too -> AllProvidersOpenError with 0 extra upstream calls.
-            fb_breaker = get_circuit_breaker("llm", "p2:m2")
+            fb_breaker = get_circuit_breaker("llm", "fallback-1")
             fb_breaker.record_failure()
             with self.assertRaises(AllProvidersOpenError):
                 wrapper.invoke("blocked")
             self.assertEqual(primary.calls, 1)
             self.assertEqual(fallback.calls, 2)
             # Trip count did NOT double-increment on denied all-open call.
-            self.assertEqual(_counter_val(self.trips, kind="llm", provider="p1:m1"), before_trip + 1.0)
+            self.assertEqual(_counter_val(self.trips, kind="llm", provider="primary"), before_trip + 1.0)
 
     def test_async_cancellation_during_half_open_probe_releases_lease(self):
         primary_cb = get_circuit_breaker("llm", "p_cancel:m1")
@@ -469,8 +500,10 @@ class TestFailoverChatModelStageA(unittest.TestCase):
             self.assertEqual(sync_client.timeout.read, 12.0)
             self.assertEqual(sync_client.timeout.connect, 5.0)
             self.assertEqual(async_client.timeout.read, 12.0)
-            self.assertEqual(sync_client._transport._pool._retries, 0)
-            self.assertEqual(async_client._transport._pool._retries, 0)
+            inner_sync = getattr(sync_client._transport, '_inner', sync_client._transport)
+            self.assertEqual(inner_sync._pool._retries, 0)
+            inner_async = getattr(async_client._transport, '_inner', async_client._transport)
+            self.assertEqual(inner_async._pool._retries, 0)
         finally:
             sync_client.close()
             asyncio.run(async_client.aclose())
