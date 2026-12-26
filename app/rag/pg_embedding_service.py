@@ -48,6 +48,119 @@ RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 class EmbeddingServiceError(RuntimeError):
     """Safe, credential-free error raised for embedding provider or config failures."""
 
+    def __init__(self, message: str, *, retryable: bool | None = None) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
+@dataclass(frozen=True)
+class EmbeddingSpaceIdentity:
+    """Pinned embedding-space identity required before mixing fallback vectors.
+
+    Matching model name strings and dimensions alone do NOT prove identical
+    vector spaces. All five fields must be present and match field-for-field.
+    """
+
+    provider_model: str
+    checkpoint_version: str
+    tokenizer_preprocessing: str
+    dimensions: int
+    normalization: str
+
+    def validate(self, *, label: str = "embedding space identity") -> None:
+        for field_name in (
+            "provider_model",
+            "checkpoint_version",
+            "tokenizer_preprocessing",
+            "normalization",
+        ):
+            val = getattr(self, field_name)
+            if not isinstance(val, str) or not val.strip():
+                raise EmbeddingServiceError(
+                    f"Missing or invalid '{field_name}' in {label}.",
+                    retryable=False,
+                )
+        if isinstance(self.dimensions, bool) or not isinstance(self.dimensions, int) or self.dimensions <= 0:
+            raise EmbeddingServiceError(
+                f"Invalid 'dimensions' in {label}.",
+                retryable=False,
+            )
+
+    def matches(self, other: "EmbeddingSpaceIdentity") -> bool:
+        return (
+            _canonical_model_name(self.provider_model) == _canonical_model_name(other.provider_model)
+            and self.checkpoint_version.strip() == other.checkpoint_version.strip()
+            and self.tokenizer_preprocessing.strip() == other.tokenizer_preprocessing.strip()
+            and int(self.dimensions) == int(other.dimensions)
+            and self.normalization.strip().lower() == other.normalization.strip().lower()
+        )
+
+
+def parse_embedding_space_identity(
+    raw: Any,
+    *,
+    label: str = "embedding_space_identity",
+) -> EmbeddingSpaceIdentity:
+    """Parse and strictly validate a pinned ``EmbeddingSpaceIdentity`` mapping."""
+    if not isinstance(raw, dict):
+        raise EmbeddingServiceError(
+            f"Missing or invalid {label}: must be a JSON object with pinned provenance.",
+            retryable=False,
+        )
+    dims_raw = raw.get("dimensions")
+    if isinstance(dims_raw, bool):
+        raise EmbeddingServiceError(
+            f"Invalid 'dimensions' in {label}.",
+            retryable=False,
+        )
+    try:
+        dims = int(dims_raw)
+    except (TypeError, ValueError) as exc:
+        raise EmbeddingServiceError(
+            f"Invalid 'dimensions' in {label}.",
+            retryable=False,
+        ) from exc
+
+    identity = EmbeddingSpaceIdentity(
+        provider_model=str(raw.get("provider_model") or "").strip(),
+        checkpoint_version=str(raw.get("checkpoint_version") or "").strip(),
+        tokenizer_preprocessing=str(raw.get("tokenizer_preprocessing") or "").strip(),
+        dimensions=dims,
+        normalization=str(raw.get("normalization") or "").strip(),
+    )
+    identity.validate(label=label)
+    return identity
+
+
+def load_primary_embedding_space_identity(
+    *,
+    raw_json: str | None = None,
+) -> EmbeddingSpaceIdentity | None:
+    """Load operator-pinned primary embedding-space identity from environment.
+
+    Returns ``None`` only when unset. Raises ``EmbeddingServiceError(retryable=False)``
+    if set to invalid JSON or missing any required provenance field.
+    """
+    raw = (
+        os.getenv("EMBEDDING_PRIMARY_SPACE_IDENTITY_JSON")
+        if raw_json is None
+        else raw_json
+    ) or ""
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise EmbeddingServiceError(
+            "Invalid EMBEDDING_PRIMARY_SPACE_IDENTITY_JSON configuration.",
+            retryable=False,
+        ) from exc
+    return parse_embedding_space_identity(
+        parsed,
+        label="EMBEDDING_PRIMARY_SPACE_IDENTITY_JSON",
+    )
+
 
 @dataclass(frozen=True)
 class EmbeddingModelDecision:
@@ -107,12 +220,20 @@ def validate_embedding_response_payload(
         raise EmbeddingServiceError("Malformed embedding response payload.")
 
     resp_model = payload.get("model")
-    if expected_model and resp_model and str(resp_model) != expected_model:
-        # Allow suffix match (e.g. 'gemini-embedding-001' vs 'models/gemini-embedding-001')
-        if str(resp_model).split("/")[-1] != expected_model.split("/")[-1]:
+    if expected_model:
+        if resp_model is None or not str(resp_model).strip():
             raise EmbeddingServiceError(
-                f"Embedding model mismatch: expected '{expected_model}', got '{resp_model}'."
+                "Embedding response is missing required 'model' field.",
+                retryable=False,
             )
+        resp_model_str = str(resp_model).strip()
+        if resp_model_str != expected_model:
+            # Allow suffix match (e.g. 'gemini-embedding-001' vs 'models/gemini-embedding-001')
+            if resp_model_str.split("/")[-1] != expected_model.split("/")[-1]:
+                raise EmbeddingServiceError(
+                    f"Embedding model mismatch: expected '{expected_model}', got '{resp_model_str}'.",
+                    retryable=False,
+                )
 
     items = payload.get("data")
     if not isinstance(items, list) or len(items) != expected_count:
@@ -175,6 +296,7 @@ class EmbeddingProviderClient:
         max_retries: int = DEFAULT_MAX_RETRIES,
         backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
         http_post: Callable[..., Any] | None = None,
+        space_identity: EmbeddingSpaceIdentity | None = None,
     ) -> None:
         ptype = (provider_type or "").strip().lower()
         if ptype not in SUPPORTED_PROVIDER_TYPES:
@@ -197,14 +319,25 @@ class EmbeddingProviderClient:
         self.timeout_seconds = timeout_seconds
         self.max_retries = max(0, int(max_retries))
         self.backoff_seconds = max(0.0, float(backoff_seconds))
+        if space_identity is not None:
+            space_identity.validate(label="EmbeddingProviderClient.space_identity")
         self._http_post = http_post
+        self.space_identity = space_identity
 
     def _post_json(self, url: str, headers: dict[str, str], body: dict[str, Any]) -> Any:
         if self._http_post is not None:
             return self._http_post(url, headers=headers, json=body, timeout=self.timeout_seconds)
         import httpx  # lazy import so offline tests need zero httpx overhead
 
-        return httpx.post(url, headers=headers, json=body, timeout=self.timeout_seconds)
+        timeout = httpx.Timeout(
+            connect=min(5.0, float(self.timeout_seconds)),
+            read=float(self.timeout_seconds),
+            write=float(self.timeout_seconds),
+            pool=min(5.0, float(self.timeout_seconds)),
+        )
+        transport = httpx.HTTPTransport(retries=0)
+        with httpx.Client(timeout=timeout, transport=transport, trust_env=True) as client:
+            return client.post(url, headers=headers, json=body)
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -232,10 +365,11 @@ class EmbeddingProviderClient:
                     if attempt < self.max_retries:
                         time.sleep(self.backoff_seconds * (2 ** attempt))
                         continue
-                    raise EmbeddingServiceError(last_err)
+                    raise EmbeddingServiceError(last_err, retryable=True)
                 if status_code >= 400:
                     raise EmbeddingServiceError(
-                        f"Embedding provider rejected request (HTTP {status_code})."
+                        f"Embedding provider rejected request (HTTP {status_code}).",
+                        retryable=False,
                     )
                 payload = resp.json()
                 return validate_embedding_response_payload(
@@ -252,8 +386,9 @@ class EmbeddingProviderClient:
                     time.sleep(self.backoff_seconds * (2 ** attempt))
                     continue
                 raise EmbeddingServiceError(
-                    f"Embedding provider request failed after {self.max_retries + 1} attempts: {last_err}"
-                ) from None
+                    f"Embedding provider request failed after {self.max_retries + 1} attempts: {last_err}",
+                    retryable=None,
+                ) from exc
 
         raise EmbeddingServiceError(f"Embedding provider request failed: {last_err}")
 
@@ -409,12 +544,18 @@ def load_compatible_embedding_fallbacks(
     primary_model_id: str,
     primary_dimensions: int,
     primary_endpoint: str,
+    primary_space_identity: EmbeddingSpaceIdentity | None = None,
     raw_json: str | None = None,
+    max_retries: int = 0,
 ) -> list[EmbeddingProviderClient]:
-    """Load Option A embedding fallback clients that match the primary model and dims.
+    """Load Option A embedding fallback clients that match primary model, dims, and space identity.
 
-    Entries with a different canonical ``model_id`` or ``dimensions`` are refused
-    to prevent mixing incompatible vector spaces in ``pgvector``.
+    Fail-closed contract:
+      - If ``EMBEDDING_FALLBACK_PROVIDERS_JSON`` is invalid JSON or not a list, raises.
+      - If any fallback is configured and ``primary_space_identity`` is missing/unverified, raises.
+      - If any fallback entry is invalid, missing credentials, missing/unverified
+        ``embedding_space_identity``, or incompatible with the primary, raises rather
+        than silently skipping and proceeding as though the fallback set were valid.
     """
     raw = (os.getenv("EMBEDDING_FALLBACK_PROVIDERS_JSON") if raw_json is None else raw_json) or ""
     raw = raw.strip()
@@ -423,67 +564,115 @@ def load_compatible_embedding_fallbacks(
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:
-        logger.warning("Invalid EMBEDDING_FALLBACK_PROVIDERS_JSON: %s", exc)
-        return []
+        raise EmbeddingServiceError(
+            "Invalid EMBEDDING_FALLBACK_PROVIDERS_JSON configuration.",
+            retryable=False,
+        ) from exc
     if not isinstance(parsed, list):
-        logger.warning("EMBEDDING_FALLBACK_PROVIDERS_JSON must be a JSON list.")
+        raise EmbeddingServiceError(
+            "EMBEDDING_FALLBACK_PROVIDERS_JSON must be a JSON list.",
+            retryable=False,
+        )
+    if not parsed:
         return []
 
+    if primary_space_identity is None:
+        raise EmbeddingServiceError(
+            "Embedding fallbacks are configured, but primary EmbeddingSpaceIdentity "
+            "is missing or unverified; refusing fallback configuration (fail closed).",
+            retryable=False,
+        )
+    primary_space_identity.validate(label="primary EmbeddingSpaceIdentity")
+
     primary_canon = _canonical_model_name(primary_model_id)
+    if _canonical_model_name(primary_space_identity.provider_model) != primary_canon:
+        raise EmbeddingServiceError(
+            "Primary EmbeddingSpaceIdentity provider_model does not match primary model_id.",
+            retryable=False,
+        )
+    if int(primary_space_identity.dimensions) != int(primary_dimensions):
+        raise EmbeddingServiceError(
+            "Primary EmbeddingSpaceIdentity dimensions do not match primary dimensions.",
+            retryable=False,
+        )
+
     primary_ep = (primary_endpoint or "").rstrip("/").lower()
     seen_endpoints = {primary_ep}
     clients: list[EmbeddingProviderClient] = []
 
     for idx, entry in enumerate(parsed):
         if not isinstance(entry, dict):
-            logger.warning("Skipping non-object embedding fallback entry at index %d.", idx)
-            continue
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} must be a JSON object.",
+                retryable=False,
+            )
         fb_model = str(entry.get("model_id") or "").strip()
         fb_dims_raw = entry.get("dimensions")
+        if isinstance(fb_dims_raw, bool):
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} has invalid dimensions.",
+                retryable=False,
+            )
         try:
             fb_dims = int(fb_dims_raw)
-        except (TypeError, ValueError):
-            logger.warning("Skipping embedding fallback entry %d: invalid dimensions.", idx)
-            continue
+        except (TypeError, ValueError) as exc:
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} has invalid dimensions.",
+                retryable=False,
+            ) from exc
 
         if _canonical_model_name(fb_model) != primary_canon or fb_dims != int(primary_dimensions):
-            logger.warning(
-                "Refusing incompatible embedding fallback entry %d: "
-                "expected model=%s dims=%d, got model=%s dims=%d.",
-                idx,
-                primary_model_id,
-                primary_dimensions,
-                fb_model,
-                fb_dims,
+            raise EmbeddingServiceError(
+                f"Refusing incompatible embedding fallback entry {idx}: "
+                f"expected model={primary_model_id} dims={primary_dimensions}, "
+                f"got model={fb_model} dims={fb_dims}.",
+                retryable=False,
             )
-            continue
+
+        fb_identity = parse_embedding_space_identity(
+            entry.get("embedding_space_identity"),
+            label=f"embedding fallback entry {idx} embedding_space_identity",
+        )
+        if not primary_space_identity.matches(fb_identity):
+            raise EmbeddingServiceError(
+                f"Refusing embedding fallback entry {idx}: embedding_space_identity "
+                "does not match primary pinned provenance.",
+                retryable=False,
+            )
 
         endpoint = str(entry.get("api_endpoint") or "").strip()
         ep_norm = endpoint.rstrip("/").lower()
-        if not endpoint or ep_norm in seen_endpoints:
-            continue
+        if not endpoint:
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} is missing api_endpoint.",
+                retryable=False,
+            )
+        if ep_norm in seen_endpoints:
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} duplicates an existing endpoint.",
+                retryable=False,
+            )
 
         api_token = str(entry.get("api_token") or "").strip()
         token_env = str(entry.get("api_token_env") or "").strip()
         if not api_token and token_env:
             api_token = (os.getenv(token_env) or "").strip()
         if not api_token:
-            logger.warning("Skipping embedding fallback entry %d: missing API token.", idx)
-            continue
-
-        try:
-            client = EmbeddingProviderClient(
-                provider_type=str(entry.get("provider_type") or RECOMMENDED_EMBEDDING_PROVIDER),
-                model_id=fb_model,
-                dimensions=fb_dims,
-                api_endpoint=endpoint,
-                api_token=api_token,
-                auth_header=str(entry.get("auth_header") or "Authorization: Bearer"),
+            raise EmbeddingServiceError(
+                f"Embedding fallback entry {idx} is missing API token configuration.",
+                retryable=False,
             )
-        except EmbeddingServiceError as exc:
-            logger.warning("Skipping invalid embedding fallback entry %d: %s", idx, exc)
-            continue
 
+        client = EmbeddingProviderClient(
+            provider_type=str(entry.get("provider_type") or RECOMMENDED_EMBEDDING_PROVIDER),
+            model_id=fb_model,
+            dimensions=fb_dims,
+            api_endpoint=endpoint,
+            api_token=api_token,
+            auth_header=str(entry.get("auth_header") or "Authorization: Bearer"),
+            max_retries=max_retries,
+            space_identity=fb_identity,
+        )
         seen_endpoints.add(ep_norm)
         clients.append(client)
 
@@ -491,36 +680,77 @@ def load_compatible_embedding_fallbacks(
 
 
 class FailoverEmbeddingClient:
-    """Ordered embedding client wrapper with circuit breaking and strict vector compatibility."""
+    """Ordered embedding client wrapper with circuit breaking, probe ownership, and strict vector compatibility."""
 
     def __init__(self, targets: list[tuple[str, EmbeddingProviderClient]]) -> None:
         if not targets:
-            raise EmbeddingServiceError("FailoverEmbeddingClient requires at least one client.")
+            raise EmbeddingServiceError("FailoverEmbeddingClient requires at least one client.", retryable=False)
         primary = targets[0][1]
+        if len(targets) > 1:
+            if primary.space_identity is None:
+                raise EmbeddingServiceError(
+                    "FailoverEmbeddingClient requires a pinned primary space_identity "
+                    "when fallbacks are configured.",
+                    retryable=False,
+                )
+            primary.space_identity.validate(label="primary space_identity")
+
         for label, client in targets[1:]:
             if _canonical_model_name(client.model_id) != _canonical_model_name(primary.model_id):
                 raise EmbeddingServiceError(
-                    f"Incompatible fallback embedding model '{client.model_id}' for '{label}'."
+                    f"Incompatible fallback embedding model '{client.model_id}' for '{label}'.",
+                    retryable=False,
                 )
             if int(client.dimensions) != int(primary.dimensions):
                 raise EmbeddingServiceError(
-                    f"Incompatible fallback embedding dimensions {client.dimensions} for '{label}'."
+                    f"Incompatible fallback embedding dimensions {client.dimensions} for '{label}'.",
+                    retryable=False,
                 )
+            if client.space_identity is None:
+                raise EmbeddingServiceError(
+                    f"Missing pinned space_identity for fallback embedding provider '{label}'.",
+                    retryable=False,
+                )
+            client.space_identity.validate(label=f"fallback '{label}' space_identity")
+            if not primary.space_identity.matches(client.space_identity):
+                raise EmbeddingServiceError(
+                    f"Incompatible fallback embedding space_identity for '{label}'.",
+                    retryable=False,
+                )
+            if client.max_retries > 0:
+                logger.warning(
+                    "Embedding fallback '%s' configured with max_retries=%d inside failover wrapper.",
+                    label,
+                    client.max_retries,
+                )
+
+        if len(targets) > 1 and primary.max_retries > 0:
+            logger.warning(
+                "Embedding primary '%s' configured with max_retries=%d inside failover wrapper.",
+                targets[0][0],
+                primary.max_retries,
+            )
 
         self._targets = targets
         self.provider_type = primary.provider_type
         self.model_id = primary.model_id
         self.dimensions = primary.dimensions
+        self.space_identity = primary.space_identity
 
-    def _candidate_indices(self) -> list[int]:
-        from app.llm.resilience import get_circuit_breaker
+    def _acquire_candidates(self) -> list[tuple[int, str, EmbeddingProviderClient, Any, Any]]:
+        from app.llm.resilience import build_all_providers_open_error, get_circuit_breaker
 
-        allowed = [
-            idx
-            for idx, (label, _client) in enumerate(self._targets)
-            if get_circuit_breaker("embedding", label).allow_request()
-        ]
-        return allowed if allowed else list(range(len(self._targets)))
+        candidates: list[tuple[int, str, EmbeddingProviderClient, Any, Any]] = []
+        entries: list[tuple[str, Any]] = []
+        for idx, (label, client) in enumerate(self._targets):
+            breaker = get_circuit_breaker("embedding", label)
+            entries.append((label, breaker))
+            lease = breaker.acquire_request()
+            if lease.allowed:
+                candidates.append((idx, label, client, breaker, lease))
+        if not candidates:
+            raise build_all_providers_open_error("embedding", entries)
+        return candidates
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -528,50 +758,63 @@ class FailoverEmbeddingClient:
 
         from app.llm.resilience import (
             classify_error_reason,
-            get_circuit_breaker,
             is_retryable_provider_error,
         )
 
-        candidates = self._candidate_indices()
+        candidates = self._acquire_candidates()
         last_exc: BaseException | None = None
-        for pos, idx in enumerate(candidates):
-            label, client = self._targets[idx]
-            try:
-                vectors = client.embed_texts(texts)
-                get_circuit_breaker("embedding", label).record_success()
-                return vectors
-            except Exception as exc:
-                if not is_retryable_provider_error(exc):
-                    raise
-                last_exc = exc
-                breaker = get_circuit_breaker("embedding", label)
-                if breaker.record_failure():
-                    logger.warning("Embedding circuit breaker opened for provider '%s'.", label)
-                    _record_embedding_breaker_trip(label)
-                if pos + 1 < len(candidates):
-                    next_label = self._targets[candidates[pos + 1]][0]
-                    reason = classify_error_reason(exc)
-                    logger.warning(
-                        "Embedding provider '%s' failed (%s); failing over to '%s'.",
-                        label,
-                        reason,
-                        next_label,
-                    )
-                    _record_embedding_failover(label, next_label, reason)
+        selected_pos: int | None = None
+        try:
+            for pos, (_idx, label, client, breaker, lease) in enumerate(candidates):
+                selected_pos = pos
+                try:
+                    vectors = client.embed_texts(texts)
+                except Exception as exc:
+                    if not is_retryable_provider_error(exc):
+                        breaker.release_probe(lease.token)
+                        raise
+                    last_exc = exc
+                    if breaker.record_failure(token=lease.token):
+                        logger.warning("Embedding circuit breaker opened for provider '%s'.", label)
+                        _record_embedding_breaker_trip(label)
+                    if pos + 1 < len(candidates):
+                        next_label = candidates[pos + 1][1]
+                        reason = classify_error_reason(exc)
+                        logger.warning(
+                            "Embedding provider '%s' failed (%s); failing over to '%s'.",
+                            label,
+                            reason,
+                            next_label,
+                        )
+                        _record_embedding_failover(label, next_label, reason)
+                else:
+                    breaker.record_success(token=lease.token)
+                    return vectors
+                finally:
+                    # Safe no-op if record_success/record_failure already transitioned state.
+                    breaker.release_probe(lease.token)
+        finally:
+            # Release any acquired HALF_OPEN probe leases for candidates never invoked
+            # (e.g., cancelled or exited early via non-retryable error).
+            start_release = 0 if selected_pos is None else selected_pos + 1
+            for _idx, _label, _client, breaker, lease in candidates[start_release:]:
+                breaker.release_probe(lease.token)
+
         assert last_exc is not None
         raise last_exc
 
     def embed_query(self, query: str) -> list[float]:
         if not query or not query.strip():
-            raise EmbeddingServiceError("Query text cannot be empty.")
+            raise EmbeddingServiceError("Query text cannot be empty.", retryable=False)
         return self.embed_texts([query.strip()])[0]
 
 
 def build_client_from_db(db: Any) -> EmbeddingProviderClient | FailoverEmbeddingClient:
     """Construct a runtime embedding client from the default DB row.
 
-    When compatible Option A fallbacks are configured via
-    ``EMBEDDING_FALLBACK_PROVIDERS_JSON`` (matching model and dimensions),
+    When fallbacks are configured via ``EMBEDDING_FALLBACK_PROVIDERS_JSON``,
+    requires a verified primary ``EmbeddingSpaceIdentity`` (fail closed), sets
+    per-target ``max_retries=0`` so failover is the sole retry budget, and
     wraps primary + fallbacks in ``FailoverEmbeddingClient``.
     """
     from app.llm.crypto import decrypt_api_token
@@ -579,9 +822,43 @@ def build_client_from_db(db: Any) -> EmbeddingProviderClient | FailoverEmbedding
     row = get_default_embedding_config_row(db)
     if not row.embedding_model_id or not row.embedding_dimensions:
         raise EmbeddingServiceError(
-            "Default embedding provider config is missing model_id or dimensions."
+            "Default embedding provider config is missing model_id or dimensions.",
+            retryable=False,
         )
     token = decrypt_api_token(row.encrypted_api_key)
+    raw_fallbacks = (os.getenv("EMBEDDING_FALLBACK_PROVIDERS_JSON") or "").strip()
+    primary_space_identity = load_primary_embedding_space_identity()
+
+    if not raw_fallbacks:
+        return EmbeddingProviderClient(
+            provider_type=row.provider_type,
+            model_id=row.embedding_model_id,
+            dimensions=int(row.embedding_dimensions),
+            api_endpoint=row.api_endpoint,
+            api_token=token,
+            auth_header=row.auth_header,
+            space_identity=primary_space_identity,
+        )
+
+    fallbacks = load_compatible_embedding_fallbacks(
+        primary_model_id=row.embedding_model_id,
+        primary_dimensions=int(row.embedding_dimensions),
+        primary_endpoint=row.api_endpoint,
+        primary_space_identity=primary_space_identity,
+        raw_json=raw_fallbacks,
+        max_retries=0,
+    )
+    if not fallbacks:
+        return EmbeddingProviderClient(
+            provider_type=row.provider_type,
+            model_id=row.embedding_model_id,
+            dimensions=int(row.embedding_dimensions),
+            api_endpoint=row.api_endpoint,
+            api_token=token,
+            auth_header=row.auth_header,
+            space_identity=primary_space_identity,
+        )
+
     primary = EmbeddingProviderClient(
         provider_type=row.provider_type,
         model_id=row.embedding_model_id,
@@ -589,15 +866,9 @@ def build_client_from_db(db: Any) -> EmbeddingProviderClient | FailoverEmbedding
         api_endpoint=row.api_endpoint,
         api_token=token,
         auth_header=row.auth_header,
+        max_retries=0,
+        space_identity=primary_space_identity,
     )
-    fallbacks = load_compatible_embedding_fallbacks(
-        primary_model_id=row.embedding_model_id,
-        primary_dimensions=int(row.embedding_dimensions),
-        primary_endpoint=row.api_endpoint,
-    )
-    if not fallbacks:
-        return primary
-
     targets: list[tuple[str, EmbeddingProviderClient]] = [
         (f"{row.provider_name or row.provider_type}:primary", primary)
     ]

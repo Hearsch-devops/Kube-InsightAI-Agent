@@ -15,6 +15,7 @@ from langchain_core.outputs import LLMResult
 
 from app.llm.auth import LLMAuth
 from app.llm.resilience import (
+    build_all_providers_open_error,
     classify_error_reason,
     get_circuit_breaker,
     is_retryable_provider_error,
@@ -40,7 +41,7 @@ MODEL = "models/gemini-2.5-flash"
 #MODEL_NAME = "models/gemini-embedding-001"
 
 
-_http_clients: dict[tuple[str, str], httpx.Client | httpx.AsyncClient] = {}
+_http_clients: dict[tuple[str, str, str, float], httpx.Client | httpx.AsyncClient] = {}
 _http_clients_lock = Lock()
 
 
@@ -122,30 +123,73 @@ class LLMMetricsCallback(BaseCallbackHandler):
             ).observe(time.monotonic() - start_time)
 
 
+def default_llm_timeout_seconds() -> float:
+    raw = (os.getenv("AI_LLM_TIMEOUT_SECONDS") or "").strip()
+    if not raw:
+        return 30.0
+    try:
+        return max(1.0, float(raw))
+    except ValueError:
+        logger.warning("Invalid float for AI_LLM_TIMEOUT_SECONDS=%r; using default 30.0", raw)
+        return 30.0
+
+
+def default_llm_max_retries() -> int:
+    raw = (os.getenv("AI_LLM_MAX_RETRIES") or "").strip()
+    if not raw:
+        return 0
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        logger.warning("Invalid int for AI_LLM_MAX_RETRIES=%r; using default 0", raw)
+        return 0
+
+
+def _build_httpx_timeout(timeout_seconds: float) -> httpx.Timeout:
+    t = max(1.0, float(timeout_seconds))
+    return httpx.Timeout(
+        connect=min(5.0, t),
+        read=t,
+        write=t,
+        pool=min(5.0, t),
+    )
+
+
 def _get_http_client(
     header_name: str,
     header_value: str,
     asynchronous: bool = False,
+    timeout_seconds: float | None = None,
 ) -> httpx.Client | httpx.AsyncClient:
-    """Return a reusable HTTPX client for the configured authentication."""
+    """Return a reusable HTTPX client with explicit timeout and zero transport retries."""
 
-    key = (header_name, header_value, "async" if asynchronous else "sync")
+    effective_timeout = (
+        default_llm_timeout_seconds()
+        if timeout_seconds is None
+        else max(1.0, float(timeout_seconds))
+    )
+    key = (header_name, header_value, "async" if asynchronous else "sync", effective_timeout)
 
     with _http_clients_lock:
         client = _http_clients.get(key)
 
         if client is None:
             auth = LLMAuth(header_name, header_value)
+            timeout = _build_httpx_timeout(effective_timeout)
 
             if asynchronous:
                 client = httpx.AsyncClient(
                     auth=auth,
                     trust_env=True,
+                    timeout=timeout,
+                    transport=httpx.AsyncHTTPTransport(retries=0),
                 )
             else:
                 client = httpx.Client(
                     auth=auth,
                     trust_env=True,
+                    timeout=timeout,
+                    transport=httpx.HTTPTransport(retries=0),
                 )
 
             _http_clients[key] = client
@@ -299,7 +343,12 @@ def _is_same_llm_target(a: dict[str, Any], b: dict[str, Any]) -> bool:
     )
 
 
-def _build_chat_model_from_config(config: dict[str, Any]) -> ChatOpenAI:
+def _build_chat_model_from_config(
+    config: dict[str, Any],
+    *,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+) -> ChatOpenAI:
     provider = config["provider"]
     model = config["model"]
     api_token = config["api_token"]
@@ -314,12 +363,25 @@ def _build_chat_model_from_config(config: dict[str, Any]) -> ChatOpenAI:
 
     metrics_callback = LLMMetricsCallback(model_name=model)
 
+    effective_timeout = (
+        default_llm_timeout_seconds()
+        if timeout is None
+        else max(1.0, float(timeout))
+    )
+    effective_max_retries = (
+        default_llm_max_retries()
+        if max_retries is None
+        else max(0, int(max_retries))
+    )
+
     if config.get("_legacy"):
         return ChatOpenAI(
             model=model,
             base_url=base_url,
             api_key=api_token,
             temperature=temperature,
+            timeout=effective_timeout,
+            max_retries=effective_max_retries,
             callbacks=[metrics_callback],
         )
 
@@ -331,9 +393,16 @@ def _build_chat_model_from_config(config: dict[str, Any]) -> ChatOpenAI:
         "model": model,
         "api_key": api_token,
         "temperature": temperature,
+        "timeout": effective_timeout,
+        "max_retries": effective_max_retries,
         "callbacks": [metrics_callback],
-        "http_client": _get_http_client(header_name, header_value),
-        "http_async_client": _get_http_client(header_name, header_value, asynchronous=True),
+        "http_client": _get_http_client(header_name, header_value, timeout_seconds=effective_timeout),
+        "http_async_client": _get_http_client(
+            header_name,
+            header_value,
+            asynchronous=True,
+            timeout_seconds=effective_timeout,
+        ),
     }
 
     if base_url:
@@ -343,7 +412,7 @@ def _build_chat_model_from_config(config: dict[str, Any]) -> ChatOpenAI:
 
 
 class FailoverChatModel:
-    """Chat-model wrapper providing ordered failover and per-provider circuit breaking."""
+    """Chat-model wrapper providing ordered failover and token-owned circuit breaking."""
 
     def __init__(self, targets: list[tuple[str, Any]]):
         if not targets:
@@ -353,29 +422,33 @@ class FailoverChatModel:
         self.model = getattr(primary_model, "model", targets[0][0])
         self.model_name = getattr(primary_model, "model_name", self.model)
 
-    def _candidate_indices(self) -> list[int]:
-        allowed = [
-            idx
-            for idx, (label, _model) in enumerate(self._targets)
-            if get_circuit_breaker("llm", label).allow_request()
-        ]
-        # If every circuit is open, still try all targets in order as a last resort.
-        return allowed if allowed else list(range(len(self._targets)))
+    def _acquire_candidates(self) -> list[tuple[int, str, Any, Any, Any]]:
+        candidates: list[tuple[int, str, Any, Any, Any]] = []
+        entries: list[tuple[str, Any]] = []
+        for idx, (label, model) in enumerate(self._targets):
+            breaker = get_circuit_breaker("llm", label)
+            entries.append((label, breaker))
+            lease = breaker.acquire_request()
+            if lease.allowed:
+                candidates.append((idx, label, model, breaker, lease))
+        if not candidates:
+            raise build_all_providers_open_error("llm", entries)
+        return candidates
 
     def _handle_retryable_failure(
         self,
-        idx: int,
         label: str,
         exc: BaseException,
-        candidates: list[int],
+        breaker: Any,
+        lease: Any,
+        candidates: list[tuple[int, str, Any, Any, Any]],
         pos: int,
     ) -> None:
-        breaker = get_circuit_breaker("llm", label)
-        if breaker.record_failure():
+        if breaker.record_failure(token=lease.token):
             logger.warning("LLM circuit breaker opened for provider '%s'.", label)
             _record_breaker_trip_metric("llm", label)
         if pos + 1 < len(candidates):
-            next_label = self._targets[candidates[pos + 1]][0]
+            next_label = candidates[pos + 1][1]
             reason = classify_error_reason(exc)
             logger.warning(
                 "LLM provider '%s' failed (%s); failing over to '%s'.",
@@ -386,36 +459,64 @@ class FailoverChatModel:
             _record_failover_metric("llm", label, next_label, reason)
 
     def invoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
-        candidates = self._candidate_indices()
+        candidates = self._acquire_candidates()
         last_exc: BaseException | None = None
-        for pos, idx in enumerate(candidates):
-            label, model = self._targets[idx]
-            try:
-                result = model.invoke(input_data, config=config, **kwargs) if config is not None else model.invoke(input_data, **kwargs)
-                get_circuit_breaker("llm", label).record_success()
-                return result
-            except Exception as exc:
-                if not is_retryable_provider_error(exc):
-                    raise
-                last_exc = exc
-                self._handle_retryable_failure(idx, label, exc, candidates, pos)
+        selected_pos: int | None = None
+        try:
+            for pos, (_idx, label, model, breaker, lease) in enumerate(candidates):
+                selected_pos = pos
+                try:
+                    result = (
+                        model.invoke(input_data, config=config, **kwargs)
+                        if config is not None
+                        else model.invoke(input_data, **kwargs)
+                    )
+                except Exception as exc:
+                    if not is_retryable_provider_error(exc):
+                        breaker.release_probe(lease.token)
+                        raise
+                    last_exc = exc
+                    self._handle_retryable_failure(label, exc, breaker, lease, candidates, pos)
+                else:
+                    breaker.record_success(token=lease.token)
+                    return result
+                finally:
+                    breaker.release_probe(lease.token)
+        finally:
+            start_release = 0 if selected_pos is None else selected_pos + 1
+            for _idx, _label, _model, breaker, lease in candidates[start_release:]:
+                breaker.release_probe(lease.token)
         assert last_exc is not None
         raise last_exc
 
     async def ainvoke(self, input_data: Any, config: Any = None, **kwargs: Any) -> Any:
-        candidates = self._candidate_indices()
+        candidates = self._acquire_candidates()
         last_exc: BaseException | None = None
-        for pos, idx in enumerate(candidates):
-            label, model = self._targets[idx]
-            try:
-                result = await (model.ainvoke(input_data, config=config, **kwargs) if config is not None else model.ainvoke(input_data, **kwargs))
-                get_circuit_breaker("llm", label).record_success()
-                return result
-            except Exception as exc:
-                if not is_retryable_provider_error(exc):
-                    raise
-                last_exc = exc
-                self._handle_retryable_failure(idx, label, exc, candidates, pos)
+        selected_pos: int | None = None
+        try:
+            for pos, (_idx, label, model, breaker, lease) in enumerate(candidates):
+                selected_pos = pos
+                try:
+                    result = await (
+                        model.ainvoke(input_data, config=config, **kwargs)
+                        if config is not None
+                        else model.ainvoke(input_data, **kwargs)
+                    )
+                except Exception as exc:
+                    if not is_retryable_provider_error(exc):
+                        breaker.release_probe(lease.token)
+                        raise
+                    last_exc = exc
+                    self._handle_retryable_failure(label, exc, breaker, lease, candidates, pos)
+                else:
+                    breaker.record_success(token=lease.token)
+                    return result
+                finally:
+                    breaker.release_probe(lease.token)
+        finally:
+            start_release = 0 if selected_pos is None else selected_pos + 1
+            for _idx, _label, _model, breaker, lease in candidates[start_release:]:
+                breaker.release_probe(lease.token)
         assert last_exc is not None
         raise last_exc
 
@@ -457,8 +558,6 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
             )
         raise ValueError("PROJECT_NAME is not configured.")
 
-    primary_model = _build_chat_model_from_config(primary_cfg)
-
     fallback_cfgs: list[dict[str, Any]] = []
     for candidate in _load_env_llm_fallbacks():
         if not _is_same_llm_target(primary_cfg, candidate) and all(
@@ -470,13 +569,30 @@ def get_chat_model() -> ChatOpenAI | FailoverChatModel:
         if all(not _is_same_llm_target(existing, legacy_cfg) for existing in fallback_cfgs):
             fallback_cfgs.append(legacy_cfg)
 
+    timeout_seconds = default_llm_timeout_seconds()
+    max_retries = default_llm_max_retries()
+    primary_model = _build_chat_model_from_config(
+        primary_cfg,
+        timeout=timeout_seconds,
+        max_retries=max_retries,
+    )
+
     if not fallback_cfgs:
         return primary_model
 
     targets: list[tuple[str, Any]] = [(_provider_label(primary_cfg), primary_model)]
     for fb_cfg in fallback_cfgs:
         try:
-            targets.append((_provider_label(fb_cfg), _build_chat_model_from_config(fb_cfg)))
+            targets.append(
+                (
+                    _provider_label(fb_cfg),
+                    _build_chat_model_from_config(
+                        fb_cfg,
+                        timeout=timeout_seconds,
+                        max_retries=max_retries,
+                    ),
+                )
+            )
         except Exception as exc:
             logger.warning(
                 "Skipping invalid fallback LLM provider '%s': %s",
