@@ -112,7 +112,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         window.KubeAuth.clearSession();
 
         if (assistantPanel) {
-            assistantPanel.classList.remove("open");
+            assistantPanel.classList.remove("open", "fullpage");
+            document.body.classList.remove("assistant-fullpage-open");
         }
 
         loginPassword.value = "";
@@ -337,17 +338,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     const assistantSendButton = document.getElementById("assistantSendButton");
     const assistantMessages = document.getElementById("assistantMessages");
 
-    // AI Assistant — Open and Close
+    // AI Assistant — Open (popup vs. full-page) and Close
+    function openAssistantPopup() {
+        if (!assistantPanel) return;
+        assistantPanel.classList.remove("fullpage");
+        assistantPanel.classList.add("open");
+        document.body.classList.remove("assistant-fullpage-open");
+    }
+
+    function openAssistantFullPage() {
+        if (!assistantPanel) return;
+        assistantPanel.classList.add("open", "fullpage");
+        document.body.classList.add("assistant-fullpage-open");
+    }
+
+    function closeAssistantPanel() {
+        if (!assistantPanel) return;
+        assistantPanel.classList.remove("open", "fullpage");
+        document.body.classList.remove("assistant-fullpage-open");
+    }
+
     if (assistantLauncher && assistantPanel) {
-        assistantLauncher.addEventListener("click", () => {
-            assistantPanel.classList.add("open");
-        });
+        assistantLauncher.addEventListener("click", openAssistantPopup);
     }
 
     if (closeAssistant && assistantPanel) {
-        closeAssistant.addEventListener("click", () => {
-            assistantPanel.classList.remove("open");
-        });
+        closeAssistant.addEventListener("click", closeAssistantPanel);
     }
 
     const API_URL = "/api/chat";
@@ -382,6 +398,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             item.classList.add("active");
 
+            // Exit full-page AI Assistant when switching to another tab.
+            if (page !== "ai-assistant") {
+                closeAssistantPanel();
+            }
+
             // Workspace, System and AI Intelligence navigation.
             if (page === "overview") {
                 showOverview();
@@ -398,9 +419,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             } else if (page === "rag-config") {
                 showRagConfig();
             } else if (page === "ai-assistant") {
-                if (assistantPanel) {
-                    assistantPanel.classList.add("open");
-                }
+                openAssistantFullPage();
             }
 
             // Monitoring navigation.
@@ -3523,7 +3542,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 button.addEventListener("click", async () => {
                         const query = button.dataset.assistantQuery;
 
-                        assistantPanel.classList.add("open");
+                        openAssistantPopup();
                         assistantInput.value = query;
 
                         // Automatically submit the quick action

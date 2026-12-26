@@ -9062,3 +9062,55 @@ textarea {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     margin: 2px 0;
 }
+
+/* =========================================================
+   AI ASSISTANT — FULL-PAGE MODE (Sidebar "AI Assistant" tab)
+   Popup launcher (#assistantLauncher) continues to open the
+   compact floating window.
+========================================================= */
+.assistant-panel.kvi-assistant-panel.open.fullpage,
+.assistant-panel.open.fullpage {
+    position: fixed;
+    inset: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+    border: 0;
+    z-index: 1200;
+    box-shadow: none;
+}
+
+.assistant-panel.open.fullpage .kvi-assistant-header {
+    padding: 18px 28px;
+}
+
+.assistant-panel.open.fullpage .kvi-assistant-messages {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 28px;
+}
+
+.assistant-panel.open.fullpage .kvi-assistant-input-area {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 14px 28px 22px;
+}
+
+.assistant-panel.open.fullpage .kvi-rag-citations,
+.assistant-panel.open.fullpage .mc-active-cluster-pill {
+    max-width: 960px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+body.assistant-fullpage-open .assistant-launcher,
+body.assistant-fullpage-open #assistantLauncher,
+body.assistant-fullpage-open .assistant-tooltip {
+    display: none !important;
+}
