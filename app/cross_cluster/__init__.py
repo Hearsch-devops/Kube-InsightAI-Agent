@@ -38,6 +38,19 @@ from app.cross_cluster.contracts import (
     WorkloadObservation,
     derive_overall_status,
 )
+from app.cross_cluster.correlator import (
+    CrossClusterIncidentRef,
+    IncidentCorrelationRecord,
+    SnapshotTrendSummary,
+    analyze_snapshot_history,
+    correlate_cross_cluster_incidents,
+)
+from app.cross_cluster.explainer import (
+    CrossClusterExplanation,
+    build_deterministic_explanation,
+    build_fenced_explanation_prompt,
+    validate_explanation_grounding,
+)
 from app.cross_cluster.hashing import (
     canonical_json_bytes,
     compute_snapshot_hashes,
@@ -138,6 +151,15 @@ __all__ = [
     "project_env_var",
     "sanitize_error",
     "sha256_hex",
+    "validate_explanation_grounding",
+    "correlate_cross_cluster_incidents",
+    "build_fenced_explanation_prompt",
+    "build_deterministic_explanation",
+    "analyze_snapshot_history",
+    "SnapshotTrendSummary",
+    "IncidentCorrelationRecord",
+    "CrossClusterIncidentRef",
+    "CrossClusterExplanation",
     "parse_memory_mib",
     "parse_cpu_millicores",
     "compare_workload_resources",
