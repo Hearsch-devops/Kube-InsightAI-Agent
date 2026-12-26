@@ -99,6 +99,40 @@ spec:
               value: /etc/kube-insightai/signer-client-tls/tls.key
             - name: CA_SIGNER_CA_CERT_PATH
               value: /etc/kube-insightai/signer-client-tls/ca.crt
+            # Stage C resilience and retry-budget defaults (matches Stage A/B source defaults).
+            - name: AI_CB_FAILURE_THRESHOLD
+              value: "3"
+            - name: AI_CB_RESET_SECONDS
+              value: "30"
+            - name: AI_LLM_TIMEOUT_SECONDS
+              value: "30"
+            - name: AI_LLM_MAX_RETRIES
+              value: "0"
+            # Stage C optional separate fallback credential Secret references (not created by this manifest).
+            # Leave JSON fallback lists unset to preserve primary-only behavior.
+            - name: LLM_FALLBACK_1_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-llm-fallbacks
+                  key: LLM_FALLBACK_1_API_TOKEN
+                  optional: true
+            - name: EMBEDDING_FALLBACK_1_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kube-insightai-embedding-fallbacks
+                  key: EMBEDDING_FALLBACK_1_API_TOKEN
+                  optional: true
+            # Optional Stage B/C failover configuration (uncomment ONLY in staging after verification).
+            # Do NOT set empty JSON strings and do NOT inline API tokens.
+            # - name: AI_METRICS_ALLOWED_PROVIDERS
+            #   value: "operator-custom-provider"
+            # - name: LLM_FALLBACK_PROVIDERS_JSON
+            #   value: '[{"provider":"operator-approved-provider","api_token_env":"LLM_FALLBACK_1_API_TOKEN","base_url":"https://operator-configured-endpoint","model":"operator-configured-model"}]'
+            # Embedding fallback remains DISABLED until verified matching 5-field provenance exists for models/gemini-embedding-001 (768 dims, cosine).
+            # - name: EMBEDDING_PRIMARY_SPACE_IDENTITY_JSON
+            #   value: '{"provider_model":"models/gemini-embedding-001","checkpoint_version":"REPLACE_WITH_VERIFIED_CHECKPOINT","tokenizer_preprocessing":"REPLACE_WITH_VERIFIED_PREPROCESSING","dimensions":768,"normalization":"REPLACE_WITH_VERIFIED_NORMALIZATION"}'
+            # - name: EMBEDDING_FALLBACK_PROVIDERS_JSON
+            #   value: '[{"provider_type":"openai_compatible","api_token_env":"EMBEDDING_FALLBACK_1_API_TOKEN","api_endpoint":"https://operator-configured-endpoint","model_id":"models/gemini-embedding-001","dimensions":768,"embedding_space_identity":{"provider_model":"models/gemini-embedding-001","checkpoint_version":"REPLACE_WITH_VERIFIED_CHECKPOINT","tokenizer_preprocessing":"REPLACE_WITH_VERIFIED_PREPROCESSING","dimensions":768,"normalization":"REPLACE_WITH_VERIFIED_NORMALIZATION"}}]'
           resources:
             requests:
               cpu: 200m
