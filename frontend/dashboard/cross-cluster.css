@@ -1,0 +1,150 @@
+/* Phase 6: Pearl White / Light Spatial Liquid Glass styles for Cross-Cluster Intelligence */
+
+.cc-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cc-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #1c2434;
+}
+
+.cc-subtitle {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.cc-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.85);
+  color: #1e293b;
+}
+
+.cc-pill--synthetic {
+  background: rgba(254, 243, 199, 0.92);
+  border-color: rgba(217, 119, 6, 0.35);
+  color: #92400e;
+}
+
+.cc-pill--critical {
+  background: rgba(254, 226, 226, 0.92);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: #991b1b;
+}
+
+.cc-pill--warning,
+.cc-pill--partial,
+.cc-pill--stale {
+  background: rgba(255, 237, 213, 0.92);
+  border-color: rgba(234, 88, 12, 0.3);
+  color: #9a3412;
+}
+
+.cc-pill--complete {
+  background: rgba(220, 252, 231, 0.92);
+  border-color: rgba(22, 163, 74, 0.3);
+  color: #166534;
+}
+
+.cc-pill--readonly,
+.cc-pill--info {
+  background: rgba(224, 242, 254, 0.9);
+  border-color: rgba(2, 132, 199, 0.25);
+  color: #075985;
+}
+
+.cc-findings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-finding-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.cc-finding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cc-field-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #0f172a;
+}
+
+.cc-diff-values {
+  font-size: 12px;
+  color: #334155;
+}
+
+.cc-finding-note {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.cc-section-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.cc-list-item {
+  font-size: 12px;
+  color: #334155;
+  margin-bottom: 4px;
+}
+
+.cc-disclaimer {
+  margin-top: 6px;
+  font-size: 11px;
+  font-style: italic;
+  color: #64748b;
+}
+
+.cc-empty {
+  padding: 14px;
+  font-size: 12px;
+  color: #475569;
+  text-align: center;
+}
+
+.cc-explainer-box {
+  border-left: 3px solid rgba(2, 132, 199, 0.45);
+}
+
+.cc-missing-box {
+  border-left: 3px solid rgba(234, 88, 12, 0.45);
+}
