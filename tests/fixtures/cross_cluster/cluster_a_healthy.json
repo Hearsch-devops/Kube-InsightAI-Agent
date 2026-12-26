@@ -1,0 +1,94 @@
+{
+  "kubernetes_version": "v1.30.4",
+  "workloads_status": "complete",
+  "config_maps_status": "complete",
+  "security_policies_status": "complete",
+  "events_status": "empty",
+  "workloads": [
+    {
+      "kind": "Deployment",
+      "namespace": "apps",
+      "name": "payments-api",
+      "uid": "uid-cluster-a-001",
+      "source_operation": "list_deployments",
+      "labels": {
+        "app.kubernetes.io/part-of": "checkout",
+        "app.kubernetes.io/name": "payments-api",
+        "app.kubernetes.io/instance": "prod",
+        "app.kubernetes.io/component": "backend"
+      },
+      "desired_replicas": 3,
+      "ready_replicas": 3,
+      "updated_replicas": 3,
+      "available_replicas": 3,
+      "restart_count_total": 0,
+      "rollout_status": "healthy",
+      "generation": 12,
+      "observed_generation": 12,
+      "containers": [
+        {
+          "name": "api",
+          "image": "example/app:v2.4.1",
+          "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "resources": {
+            "requests": {"cpu": "500m", "memory": "512Mi"},
+            "limits": {"cpu": "1000m", "memory": "1Gi"}
+          },
+          "securityContext": {
+            "allowPrivilegeEscalation": false,
+            "runAsNonRoot": true,
+            "readOnlyRootFilesystem": true,
+            "capabilities": {"drop": ["ALL"]}
+          },
+          "env": [
+            {"name": "LOG_LEVEL", "value": "info"},
+            {
+              "name": "DB_PASSWORD",
+              "valueFrom": {"secretKeyRef": {"name": "payments-db", "key": "password"}}
+            },
+            {
+              "name": "FEATURE_FLAGS",
+              "valueFrom": {"configMapKeyRef": {"name": "payments-config", "key": "flags"}}
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "config_maps": [
+    {
+      "namespace": "apps",
+      "name": "payments-config",
+      "uid": "uid-cm-a-001",
+      "immutable": true,
+      "labels": {
+        "app.kubernetes.io/part-of": "checkout",
+        "app.kubernetes.io/name": "payments-api",
+        "app.kubernetes.io/instance": "prod",
+        "app.kubernetes.io/component": "backend"
+      },
+      "data": {
+        "flags": "retry=true",
+        "timeout_ms": "3000"
+      }
+    }
+  ],
+  "security_policies": [
+    {
+      "namespace": "apps",
+      "name": "payments-netpol",
+      "policy_kind": "NetworkPolicy",
+      "uid": "uid-np-a-001",
+      "service_account_name": "payments-sa",
+      "has_network_policy": true,
+      "labels": {
+        "app.kubernetes.io/part-of": "checkout",
+        "app.kubernetes.io/name": "payments-api",
+        "app.kubernetes.io/instance": "prod",
+        "app.kubernetes.io/component": "backend"
+      },
+      "metadata_flags": {"ingress_restricted": "true"}
+    }
+  ],
+  "events": []
+}
