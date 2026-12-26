@@ -52,6 +52,17 @@ from app.cross_cluster.identity import (
     build_resource_ref,
     build_workload_key,
 )
+from app.cross_cluster.resource_diff import (
+    ResourceComparisonResult,
+    compare_workload_resources,
+    parse_cpu_millicores,
+    parse_memory_mib,
+)
+from app.cross_cluster.security_diff import (
+    DANGEROUS_CAPABILITIES,
+    SecurityComparisonResult,
+    compare_security_policies,
+)
 from app.cross_cluster.scrubber import (
     MAX_CONFIGMAP_KEYS,
     MAX_CONFIGMAPS_PER_SNAPSHOT,
@@ -127,5 +138,12 @@ __all__ = [
     "project_env_var",
     "sanitize_error",
     "sha256_hex",
+    "parse_memory_mib",
+    "parse_cpu_millicores",
+    "compare_workload_resources",
+    "compare_security_policies",
+    "SecurityComparisonResult",
+    "ResourceComparisonResult",
+    "DANGEROUS_CAPABILITIES",
     "to_canonical_primitive",
 ]
