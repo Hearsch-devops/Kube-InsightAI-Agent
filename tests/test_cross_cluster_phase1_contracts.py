@@ -77,7 +77,7 @@ class TestPhase1CrossClusterContracts(unittest.TestCase):
 
     def test_configmap_metadata_vs_hmac_value_fingerprint(self):
         cm_base = [{"namespace": "apps", "name": "cfg", "data": {"timeout": "100"}}]
-        cm_changed = [{"namespace": "apps", "name": "cfg", "data": {"timeout": "999"}}]
+        cm_changed = [{"namespace": "apps", "name": "cfg", "data": {"timeout": "CONFIGMAP_CANARY_VALUE_XYZ"}}]
 
         s_no_key = build_snapshot_from_raw(
             cluster_id="c1",
@@ -109,7 +109,7 @@ class TestPhase1CrossClusterContracts(unittest.TestCase):
         # Same keys -> identical metadata_fingerprint; different values -> different value_fingerprint.
         self.assertEqual(s1.config_maps[0].metadata_fingerprint, s2.config_maps[0].metadata_fingerprint)
         self.assertNotEqual(s1.config_maps[0].value_fingerprint, s2.config_maps[0].value_fingerprint)
-        self.assertNotIn(b"999", canonical_json_bytes(s2))
+        self.assertNotIn(b"CONFIGMAP_CANARY_VALUE_XYZ", canonical_json_bytes(s2))
         self.assertNotIn(_TEST_KEY_V1.key_bytes, canonical_json_bytes(s2))
         self.assertNotIn("data", {f.name for f in fields(s2.config_maps[0])})
 
