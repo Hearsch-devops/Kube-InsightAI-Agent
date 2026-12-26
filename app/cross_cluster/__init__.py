@@ -1,5 +1,6 @@
 """Cross-Cluster Intelligence Phase 1: immutable normalized evidence contracts."""
 
+from app.cross_cluster.collector import collect_cluster_snapshot
 from app.cross_cluster.contracts import (
     DEFAULT_MAX_AGE_SECONDS,
     OPTIONAL_SECTIONS,
@@ -100,6 +101,7 @@ __all__ = [
     "build_resource_ref",
     "build_snapshot_from_raw",
     "build_workload_key",
+    "collect_cluster_snapshot",
     "canonical_json_bytes",
     "compute_snapshot_hashes",
     "compute_value_fingerprint",
