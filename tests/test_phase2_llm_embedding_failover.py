@@ -172,6 +172,9 @@ def _load_real_llm_failover_symbols():
         "record_provider_request": record_provider_request,
         "record_failover_hop": record_failover_hop,
         "record_logical_outcome": record_logical_outcome,
+        "apply_egress_policy": __import__(
+            "app.security.egress_policy", fromlist=["apply_egress_policy"]
+        ).apply_egress_policy,
         "LLM_FAILOVERS": LLM_FAILOVERS,
         "LLM_CIRCUIT_BREAKER_TRIPS": LLM_CIRCUIT_BREAKER_TRIPS,
         "logger": types.SimpleNamespace(warning=lambda *a, **kw: None, debug=lambda *a, **kw: None),
