@@ -168,6 +168,9 @@ def _load_llm_stage_b_symbols():
         "record_provider_request": llm_metrics.record_provider_request,
         "record_failover_hop": llm_metrics.record_failover_hop,
         "record_logical_outcome": llm_metrics.record_logical_outcome,
+        "apply_egress_policy": __import__(
+            "app.security.egress_policy", fromlist=["apply_egress_policy"]
+        ).apply_egress_policy,
         "logger": types.SimpleNamespace(warning=lambda *a, **kw: None, debug=lambda *a, **kw: None),
     }
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(llm_path), "exec"), ns)
