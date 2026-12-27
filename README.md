@@ -542,6 +542,22 @@ DATABASE_URL=sqlite:////tmp/kube-insightai-full-suite-test.db \
 
 ## 24. Contributing & License
 
-Follow modular boundaries (keep frontend, agent, MCP, signer, and executor isolated), use offline DBA-reviewed Alembic migrations for schema changes, never commit secrets, preserve explicit approval/execution separation for remediation, and add automated tests for every change.
+Contributions are welcome! Please follow these guidelines:
 
-Add the repository's selected license and copyright notice here prior to public distribution.
+- Follow modular boundaries (keep frontend, agent, MCP, signer, and executor isolated).
+- Use offline DBA-reviewed Alembic migrations for schema changes.
+- Never commit secrets or sensitive credentials.
+- Preserve explicit approval/execution separation for remediation.
+- Add automated tests for every change.
+
+### License
+
+Copyright (c) 2026 Hearschdevops
+
+This project is licensed under the **Apache License, Version 2.0**.
+
+You may obtain a copy of the License in the [LICENSE](LICENSE) file or at:
+
+https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
